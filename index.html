@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <script>
+      (function () {
+        function isExternalExtensionError(msg, stack, filename) {
+          var text = String(msg || '') + '\n' + String(stack || '') + '\n' + String(filename || '');
+          return (
+            text.indexOf('chrome-extension://') !== -1 ||
+            text.indexOf('moz-extension://') !== -1 ||
+            text.indexOf('safari-extension://') !== -1 ||
+            text.indexOf('Failed to connect to MetaMask') !== -1
+          );
+        }
+        window.addEventListener(
+          'error',
+          function (event) {
+            if (
+              isExternalExtensionError(
+                event.message,
+                event.error && event.error.stack,
+                event.filename
+              )
+            ) {
+              event.preventDefault();
+              event.stopImmediatePropagation();
+            }
+          },
+          true
+        );
+        window.addEventListener(
+          'unhandledrejection',
+          function (event) {
+            var reason = event.reason;
+            var msg = typeof reason === 'string' ? reason : reason && reason.message;
+            var stack = reason && reason.stack;
+            if (isExternalExtensionError(msg, stack, '')) {
+              event.preventDefault();
+              event.stopImmediatePropagation();
+            }
+          },
+          true
+        );
+      })();
+    </script>
+    <title>NEXO — Nền tảng Quản lý Bán hàng &amp; Doanh nghiệp Toàn diện</title>
+    <meta
+      name="description"
+      content="NEXO — Nền tảng quản lý bán hàng đa kênh, kho vận WMS, công nợ, sổ quỹ, chăm sóc khách hàng và vận hành doanh nghiệp toàn diện trên mọi thiết bị."
+    />
+    <meta property="og:site_name" content="NEXO" />
+    <meta property="og:title" content="NEXO — Nền tảng Quản lý Bán hàng &amp; Doanh nghiệp Toàn diện" />
+    <meta
+      property="og:description"
+      content="Quản lý bán hàng tại quầy POS, kho vận WMS 3PL, phiên trực tiếp, công nợ, sổ quỹ, hoa hồng và vận hành doanh nghiệp tập trung trên một nền tảng NEXO duy nhất."
+    />
+    <link rel="canonical" href="https://nexoerp.asia/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://nexoerp.asia/" />
+    <meta property="og:image" content="/og-share.jpg" />
+    <meta property="og:locale" content="vi_VN" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="NEXO — Nền tảng Quản lý Bán hàng &amp; Doanh nghiệp Toàn diện" />
+    <meta
+      name="twitter:description"
+      content="Quản lý bán hàng đa kênh, kho hàng, công nợ, sổ quỹ và chăm sóc khách hàng đồng bộ trên mọi thiết bị."
+    />
+    <meta name="twitter:image" content="/og-share.jpg" />
+    <meta name="theme-color" content="#0f172a" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="NEXO" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="icon" type="image/png" href="/nexo-logo.png" />
+    <link rel="shortcut icon" type="image/png" href="/nexo-logo.png" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "NEXO",
+        "url": "https://nexoerp.asia",
+        "applicationCategory": "BusinessApplication",
+        "operatingSystem": "All",
+        "inLanguage": "vi",
+        "description": "Nền tảng quản lý bán hàng đa kênh, kho vận, công nợ, sổ quỹ, chăm sóc khách hàng và vận hành doanh nghiệp toàn diện.",
+        "image": "/og-share.jpg"
+      }
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..600&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 antialiased">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
