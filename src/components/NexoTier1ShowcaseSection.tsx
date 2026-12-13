@@ -251,6 +251,64 @@ export const NexoTier1ShowcaseSection: React.FC<NexoTier1ShowcaseSectionProps> =
               );
             })}
           </div>
+
+          {/* 7 Next-Gen Frontier 2026+ Capabilities Strip */}
+          <div className="rounded-2xl border border-emerald-500/25 bg-gradient-to-br from-slate-900/95 via-slate-900/80 to-emerald-950/30 p-6 sm:p-7 space-y-5">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <div className="text-[11px] font-mono-num font-bold uppercase tracking-[0.16em] text-emerald-400">
+                  {isEn ? 'NEW · NEXO FRONTIER 2026+ AUTONOMOUS LAYER' : 'MỚI · LỚP TRÍ TUỆ TỐI TÂN NEXO FRONTIER 2026+'}
+                </div>
+                <h3 className="font-display text-xl sm:text-2xl font-extrabold text-white">
+                  {isEn
+                    ? '7 next-generation capabilities built beyond conventional ERPs.'
+                    : '7 đột phá công nghệ đi trước một thế hệ so với ERP truyền thống.'}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={onStartTrial}
+                className="h-10 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0 transition-colors"
+              >
+                <span>{isEn ? 'Try Frontier Suite Live' : 'Dùng thử Frontier 2026+'}</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {(isEn
+                ? [
+                    { code: 'F1', name: 'AI Action Copilot & OCR', desc: 'Natural-language draft POs & Vision VAT invoice extraction' },
+                    { code: 'F2', name: 'Process Mining X-Ray', desc: 'O2C & P2P live bottleneck & bypass detection' },
+                    { code: 'F3', name: 'Multi-Entity & What-If 13W', desc: 'Intercompany elimination & rolling cashflow twin' },
+                    { code: 'F4', name: 'Demand & 2D Warehouse Map', desc: 'Dynamic safety stock & pick-path slotting heat-map' },
+                    { code: 'F5', name: 'QR Traceability & ESG CO₂', desc: 'Lot genealogy passport & Scope 1–2–3 EU CBAM ledger' },
+                    { code: 'F6', name: 'Smart Bank & Early-Pay', desc: 'Multi-invoice VietQR matching & dynamic discounts' },
+                    { code: 'F7', name: 'Fraud Shield & Swipe Mobile', desc: 'Real-time PO-split/bank-change blocks & offline PDA sync' },
+                    { code: 'ALL', name: '100% Native in NEXO', desc: 'Zero external add-on fees — live inside one workspace' },
+                  ]
+                : [
+                    { code: 'F1', name: 'AI Action Copilot & OCR', desc: 'Ra lệnh tiếng Việt lập chứng từ & quét hóa đơn VAT tự động' },
+                    { code: 'F2', name: 'Process Mining X-Quang', desc: 'Đo điểm nghẽn O2C / P2P & phát hiện đi vòng quy trình' },
+                    { code: 'F3', name: 'Hợp nhất & Giả lập 13 Tuần', desc: 'Loại trừ giao dịch nội bộ đa pháp nhân & dòng tiền What-If' },
+                    { code: 'F4', name: 'Dự báo & Bản đồ Nhiệt Kho', desc: 'Safety Stock động & tối ưu đường nhặt hàng theo từng Bin' },
+                    { code: 'F5', name: 'QR Truy xuất & Sổ cái ESG', desc: 'Hộ chiếu lô hàng 1 chạm & đo CO₂ Scope 1–2–3 chuẩn EU CBAM' },
+                    { code: 'F6', name: 'Ngân hàng & Chiết khấu Sớm', desc: 'Khớp sao kê VietQR/đơn gộp & sinh lời từ trả sớm NCC' },
+                    { code: 'F7', name: 'Fraud Shield & Duyệt 1 Tay', desc: 'Chặn tách PO/đổi STK lạ thời gian thực & đồng bộ PDA offline' },
+                    { code: 'ALL', name: 'Tích hợp Lõi NEXO', desc: 'Không cần mua thêm phần mềm rời — chạy sẵn trong 1 nền tảng' },
+                  ]
+              ).map((item) => (
+                <div
+                  key={item.code}
+                  className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5 space-y-1"
+                >
+                  <div className="font-mono-num text-[10px] font-bold text-emerald-400">{item.code}</div>
+                  <div className="text-xs font-bold text-white">{item.name}</div>
+                  <div className="text-[11px] text-slate-400 leading-relaxed">{item.desc}</div>
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
       </section>
 

@@ -32,6 +32,7 @@ import {
   ShieldCheck,
   ShoppingBag,
   ShoppingCart,
+  Sparkles,
   Stamp,
   UserCheck,
   Users,
@@ -67,6 +68,7 @@ import { ErpDmsFranchisePanel } from './erp/ErpDmsFranchisePanel';
 import { ErpPowerGovernancePanel } from './erp/ErpPowerGovernancePanel';
 import { ErpEnterpriseSuitePanel } from './erp/ErpEnterpriseSuitePanel';
 import { ErpNexoTier1SuitePanel } from './erp/ErpNexoTier1SuitePanel';
+import { ErpNexoFrontierSuitePanel } from './erp/ErpNexoFrontierSuitePanel';
 import { ERP_QUICK_CREATE_LABEL, ErpQuickCreateModal } from './erp/ErpQuickCreateModal';
 import { ErpCommandPalette } from './erp/ErpCommandPalette';
 import { ErpRecordDetailDrawer, type ErpDetailTarget } from './erp/ErpRecordDetailDrawer';
@@ -223,6 +225,7 @@ const ERP_GROUP_ACCENT: Record<ErpGroupKey, ToolbarAccentKey> = {
 const ERP_MODULE_ACCENT: Record<ErpSubModuleId, ToolbarAccentKey> = {
   enterprise_suite: 'indigo',
   nexo_tier1_suite: 'violet',
+  nexo_frontier_suite: 'emerald',
   approvals: 'amber',
   esign: 'sky',
   planning_referrals: 'teal',
@@ -268,6 +271,14 @@ const ERP_MODULES: ErpModuleTabDef[] = [
     shortLabel: 'Tier-1 ERP Pro',
     subtitle: '6 phân hệ chuẩn Enterprise: 3-Way Match/RFQ/OTIF, Ngân sách/TSCĐ/FX, No-Code Studio, Xưởng OEE, Đối soát TMĐT/API & Hợp đồng Định kỳ/Dự án',
     icon: ShieldCheck,
+  },
+  {
+    id: 'nexo_frontier_suite',
+    group: 'governance',
+    label: 'NEXO Frontier 2026+ (AI Copilot, Process Mining, What-If, Heat-map, ESG & Fraud Shield)',
+    shortLabel: 'Frontier AI 2026+',
+    subtitle: '7 hệ thống tối tân: AI Action Copilot & OCR, Process Mining O2C/P2P, Hợp nhất Đa pháp nhân & What-If 13 tuần, Dự báo & Bản đồ nhiệt Kho, QR Passport ESG, Ngân hàng & Fraud Shield',
+    icon: Sparkles,
   },
   {
     id: 'approvals',
@@ -1934,6 +1945,8 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
           )}
 
           {effectiveActive === 'nexo_tier1_suite' && <ErpNexoTier1SuitePanel />}
+
+          {effectiveActive === 'nexo_frontier_suite' && <ErpNexoFrontierSuitePanel />}
 
           {(effectiveActive === 'mrp_qc' ||
             effectiveActive === 'accounting_gl' ||

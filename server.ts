@@ -20,6 +20,7 @@ import { registerErpEnterpriseRoutes } from './serverErpEnterpriseRoutes.js';
 import { registerPosChainProRoutes } from './serverPosChainProRoutes.js';
 import { registerWms3plRoutes } from './serverWms3plRoutes.js';
 import { registerNexoTier1Routes } from './serverNexoTier1Routes.js';
+import { registerNexoFrontierRoutes } from './serverNexoFrontierRoutes.js';
 import {
   attachMeetWebSocketServer,
   registerMeetHttpRoutes,
@@ -20137,6 +20138,13 @@ registerWms3plRoutes(app, {
 
 registerNexoTier1Routes(app, {
   stateFile: path.join(UPLOADS_DIR, 'nexo-tier1-state.json'),
+  readJsonFile,
+  writeJsonFile,
+  requireMemberSession,
+});
+
+registerNexoFrontierRoutes(app, {
+  stateFile: path.join(UPLOADS_DIR, 'nexo-frontier-state.json'),
   readJsonFile,
   writeJsonFile,
   requireMemberSession,
