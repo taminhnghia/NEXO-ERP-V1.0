@@ -22,6 +22,7 @@ import {
   FileSignature,
   FileSpreadsheet,
   Grid2x2,
+  HardDrive,
   MapPin,
   MessageSquare,
   Plus,
@@ -74,6 +75,8 @@ import { ErpNexoHorizonSuitePanel } from './erp/ErpNexoHorizonSuitePanel';
 import { ERP_QUICK_CREATE_LABEL, ErpQuickCreateModal } from './erp/ErpQuickCreateModal';
 import { ErpCommandPalette } from './erp/ErpCommandPalette';
 import { ErpRecordDetailDrawer, type ErpDetailTarget } from './erp/ErpRecordDetailDrawer';
+import { ErpModuleDashboard } from './erp/ErpModuleDashboard';
+import { ErpDriveBackupModal } from './erp/ErpDriveBackupModal';
 import {
   ErpInterlinkFooterPanel,
   ErpInternalNavStrip,
@@ -570,6 +573,10 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
   const [menuQuery, setMenuQuery] = useState('');
   const [quickCreateOpen, setQuickCreateOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
+  const [driveBackupOpen, setDriveBackupOpen] = useState(false);
+  const [alertCategoryFilter, setAlertCategoryFilter] = useState<
+    'all' | 'warehouse' | 'debt' | 'approval' | 'order'
+  >('all');
   const [detailTarget, setDetailTarget] = useState<ErpDetailTarget | null>(null);
   const [localInterlinkSheetOpen, setLocalInterlinkSheetOpen] = useState(false);
   const [recentModules, setRecentModules] = useState<ErpSubModuleId[]>(() => readRecentErpModules());
@@ -816,6 +823,7 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
     const list: Array<{
       id: string;
       severity: 'critical' | 'warning';
+      group: 'warehouse' | 'debt' | 'approval' | 'order';
       category: string;
       title: string;
       detail: string;
@@ -823,27 +831,32 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
       target?: ErpDetailTarget;
     }> = [];
 
-    // 1. Overdue & Due-Soon AR 131
+    // 1. Overdue & Due-Soon AR 131 / AP 331 Debts (1-click drill-in to Debt Drawer)
     for (const d of state.debtEntries || []) {
-      if (d.type !== 'receivable' || d.status === 'paid' || d.remainingAmountVnd <= 0) continue;
+      if (d.status === 'paid' || d.remainingAmountVnd <= 0) continue;
       const diffDays = Math.floor((nowMid - new Date(`${d.dueDate}T00:00:00`).getTime()) / 86400_000);
+      const isAr = d.type === 'receivable';
       if (diffDays > 0) {
         list.push({
-          id: `ar_od_${d.id}`,
-          severity: diffDays > 30 ? 'critical' : 'warning',
-          category: 'Công nợ AR 131',
+          id: `debt_od_${d.id}`,
+          severity: diffDays > 15 ? 'critical' : 'warning',
+          group: 'debt',
+          category: isAr ? 'Quá hạn AR 131' : 'Quá hạn AP 331',
           title: `${d.partnerName} quá hạn ${diffDays} ngày (${d.code})`,
-          detail: `Còn phải thu ${Math.round(d.remainingAmountVnd).toLocaleString('vi-VN')} đ · Hạn ${d.dueDate}`,
+          detail: `${isAr ? 'Còn phải thu' : 'Còn phải trả'} ${Math.round(d.remainingAmountVnd).toLocaleString('vi-VN')} đ · Hạn ${d.dueDate}`,
           moduleId: 'accounting_gl',
+          target: { type: 'debt', id: d.id },
         });
       } else if (diffDays >= -3) {
         list.push({
-          id: `ar_soon_${d.id}`,
+          id: `debt_soon_${d.id}`,
           severity: 'warning',
-          category: 'Công nợ sắp hạn',
-          title: `${d.partnerName} đến hạn thanh toán (${d.dueDate})`,
+          group: 'debt',
+          category: isAr ? 'Sắp hạn AR 131' : 'Sắp hạn AP 331',
+          title: `${d.partnerName} sắp đến hạn (${d.dueDate})`,
           detail: `Dư nợ ${Math.round(d.remainingAmountVnd).toLocaleString('vi-VN')} đ · Chứng từ ${d.sourceDocCode}`,
           moduleId: 'accounting_gl',
+          target: { type: 'debt', id: d.id },
         });
       }
     }
@@ -856,6 +869,7 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
         list.push({
           id: `lot_exp_${lot.id}`,
           severity: daysLeft < 0 ? 'critical' : 'warning',
+          group: 'warehouse',
           category: 'Cảnh báo HSD',
           title:
             daysLeft < 0
@@ -867,7 +881,28 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
       }
     }
 
-    // 3. Low-Stock SKUs below minStockQty
+    // 3. Pending Inbound / Outbound Warehouse Transfers (1-click drill-in)
+    for (const tr of state.warehouseTransfers || []) {
+      if (tr.status !== 'pending') continue;
+      const dirLabel =
+        tr.direction === 'inbound_po'
+          ? 'Nhập kho PO'
+          : tr.direction === 'outbound_so'
+            ? 'Xuất kho SO'
+            : 'Chuyển kho nội bộ';
+      list.push({
+        id: `tr_pend_${tr.id}`,
+        severity: tr.priority === 'urgent' ? 'critical' : 'warning',
+        group: 'warehouse',
+        category: dirLabel,
+        title: `Phiếu ${tr.code} chờ thủ kho xử lý (${tr.sourceDocCode})`,
+        detail: `${tr.partnerName} · Kho ${tr.warehouseName} · Ngày DK ${tr.scheduledDate}`,
+        moduleId: 'warehouse_wms',
+        target: { type: 'transfer', id: tr.id },
+      });
+    }
+
+    // 4. Low-Stock SKUs below minStockQty
     const stockBySku = new Map<string, number>();
     for (const lot of state.stockLots || []) {
       if (lot.qtyOnHand > 0 && (!lot.expiryDate || lot.expiryDate >= todayIso)) {
@@ -881,6 +916,7 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
         list.push({
           id: `low_${prod.id}`,
           severity: cur === 0 ? 'critical' : 'warning',
+          group: 'warehouse',
           category: 'Tồn tối thiểu',
           title: `${prod.sku} — ${prod.name} dưới định mức`,
           detail: `Khả dụng ${cur} / Định mức ${prod.minStockQty} ${prod.unit} · NCC: ${prod.defaultVendor || 'Chưa gán'}`,
@@ -889,12 +925,28 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
       }
     }
 
-    // 4. Overdue POs & 3-Way Mismatch
+    // 5. Pending Multi-Level Approvals (1-click drill-in)
+    for (const ap of state.approvals || []) {
+      if (ap.status === 'approved' || ap.status === 'rejected') continue;
+      list.push({
+        id: `ap_pend_${ap.id}`,
+        severity: ap.status === 'needs_revision' ? 'warning' : 'critical',
+        group: 'approval',
+        category: 'Chờ phê duyệt',
+        title: `${ap.code} — ${ap.title}`,
+        detail: `${ap.requesterName} (${ap.department}) · Giá trị ${Math.round(ap.amountVnd || 0).toLocaleString('vi-VN')} đ`,
+        moduleId: 'approvals',
+        target: { type: 'approval', id: ap.id },
+      });
+    }
+
+    // 6. Overdue POs, 3-Way Mismatch & Draft Sales Orders awaiting confirmation
     for (const po of state.rfqs || []) {
       if (po.threeWayStatus === 'discrepancy') {
         list.push({
           id: `po_3w_${po.id}`,
           severity: 'critical',
+          group: 'order',
           category: 'Đối chiếu 3 chiều',
           title: `Đơn mua ${po.code} lệch 3 chiều (PO ≠ Nhập kho ≠ Hóa đơn)`,
           detail: `NCC ${po.vendorName || '—'} · Giá trị ${Math.round(po.totalVnd || 0).toLocaleString('vi-VN')} đ`,
@@ -905,11 +957,27 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
         list.push({
           id: `po_late_${po.id}`,
           severity: 'warning',
+          group: 'order',
           category: 'PO trễ giao',
           title: `Đơn mua ${po.code} quá hạn giao dự kiến (${po.expectedDate})`,
           detail: `NCC ${po.vendorName || '—'} · ${po.itemName}`,
           moduleId: 'procurement_rfq',
           target: { type: 'rfq', id: po.id },
+        });
+      }
+    }
+
+    for (const so of state.salesOrders || []) {
+      if (so.status === 'draft') {
+        list.push({
+          id: `so_draft_${so.id}`,
+          severity: 'warning',
+          group: 'order',
+          category: 'Đơn SO Nháp',
+          title: `Đơn bán ${so.code} (${so.customerName}) đang ở trạng thái Nháp`,
+          detail: `Giá trị ${Math.round(so.totalVnd || 0).toLocaleString('vi-VN')} đ · Kho ${so.warehouseName}`,
+          moduleId: 'sales_fmcg',
+          target: { type: 'so', id: so.id },
         });
       }
     }
@@ -1544,6 +1612,18 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
               </span>
             </button>
 
+            {state && (
+              <button
+                type="button"
+                onClick={() => setDriveBackupOpen(true)}
+                title="Sao lưu dữ liệu ERP & lưu chứng từ lên Google Drive"
+                className="inline-flex h-8.5 items-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50/75 px-2.5 text-xs font-medium text-sky-800 hover:bg-sky-100 whitespace-nowrap shrink-0 transition-colors cursor-pointer dark:border-sky-800/80 dark:bg-sky-950/45 dark:text-sky-300 dark:hover:bg-sky-950"
+              >
+                <HardDrive className="h-3.5 w-3.5" />
+                <span className="hidden xl:inline">Drive</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => {
@@ -1688,6 +1768,16 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
               <Activity className="h-4 w-4" />
               <span className="font-mono-num text-[11px] tabular-nums">{activityLogs.length}</span>
             </button>
+            {state && (
+              <button
+                type="button"
+                onClick={() => setDriveBackupOpen(true)}
+                aria-label="Sao lưu Google Drive"
+                className="flex h-10 w-10 items-center justify-center rounded-xl border border-sky-200/90 bg-sky-50/75 text-sky-700 dark:border-sky-900 dark:bg-sky-950/45 dark:text-sky-300"
+              >
+                <HardDrive className="h-4 w-4" />
+              </button>
+            )}
             <button
               type="button"
               onClick={() => loadState(false)}
@@ -1811,85 +1901,127 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
         onOpenMobileInterlinks={() => setInterlinkSheetOpen(true)}
       />
 
-      {/* Collapsible Smart Automated Alerts Center */}
-      {showAlerts && state && (
-        <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2.5 dark:border-slate-800">
-            <div className="flex items-center gap-2 text-xs font-semibold text-slate-900 dark:text-slate-100">
-              <AlertTriangle className="h-4 w-4 text-amber-600" />
-              <span>Trung tâm Cảnh báo Thông minh ({smartAlerts.length} mục cần xử lý)</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                disabled={alertsBusy || smartAlerts.length === 0}
-                onClick={handleAutoScheduleAlerts}
-                className="inline-flex h-7.5 items-center gap-1.5 rounded-lg bg-slate-900 px-2.5 text-[11px] font-semibold text-white hover:bg-slate-800 disabled:opacity-45 cursor-pointer dark:bg-slate-100 dark:text-slate-900"
-              >
-                <CalendarClock className="h-3.5 w-3.5" />
-                {alertsBusy ? 'Đang tạo lịch...' : 'Tạo lịch nhắc việc tự động'}
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowAlerts(false)}
-                className="text-xs text-slate-500 hover:text-slate-900 dark:hover:text-slate-200 cursor-pointer"
-              >
-                Thu gọn
-              </button>
-            </div>
-          </div>
-
-          {alertsNotice && (
-            <div className="mt-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300">
-              {alertsNotice}
-            </div>
-          )}
-
-          <div className="mt-2.5 max-h-64 divide-y divide-slate-200 overflow-y-auto text-xs dark:divide-slate-800">
-            {smartAlerts.length === 0 ? (
-              <div className="py-5 text-center text-slate-400">
-                Toàn bộ công nợ AR 131, hạn sử dụng lô hàng, tồn kho tối thiểu và đơn mua đều đang an toàn.
+      {/* Collapsible Smart Automated Action Center */}
+      {showAlerts && state && (() => {
+        const filteredAlerts =
+          alertCategoryFilter === 'all'
+            ? smartAlerts
+            : smartAlerts.filter((a) => a.group === alertCategoryFilter);
+        const countsByGroup = {
+          all: smartAlerts.length,
+          warehouse: smartAlerts.filter((a) => a.group === 'warehouse').length,
+          debt: smartAlerts.filter((a) => a.group === 'debt').length,
+          approval: smartAlerts.filter((a) => a.group === 'approval').length,
+          order: smartAlerts.filter((a) => a.group === 'order').length,
+        };
+        return (
+          <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2.5 dark:border-slate-800">
+              <div className="flex items-center gap-2 text-xs font-semibold text-slate-900 dark:text-slate-100">
+                <AlertTriangle className="h-4 w-4 text-amber-600" />
+                <span>Trung tâm Tác vụ & Cảnh báo ERP ({smartAlerts.length} mục cần xử lý)</span>
               </div>
-            ) : (
-              smartAlerts.slice(0, 25).map((al) => (
-                <div
-                  key={al.id}
-                  className="flex flex-wrap items-center justify-between gap-2 py-2"
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={alertsBusy || smartAlerts.length === 0}
+                  onClick={handleAutoScheduleAlerts}
+                  className="inline-flex h-7.5 items-center gap-1.5 rounded-lg bg-slate-900 px-2.5 text-[11px] font-semibold text-white hover:bg-slate-800 disabled:opacity-45 cursor-pointer dark:bg-slate-100 dark:text-slate-900"
                 >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span
-                        className={`text-[11px] font-semibold ${
-                          al.severity === 'critical'
-                            ? 'text-rose-600 dark:text-rose-400'
-                            : 'text-amber-700 dark:text-amber-400'
-                        }`}
-                      >
-                        [{al.category}]
-                      </span>
-                      <span className="font-semibold text-slate-900 dark:text-slate-100">
-                        {al.title}
-                      </span>
-                    </div>
-                    <div className="mt-0.5 text-[11px] text-slate-500">{al.detail}</div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onSelectSubModule(al.moduleId);
-                      if (al.target) setDetailTarget(al.target);
-                      setShowAlerts(false);
-                    }}
-                    className="inline-flex h-7 items-center rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-medium text-slate-700 hover:bg-slate-50 cursor-pointer dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
-                  >
-                    Kiểm tra →
-                  </button>
-                </div>
-              ))
+                  <CalendarClock className="h-3.5 w-3.5" />
+                  {alertsBusy ? 'Đang tạo lịch...' : 'Tạo lịch nhắc việc tự động'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowAlerts(false)}
+                  className="text-xs text-slate-500 hover:text-slate-900 dark:hover:text-slate-200 cursor-pointer"
+                >
+                  Thu gọn
+                </button>
+              </div>
+            </div>
+
+            {/* Category Filter Tabs */}
+            <div className="mt-2.5 flex flex-wrap items-center gap-1 rounded-lg bg-slate-100 p-1 w-fit dark:bg-slate-800">
+              {(
+                [
+                  { id: 'all', label: 'Tất cả' },
+                  { id: 'warehouse', label: 'Kho & HSD' },
+                  { id: 'debt', label: 'Công nợ 131/331' },
+                  { id: 'approval', label: 'Phê duyệt' },
+                  { id: 'order', label: 'Đơn hàng' },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setAlertCategoryFilter(tab.id)}
+                  className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+                    alertCategoryFilter === tab.id
+                      ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-white'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-400'
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                  <span className="font-mono-num text-[10px] opacity-80">
+                    ({countsByGroup[tab.id]})
+                  </span>
+                </button>
+              ))}
+            </div>
+
+            {alertsNotice && (
+              <div className="mt-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300">
+                {alertsNotice}
+              </div>
             )}
+
+            <div className="mt-2.5 max-h-72 divide-y divide-slate-200 overflow-y-auto text-xs dark:divide-slate-800">
+              {filteredAlerts.length === 0 ? (
+                <div className="py-5 text-center text-slate-400">
+                  Không có cảnh báo hay tác vụ tồn đọng nào trong nhóm này.
+                </div>
+              ) : (
+                filteredAlerts.slice(0, 35).map((al) => (
+                  <div
+                    key={al.id}
+                    className="flex flex-wrap items-center justify-between gap-2 py-2"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={`text-[11px] font-semibold ${
+                            al.severity === 'critical'
+                              ? 'text-rose-600 dark:text-rose-400'
+                              : 'text-amber-700 dark:text-amber-400'
+                          }`}
+                        >
+                          [{al.category}]
+                        </span>
+                        <span className="font-semibold text-slate-900 dark:text-slate-100">
+                          {al.title}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-slate-500">{al.detail}</div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSelectSubModule(al.moduleId);
+                        if (al.target) setDetailTarget(al.target);
+                        setShowAlerts(false);
+                      }}
+                      className="inline-flex h-7 items-center rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-medium text-slate-700 hover:bg-slate-50 cursor-pointer dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+                    >
+                      {al.target ? 'Mở phiếu →' : 'Kiểm tra →'}
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Collapsible Cross-Module Activity Chatter */}
       {showActivityLog && state && (
@@ -1957,6 +2089,14 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
         </div>
       ) : state ? (
         <>
+          <ErpModuleDashboard
+            activeSubModule={effectiveActive}
+            moduleTitle={activeDef.label}
+            state={state}
+            onNavigateModule={onSelectSubModule}
+            onOpenDetail={setDetailTarget}
+          />
+
           {effectiveActive === 'sales_fmcg' && (
             <ErpSalesFmcgPanel
               state={state}
@@ -1984,6 +2124,7 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
               onNavigateModule={onSelectSubModule}
               isManager={isManager}
               currentUserName={currentUserName}
+              onOpenDetail={setDetailTarget}
             />
           )}
 
@@ -2170,6 +2311,13 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
             }}
             isManager={isManager}
             currentUserName={currentUserName}
+          />
+
+          <ErpDriveBackupModal
+            open={driveBackupOpen}
+            onClose={() => setDriveBackupOpen(false)}
+            state={state}
+            actorName={currentUserName}
           />
         </>
       ) : null}

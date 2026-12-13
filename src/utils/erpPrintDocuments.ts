@@ -2,7 +2,9 @@ import type {
   ErpApprovalRecord,
   ErpBom,
   ErpCashTransaction,
+  ErpDebtEntry,
   ErpESignDocument,
+  ErpJournalEntry,
   ErpManufacturingOrder,
   ErpRetailReceipt,
   ErpRfqRecord,
@@ -12,6 +14,15 @@ import type {
   ErpVatInvoice,
   ErpWarehouseTransfer,
 } from '../types/erpTypes';
+import {
+  buildPrintableHtmlDocument,
+  ERP_PRINT_PREVIEW_EVENT,
+  executeIframePrint,
+  loadPrintBrandConfig,
+  type ErpPaperSizeId,
+  type ErpPrintDocType,
+  type ErpPrintPreviewPayload,
+} from './erpPrintConfig';
 
 function esc(raw: unknown): string {
   return String(raw ?? '')
@@ -34,134 +45,62 @@ function safeDataImageUrl(url?: string): string | null {
   return null;
 }
 
+interface PrintDocumentMeta {
+  docType?: ErpPrintDocType;
+  watermarkText?: string;
+  vietQrAmountVnd?: number;
+  vietQrMemo?: string;
+  batchCount?: number;
+}
+
 /**
- * Prints an A4 enterprise HTML document via an isolated hidden iframe
- * (safe inside embedded iframes — never calls window.open or window.alert).
+ * Opens the Multi-Size Print & PDF Preview Studio (A4, A5, A6, 110mm, 80mm, 58mm, 50mm)
+ * with Company Logo, Dynamic VietQR, Status Watermark & Per-Document Paper Defaults.
  */
-function printHtmlDocument(title: string, bodyHtml: string): void {
-  if (typeof document === 'undefined') return;
-  const iframe = document.createElement('iframe');
-  iframe.style.position = 'fixed';
-  iframe.style.right = '0';
-  iframe.style.bottom = '0';
-  iframe.style.width = '0';
-  iframe.style.height = '0';
-  iframe.style.border = '0';
-  iframe.setAttribute('aria-hidden', 'true');
-  document.body.appendChild(iframe);
-
-  const html = `<!doctype html>
-<html lang="vi">
-<head>
-  <meta charset="utf-8" />
-  <title>${esc(title)}</title>
-  <style>
-    @page { size: A4; margin: 16mm; }
-    * { box-sizing: border-box; }
-    body {
-      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
-      color: #0f172a;
-      font-size: 12.5px;
-      line-height: 1.55;
-      margin: 0;
-      padding: 0;
-    }
-    .doc-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-start;
-      border-bottom: 2px solid #0f172a;
-      padding-bottom: 12px;
-      margin-bottom: 18px;
-    }
-    .brand { font-size: 18px; font-weight: 800; letter-spacing: 0.04em; }
-    .brand-sub { font-size: 11px; color: #475569; margin-top: 2px; }
-    .meta-right { text-align: right; font-size: 11.5px; color: #334155; }
-    .code-badge { font-family: ui-monospace, monospace; font-weight: 700; font-size: 13px; color: #0f172a; }
-    h1 { font-size: 17px; text-transform: uppercase; letter-spacing: 0.02em; margin: 0 0 14px; text-align: center; }
-    .info-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 8px 18px;
-      border: 1px solid #cbd5e1;
-      border-radius: 6px;
-      padding: 12px 14px;
-      margin-bottom: 16px;
-      background: #f8fafc;
-    }
-    .info-row { font-size: 12px; }
-    .info-label { color: #64748b; display: inline-block; min-width: 115px; }
-    .info-val { font-weight: 600; color: #0f172a; }
-    .section-title { font-size: 12.5px; font-weight: 700; margin: 16px 0 8px; text-transform: uppercase; color: #1e293b; }
-    .content-box {
-      border: 1px solid #e2e8f0;
-      border-radius: 6px;
-      padding: 12px 14px;
-      white-space: pre-line;
-      background: #ffffff;
-    }
-    table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 12px; }
-    th, td { border: 1px solid #cbd5e1; padding: 7px 9px; text-align: left; }
-    th { background: #f1f5f9; font-weight: 700; color: #1e293b; }
-    .num { text-align: right; font-family: ui-monospace, monospace; }
-    .total-row td { font-weight: 700; background: #f8fafc; }
-    .hash-box {
-      margin-top: 16px;
-      border: 1px solid #10b981;
-      background: #ecfdf5;
-      border-radius: 6px;
-      padding: 10px 14px;
-      font-size: 11.5px;
-    }
-    .hash-mono { font-family: ui-monospace, monospace; word-break: break-all; font-weight: 700; color: #065f46; }
-    .sig-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 24px;
-      margin-top: 28px;
-      text-align: center;
-    }
-    .sig-box { min-height: 92px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; }
-    .sig-img { max-height: 76px; max-width: 220px; object-fit: contain; margin: 6px 0; }
-    .footer-note {
-      margin-top: 26px;
-      border-top: 1px solid #e2e8f0;
-      padding-top: 8px;
-      font-size: 10.5px;
-      color: #64748b;
-      display: flex;
-      justify-content: space-between;
-    }
-  </style>
-</head>
-<body>
-  ${bodyHtml}
-  <div class="footer-note">
-    <span>Hệ thống Quản trị Doanh nghiệp NEXO ERP</span>
-    <span>Ngày in: ${esc(new Date().toLocaleString('vi-VN'))}</span>
-  </div>
-</body>
-</html>`;
-
-  const win = iframe.contentWindow;
-  if (!win) {
-    document.body.removeChild(iframe);
-    return;
+function printHtmlDocument(
+  title: string,
+  bodyHtml: string,
+  preferredSize?: ErpPaperSizeId,
+  meta?: PrintDocumentMeta
+): void {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  const detail: ErpPrintPreviewPayload = {
+    title,
+    bodyHtml,
+    preferredSize,
+    docType: meta?.docType,
+    watermarkText: meta?.watermarkText,
+    vietQrAmountVnd: meta?.vietQrAmountVnd,
+    vietQrMemo: meta?.vietQrMemo,
+    batchCount: meta?.batchCount,
+  };
+  const ev = new CustomEvent<ErpPrintPreviewPayload>(ERP_PRINT_PREVIEW_EVENT, {
+    detail,
+    cancelable: true,
+  });
+  window.dispatchEvent(ev);
+  if (!document.querySelector('[data-nexo-print-studio-host="1"]')) {
+    const brand = loadPrintBrandConfig();
+    const resolvedSize =
+      (meta?.docType ? brand.docPaperDefaults?.[meta.docType] : undefined) ||
+      preferredSize ||
+      brand.defaultPaperSize ||
+      'A4';
+    const html = buildPrintableHtmlDocument(
+      title,
+      bodyHtml,
+      resolvedSize,
+      brand,
+      brand.orientation || 'portrait',
+      brand.marginMode || 'standard',
+      {
+        watermarkText: meta?.watermarkText,
+        vietQrAmountVnd: meta?.vietQrAmountVnd,
+        vietQrMemo: meta?.vietQrMemo,
+      }
+    );
+    executeIframePrint(html);
   }
-  win.document.open();
-  win.document.write(html);
-  win.document.close();
-
-  window.setTimeout(() => {
-    try {
-      win.focus();
-      win.print();
-    } finally {
-      window.setTimeout(() => {
-        if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
-      }, 1500);
-    }
-  }, 220);
 }
 
 export function printESignDocument(doc: ErpESignDocument): void {
@@ -219,7 +158,16 @@ export function printESignDocument(doc: ErpESignDocument): void {
       </div>
     </div>
   `;
-  printHtmlDocument(`NEXO_KySo_${doc.code}`, body);
+  const esignWatermark =
+    doc.status === 'signed'
+      ? 'ĐÃ KÝ SỐ'
+      : doc.status === 'declined'
+        ? 'ĐÃ TỪ CHỐI'
+        : 'CHỜ KÝ';
+  printHtmlDocument(`NEXO_KySo_${doc.code}`, body, 'A4', {
+    docType: 'esign',
+    watermarkText: esignWatermark,
+  });
 }
 
 export function printApprovalDocument(record: ErpApprovalRecord): void {
@@ -283,29 +231,66 @@ export function printApprovalDocument(record: ErpApprovalRecord): void {
       <tbody>${decisionRows}</tbody>
     </table>
   `;
-  printHtmlDocument(`NEXO_PheDuyet_${record.code}`, body);
+  const approvalWatermark =
+    record.status === 'approved'
+      ? 'ĐÃ PHÊ DUYỆT'
+      : record.status === 'rejected'
+        ? 'ĐÃ TỪ CHỐI'
+        : 'CHỜ DUYỆT';
+  printHtmlDocument(`NEXO_PheDuyet_${record.code}`, body, 'A4', {
+    docType: 'approval',
+    watermarkText: approvalWatermark,
+  });
 }
 
 export function printPurchaseOrderDocument(rfq: ErpRfqRecord): void {
   const chosen = rfq.quotes.find((q) => q.selected) || rfq.quotes[0];
-  const totalVnd = rfq.poQty * rfq.poUnitPriceVnd;
+  const hasLines = Array.isArray(rfq.lines) && rfq.lines.length > 0;
+  const subtotalVnd = rfq.subtotalVnd || rfq.poQty * rfq.poUnitPriceVnd;
+  const taxVnd = rfq.taxVnd || 0;
+  const totalVnd = rfq.totalVnd || subtotalVnd + taxVnd;
+  const lineRows = hasLines
+    ? rfq.lines!
+        .map(
+          (l) => `<tr>
+          <td>${esc(l.sku)}</td>
+          <td>${esc(l.productName)}</td>
+          <td>${esc(l.unit)}</td>
+          <td class="num">${esc(l.qty.toLocaleString('vi-VN'))}</td>
+          <td class="num">${esc(fmtVnd(l.unitPriceVnd))}</td>
+          <td class="num">${esc(fmtVnd(l.lineTotalVnd))}</td>
+        </tr>`
+        )
+        .join('')
+    : `<tr>
+          <td>${esc(rfq.sku)}</td>
+          <td>${esc(rfq.itemName)}</td>
+          <td>${esc(rfq.unit)}</td>
+          <td class="num">${esc(rfq.poQty.toLocaleString('vi-VN'))}</td>
+          <td class="num">${esc(fmtVnd(rfq.poUnitPriceVnd))}</td>
+          <td class="num">${esc(fmtVnd(subtotalVnd))}</td>
+        </tr>`;
+
   const body = `
     <div class="doc-header">
       <div>
-        <div class="brand">NEXO ENTERPRISE</div>
-        <div class="brand-sub">Đơn Đặt Mua Hàng (PO) & Bảng So sánh Báo giá</div>
+        <div class="brand">ĐƠN ĐẶT MUA HÀNG (PURCHASE ORDER)</div>
+        <div class="brand-sub">Liên thông Kho nhập (WMS) · Công nợ NCC (TK 331) · Đối khớp 3 chiều</div>
       </div>
       <div class="meta-right">
         <div class="code-badge">${esc(rfq.code)}</div>
-        ${rfq.approvalCode ? `<div>Phiếu duyệt: <strong>${esc(rfq.approvalCode)}</strong></div>` : ''}
-        ${rfq.journalCode ? `<div>Bút toán Công nợ: <strong>${esc(rfq.journalCode)}</strong></div>` : ''}
+        ${rfq.referenceCode ? `<div>Liên kết CT gốc: <strong>${esc(rfq.referenceCode)}</strong></div>` : ''}
+        ${rfq.warehouseTransferCode ? `<div>Phiếu Kho nhập: <strong>${esc(rfq.warehouseTransferCode)}</strong></div>` : ''}
+        ${rfq.apCode ? `<div>Công nợ 331: <strong>${esc(rfq.apCode)}</strong></div>` : ''}
       </div>
     </div>
-    <h1>Đơn Đặt Mua Hàng (Purchase Order)</h1>
+    <h1>Đơn Đặt Mua Hàng (PO)</h1>
     <div class="info-grid">
-      <div class="info-row"><span class="info-label">Nhà cung cấp:</span><span class="info-val">${esc(chosen?.vendorName || 'Chưa chốt NCC')}</span></div>
-      <div class="info-row"><span class="info-label">Điều khoản TT:</span><span class="info-val">${esc(chosen?.paymentTerms || 'Chuyển khoản')}</span></div>
-      <div class="info-row"><span class="info-label">Thời gian giao:</span><span class="info-val">${esc(chosen ? `${chosen.leadTimeDays} ngày` : '—')}</span></div>
+      <div class="info-row"><span class="info-label">Nhà cung cấp:</span><span class="info-val">${esc(rfq.vendorName || chosen?.vendorName || 'Chưa chốt NCC')}</span></div>
+      <div class="info-row"><span class="info-label">Kho nhận hàng:</span><span class="info-val">${esc(rfq.warehouseName || 'Kho Tổng Trung tâm')}</span></div>
+      <div class="info-row"><span class="info-label">Điều khoản TT:</span><span class="info-val">${esc(rfq.paymentTerms || chosen?.paymentTerms || 'Chuyển khoản')}</span></div>
+      <div class="info-row"><span class="info-label">Ngày giao dự kiến:</span><span class="info-val">${esc(rfq.expectedDate || (chosen ? `${chosen.leadTimeDays} ngày` : '—'))}</span></div>
+      <div class="info-row"><span class="info-label">Phụ trách mua:</span><span class="info-val">${esc(rfq.buyerName || 'Bộ phận Mua hàng')}</span></div>
       <div class="info-row"><span class="info-label">Đối khớp 3 chiều:</span><span class="info-val">${esc(rfq.threeWayStatus === 'matched' ? 'Đã khớp 100%' : rfq.threeWayStatus === 'discrepancy' ? 'Có chênh lệch' : 'Chờ đối khớp')}</span></div>
     </div>
     <table>
@@ -313,26 +298,32 @@ export function printPurchaseOrderDocument(rfq: ErpRfqRecord): void {
         <tr><th>Mã SKU</th><th>Tên hàng hóa / Vật tư</th><th>ĐVT</th><th class="num">SL đặt</th><th class="num">Đơn giá</th><th class="num">Thành tiền</th></tr>
       </thead>
       <tbody>
-        <tr>
-          <td>${esc(rfq.sku)}</td>
-          <td>${esc(rfq.itemName)}</td>
-          <td>${esc(rfq.unit)}</td>
-          <td class="num">${esc(rfq.poQty.toLocaleString('vi-VN'))}</td>
-          <td class="num">${esc(fmtVnd(rfq.poUnitPriceVnd))}</td>
-          <td class="num">${esc(fmtVnd(totalVnd))}</td>
-        </tr>
+        ${lineRows}
+        ${taxVnd > 0 ? `<tr><td colspan="5" style="text-align:right;">Thuế GTGT đầu vào (${esc(rfq.vatRatePct || 0)}%) — TK 1331</td><td class="num">${esc(fmtVnd(taxVnd))}</td></tr>` : ''}
         <tr class="total-row">
           <td colspan="5">TỔNG GIÁ TRỊ ĐƠN MUA HÀNG (PO)</td>
           <td class="num">${esc(fmtVnd(totalVnd))}</td>
         </tr>
       </tbody>
     </table>
+    ${rfq.note ? `<div class="content-box">${esc(rfq.note)}</div>` : ''}
     <div class="sig-grid">
       <div><strong>BỘ PHẬN MUA HÀNG</strong><div class="sig-box"></div></div>
       <div><strong>XÁC NHẬN NHÀ CUNG CẤP</strong><div class="sig-box"></div></div>
     </div>
   `;
-  printHtmlDocument(`NEXO_PO_${rfq.code}`, body);
+  const poWatermark =
+    rfq.status === 'comparing'
+      ? 'CHỜ BÁO GIÁ'
+      : rfq.status === 'matched_paid'
+        ? 'ĐÃ TẤT TOÁN'
+        : rfq.status === 'received'
+          ? 'ĐÃ NHẬP KHO'
+          : undefined;
+  printHtmlDocument(`NEXO_PO_${rfq.code}`, body, 'A4', {
+    docType: 'purchase_order',
+    watermarkText: poWatermark,
+  });
 }
 
 export function printManufacturingOrderDocument(mo: ErpManufacturingOrder, bom?: ErpBom): void {
@@ -381,10 +372,13 @@ export function printManufacturingOrderDocument(mo: ErpManufacturingOrder, bom?:
       <div><strong>KIỂM SOÁT CHẤT LƯỢNG (QC)</strong><div class="sig-box"></div></div>
     </div>
   `;
-  printHtmlDocument(`NEXO_LenhSX_${mo.code}`, body);
+  printHtmlDocument(`NEXO_LenhSX_${mo.code}`, body, 'A4', {
+    docType: 'manufacturing',
+    watermarkText: mo.status === 'done' ? 'ĐÃ HOÀN THÀNH' : undefined,
+  });
 }
 
-export function printWarehouseTransferDocument(transfer: ErpWarehouseTransfer) {
+function buildWarehouseTransferBodyHtml(transfer: ErpWarehouseTransfer): string {
   const titleMap: Record<ErpWarehouseTransfer['direction'], string> = {
     inbound_po: 'Phiếu Nhập Kho Hàng Mua (Theo PO)',
     outbound_so: 'Phiếu Xuất Kho Giao Hàng (Theo SO / FEFO)',
@@ -406,7 +400,7 @@ export function printWarehouseTransferDocument(transfer: ErpWarehouseTransfer) {
     )
     .join('');
 
-  const body = `
+  return `
     <div class="doc-header">
       <div>
         <div class="brand">NEXO ENTERPRISE WMS</div>
@@ -436,10 +430,35 @@ export function printWarehouseTransferDocument(transfer: ErpWarehouseTransfer) {
       <div><strong>NGƯỜI GIAO / NHẬN HÀNG</strong><div class="sig-box"></div></div>
     </div>
   `;
-  printHtmlDocument(`NEXO_PhieuKho_${transfer.code}`, body);
 }
 
-export function printSalesOrderDocument(so: ErpSalesOrder) {
+export function printWarehouseTransferDocument(transfer: ErpWarehouseTransfer) {
+  const body = buildWarehouseTransferBodyHtml(transfer);
+  printHtmlDocument(`NEXO_PhieuKho_${transfer.code}`, body, 'A5', {
+    docType: 'warehouse_transfer',
+    watermarkText: transfer.status === 'done' ? 'ĐÃ HOÀN TẤT' : 'CHỜ THỦ KHO',
+  });
+}
+
+export function printBatchWarehouseTransfers(transfers: ErpWarehouseTransfer[]): void {
+  if (!transfers.length) return;
+  if (transfers.length === 1) {
+    printWarehouseTransferDocument(transfers[0]);
+    return;
+  }
+  const combined = transfers
+    .map(
+      (tr, idx) =>
+        `<div class="nexo-batch-item${idx < transfers.length - 1 ? ' nexo-batch-break' : ''}">${buildWarehouseTransferBodyHtml(tr)}</div>`
+    )
+    .join('');
+  printHtmlDocument(`NEXO_InHangLoat_PhieuKho_${transfers.length}phieu`, combined, 'A5', {
+    docType: 'warehouse_transfer',
+    batchCount: transfers.length,
+  });
+}
+
+function buildSalesOrderBodyHtml(so: ErpSalesOrder): string {
   const rows = so.lines
     .map(
       (l, idx) => `
@@ -457,7 +476,7 @@ export function printSalesOrderDocument(so: ErpSalesOrder) {
     )
     .join('');
 
-  const body = `
+  return `
     <div class="doc-header">
       <div>
         <div class="brand">NEXO ENTERPRISE</div>
@@ -492,7 +511,42 @@ export function printSalesOrderDocument(so: ErpSalesOrder) {
       <div><strong>XÁC NHẬN KHÁCH HÀNG / ĐẠI LÝ</strong><div class="sig-box"></div></div>
     </div>
   `;
-  printHtmlDocument(`NEXO_DonHang_${so.code}`, body);
+}
+
+export function printSalesOrderDocument(so: ErpSalesOrder) {
+  const body = buildSalesOrderBodyHtml(so);
+  const soWatermark =
+    so.status === 'cancelled'
+      ? 'ĐÃ HỦY'
+      : so.status === 'draft'
+        ? 'BẢN NHÁP'
+        : so.paymentStatus === 'paid'
+          ? 'ĐÃ THANH TOÁN'
+          : undefined;
+  printHtmlDocument(`NEXO_DonHang_${so.code}`, body, 'A4', {
+    docType: 'sales_order',
+    watermarkText: soWatermark,
+    vietQrAmountVnd: so.paymentStatus === 'paid' ? 0 : so.totalVnd,
+    vietQrMemo: `TT ${so.code}`,
+  });
+}
+
+export function printBatchSalesOrders(orders: ErpSalesOrder[]): void {
+  if (!orders.length) return;
+  if (orders.length === 1) {
+    printSalesOrderDocument(orders[0]);
+    return;
+  }
+  const combined = orders
+    .map(
+      (so, idx) =>
+        `<div class="nexo-batch-item${idx < orders.length - 1 ? ' nexo-batch-break' : ''}">${buildSalesOrderBodyHtml(so)}</div>`
+    )
+    .join('');
+  printHtmlDocument(`NEXO_InHangLoat_DonBan_${orders.length}don`, combined, 'A4', {
+    docType: 'sales_order',
+    batchCount: orders.length,
+  });
 }
 
 export function printCashVoucherDocument(tx: ErpCashTransaction): void {
@@ -535,7 +589,10 @@ export function printCashVoucherDocument(tx: ErpCashTransaction): void {
       <div><strong>${isReceipt ? 'NGƯỜI NỘP TIỀN' : 'NGƯỜI NHẬN TIỀN'}</strong><div class="sig-box"><div style="padding-top:30px;font-weight:600;">${esc(tx.counterpartyName)}</div></div></div>
     </div>
   `;
-  printHtmlDocument(`NEXO_${isReceipt ? 'PhieuThu' : 'PhieuChi'}_${tx.code}`, body);
+  printHtmlDocument(`NEXO_${isReceipt ? 'PhieuThu' : 'PhieuChi'}_${tx.code}`, body, 'A5', {
+    docType: 'cash',
+    watermarkText: 'ĐÃ GHI SỔ QUỸ',
+  });
 }
 
 export function printStoreRemittanceDocument(rem: ErpStoreRemittance): void {
@@ -587,7 +644,15 @@ export function printStoreRemittanceDocument(rem: ErpStoreRemittance): void {
       <div><strong>THỦ QUỸ / KẾ TOÁN TỔNG CÔNG TY</strong><div class="sig-box">${rem.confirmedBy ? `<div style="padding-top:30px;font-weight:600;">${esc(rem.confirmedBy)}</div>` : ''}</div></div>
     </div>
   `;
-  printHtmlDocument(`NEXO_NopTien_${rem.code}`, body);
+  printHtmlDocument(`NEXO_NopTien_${rem.code}`, body, 'A5', {
+    docType: 'cash',
+    watermarkText:
+      rem.status === 'confirmed'
+        ? 'ĐÃ NHẬP QUỸ'
+        : rem.status === 'rejected'
+          ? 'ĐÃ TỪ CHỐI'
+          : 'CHỜ XÁC NHẬN',
+  });
 }
 
 export function printRetailReceiptDocument(rcpt: ErpRetailReceipt): void {
@@ -642,7 +707,11 @@ export function printRetailReceiptDocument(rcpt: ErpRetailReceipt): void {
       <div><strong>Thu ngân lập phiếu</strong><br/><span class="meta">${esc(rcpt.cashierName)}</span></div>
       <div><strong>Khách hàng</strong><br/><span class="meta">(Ký, ghi rõ họ tên)</span></div>
     </div>`;
-  printHtmlDocument(`Hóa đơn POS ${rcpt.code}`, html);
+  printHtmlDocument(`HoaDonPOS_${rcpt.code}`, html, 'K80', {
+    docType: 'pos_receipt',
+    vietQrAmountVnd: rcpt.totalVnd,
+    vietQrMemo: `POS ${rcpt.code}`,
+  });
 }
 
 export interface BranchPnlPrintRow {
@@ -728,7 +797,9 @@ export function printBranchPnlDocument(periodLabel: string, rows: BranchPnlPrint
       <div><strong>Kế toán trưởng</strong><br/><span class="meta">(Ký, ghi rõ họ tên)</span></div>
       <div><strong>Ban Giám đốc Chuỗi</strong><br/><span class="meta">(Ký, đóng dấu)</span></div>
     </div>`;
-  printHtmlDocument(`Báo cáo P&L Chuỗi ${periodLabel}`, html);
+  printHtmlDocument(`Báo cáo P&L Chuỗi ${periodLabel}`, html, 'A4', {
+    docType: 'report',
+  });
 }
 
 /** Deterministic SVG Code128-style bars for offline label printing (no external network dependency) */
@@ -841,7 +912,9 @@ export function printBarcodeLabelsDocument(items: PrintableBarcodeLabelItem[]): 
     <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;">
       ${cards}
     </div>`;
-  printHtmlDocument(`NEXO_TemMaVach_${expanded.length}tem`, html);
+  printHtmlDocument(`NEXO_TemMaVach_${expanded.length}tem`, html, 'K110', {
+    docType: 'label',
+  });
 }
 
 export interface PrintableCupLabelItem {
@@ -885,7 +958,9 @@ export function printCupLabelsDocument(items: PrintableCupLabelItem[]): void {
     <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;">
       ${stickers}
     </div>`;
-  printHtmlDocument(`NEXO_TemLy_${items.length}ly`, html);
+  printHtmlDocument(`NEXO_TemLy_${items.length}ly`, html, 'K50', {
+    docType: 'cup_label',
+  });
 }
 
 export function printTableQrDocument(
@@ -916,7 +991,9 @@ export function printTableQrDocument(
     <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;">
       ${cards}
     </div>`;
-  printHtmlDocument(`NEXO_QR_DatMon_${branchName}`, html);
+  printHtmlDocument(`NEXO_QR_DatMon_${branchName}`, html, 'A4', {
+    docType: 'label',
+  });
 }
 
 export function printVatInvoiceDocument(inv: ErpVatInvoice): void {
@@ -991,7 +1068,12 @@ export function printVatInvoiceDocument(inv: ErpVatInvoice): void {
         </div>
       </div>
     </div>`;
-  printHtmlDocument(`NEXO_HoaDonVAT_${inv.serialNo}_${inv.invoiceNumber}`, html);
+  printHtmlDocument(`NEXO_HoaDonVAT_${inv.serialNo}_${inv.invoiceNumber}`, html, 'A4', {
+    docType: 'vat_invoice',
+    watermarkText: inv.status === 'cancelled' ? 'ĐÃ HỦY' : undefined,
+    vietQrAmountVnd: inv.status === 'cancelled' ? 0 : inv.totalVnd,
+    vietQrMemo: `VAT ${inv.invoiceNumber}`,
+  });
 }
 
 /**
@@ -1055,8 +1137,141 @@ export function printSalesQuotationDocument(q: ErpSalesQuotation): void {
       <div><strong>XÁC NHẬN KHÁCH HÀNG</strong><div class="sig-box"><div style="padding-top:32px;font-size:11px;color:#64748b;">(Ký, ghi rõ họ tên & đóng dấu)</div></div></div>
       <div><strong>ĐẠI DIỆN KINH DOANH NEXO</strong><div class="sig-box"><div style="padding-top:32px;font-size:11px;color:#0f172a;font-weight:600;">${esc(q.salesRep)}</div></div></div>
     </div>`;
-  printHtmlDocument(`NEXO_BaoGia_${q.code}`, html);
+  printHtmlDocument(`NEXO_BaoGia_${q.code}`, html, 'A4', {
+    docType: 'quotation',
+    watermarkText:
+      q.status === 'draft'
+        ? 'BẢN NHÁP'
+        : q.status === 'expired'
+          ? 'HẾT HẠN'
+          : q.status === 'converted'
+            ? 'ĐÃ CHỐT ĐƠN'
+            : undefined,
+    vietQrAmountVnd: q.totalVnd,
+    vietQrMemo: `BG ${q.code}`,
+  });
 }
+
+export function printDebtVoucherDocument(debt: ErpDebtEntry): void {
+  const isAr = debt.type === 'receivable';
+  const payRows =
+    debt.payments.length > 0
+      ? debt.payments
+          .map(
+            (p, idx) => `<tr>
+              <td>${idx + 1}</td>
+              <td>${esc(p.date)}</td>
+              <td>${esc(p.journalCode)}</td>
+              <td>${p.method === 'bank' ? 'Chuyển khoản (112)' : 'Tiền mặt (111)'}</td>
+              <td>${esc(p.note || 'Thanh toán công nợ')}</td>
+              <td class="num"><strong>${esc(fmtVnd(p.amountVnd))}</strong></td>
+            </tr>`
+          )
+          .join('')
+      : `<tr><td colspan="6" style="text-align:center;color:#64748b;">Chưa phát sinh đợt thanh toán nào.</td></tr>`;
+
+  const html = `
+    <div class="doc-header">
+      <div>
+        <div class="brand">${isAr ? 'PHIẾU ĐỐI CHIẾU CÔNG NỢ PHẢI THU (TK 131)' : 'PHIẾU ĐỐI CHIẾU CÔNG NỢ PHẢI TRẢ (TK 331)'}</div>
+        <div class="brand-sub">Chứng từ gốc: <strong>${esc(debt.sourceDocCode)}</strong></div>
+      </div>
+      <div class="meta-right">
+        <div class="code-badge">${esc(debt.code)}</div>
+        <div>Hạn thanh toán: <strong>${esc(debt.dueDate)}</strong></div>
+      </div>
+    </div>
+    <h1>${isAr ? 'Giấy Báo Công Nợ Phải Thu Khách Hàng' : 'Bảng Kê Công Nợ Phải Trả Nhà Cung Cấp'}</h1>
+    <div class="info-grid">
+      <div class="info-row"><span class="info-label">Đối tác:</span><span class="info-val">${esc(debt.partnerName)}</span></div>
+      <div class="info-row"><span class="info-label">Tài khoản kế toán:</span><span class="info-val">TK ${esc(debt.accountCode)}</span></div>
+      <div class="info-row"><span class="info-label">Tổng công nợ gốc:</span><span class="info-val">${esc(fmtVnd(debt.totalAmountVnd))}</span></div>
+      <div class="info-row"><span class="info-label">Còn lại phải thanh toán:</span><span class="info-val">${esc(fmtVnd(debt.remainingAmountVnd))}</span></div>
+    </div>
+    <div class="section-title">Lịch sử Thanh toán & Bút toán đối trừ</div>
+    <table>
+      <thead>
+        <tr><th>STT</th><th>Ngày</th><th>Mã GL</th><th>Hình thức</th><th>Diễn giải</th><th class="num">Số tiền</th></tr>
+      </thead>
+      <tbody>${payRows}</tbody>
+      <tfoot>
+        <tr class="total-row">
+          <td colspan="5">TỔNG ĐÃ THANH TOÁN / CÒN LẠI</td>
+          <td class="num">${esc(fmtVnd(debt.paidAmountVnd))} / ${esc(fmtVnd(debt.remainingAmountVnd))}</td>
+        </tr>
+      </tfoot>
+    </table>
+    <div class="sig-grid">
+      <div><strong>KẾ TOÁN CÔNG NỢ</strong><div class="sig-box"></div></div>
+      <div><strong>XÁC NHẬN ĐỐI TÁC</strong><div class="sig-box"></div></div>
+    </div>`;
+  printHtmlDocument(`NEXO_CongNo_${debt.code}`, html, 'A5', {
+    docType: 'debt',
+    watermarkText: debt.status === 'paid' || debt.remainingAmountVnd <= 0 ? 'ĐÃ TẤT TOÁN' : undefined,
+    vietQrAmountVnd: isAr && debt.remainingAmountVnd > 0 ? debt.remainingAmountVnd : 0,
+    vietQrMemo: `TT ${debt.code} ${debt.sourceDocCode}`,
+  });
+}
+
+export function printJournalEntryDocument(je: ErpJournalEntry): void {
+  const rows = je.lines
+    .map(
+      (l, idx) => `<tr>
+        <td>${idx + 1}</td>
+        <td><strong>${esc(l.accountCode)}</strong></td>
+        <td>${esc(l.accountName)}</td>
+        <td class="num">${l.debitVnd > 0 ? esc(fmtVnd(l.debitVnd)) : '—'}</td>
+        <td class="num">${l.creditVnd > 0 ? esc(fmtVnd(l.creditVnd)) : '—'}</td>
+      </tr>`
+    )
+    .join('');
+
+  const totalDebit = je.lines.reduce((s, l) => s + l.debitVnd, 0);
+  const totalCredit = je.lines.reduce((s, l) => s + l.creditVnd, 0);
+
+  const html = `
+    <div class="doc-header">
+      <div>
+        <div class="brand">CHỨNG TỪ GHI SỔ KẾ TOÁN (TT200 / TT133)</div>
+        <div class="brand-sub">Bút toán kép liên thông Sổ cái & Chứng từ gốc</div>
+      </div>
+      <div class="meta-right">
+        <div class="code-badge">${esc(je.code)}</div>
+        <div>Ngày ghi sổ: <strong>${esc(je.date)}</strong></div>
+        <div>Chứng từ gốc: <strong>${esc(je.reference)}</strong></div>
+      </div>
+    </div>
+    <h1>Phiếu Kế Toán Tổng Hợp (Journal Entry)</h1>
+    <div class="info-grid">
+      <div class="info-row"><span class="info-label">Số chứng từ gốc:</span><span class="info-val">${esc(je.reference)}</span></div>
+      <div class="info-row"><span class="info-label">Phân hệ nguồn:</span><span class="info-val">${esc(je.source)}</span></div>
+      <div class="info-row"><span class="info-label">Người hạch toán:</span><span class="info-val">${esc(je.createdBy)}</span></div>
+      <div class="info-row"><span class="info-label">Tổng giá trị phát sinh:</span><span class="info-val">${esc(fmtVnd(je.totalVnd))}</span></div>
+    </div>
+    <div class="content-box">${esc(je.description)}</div>
+    <table>
+      <thead>
+        <tr><th>STT</th><th>Tài khoản</th><th>Tên tài khoản</th><th class="num">Phát sinh Nợ</th><th class="num">Phát sinh Có</th></tr>
+      </thead>
+      <tbody>${rows}</tbody>
+      <tfoot>
+        <tr class="total-row">
+          <td colspan="3">TỔNG CỘNG CÂN ĐỐI NỢ / CÓ</td>
+          <td class="num">${esc(fmtVnd(totalDebit))}</td>
+          <td class="num">${esc(fmtVnd(totalCredit))}</td>
+        </tr>
+      </tfoot>
+    </table>
+    <div class="sig-grid">
+      <div><strong>NGƯỜI LẬP BIỂU</strong><div class="sig-box"><div style="padding-top:26px;font-weight:600;">${esc(je.createdBy)}</div></div></div>
+      <div><strong>KẾ TOÁN TRƯỞNG</strong><div class="sig-box"></div></div>
+    </div>`;
+  printHtmlDocument(`NEXO_ButToan_${je.code}`, html, 'A5', {
+    docType: 'journal',
+    watermarkText: je.reference.startsWith('DAO-') ? 'BÚT TOÁN ĐẢO' : undefined,
+  });
+}
+
 
 
 

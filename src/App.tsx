@@ -39,6 +39,9 @@ import {
   Zap,
 } from 'lucide-react';
 import { auth, db, handleFirestoreError, OperationType } from './firebase';
+import { ErpPrintPreviewModal } from './components/erp/ErpPrintPreviewModal';
+import { ErpExternalPortalView } from './components/erp/ErpExternalPortalView';
+import { decodePortalPayload, type ErpPortalDocumentPayload } from './utils/erpPortalShare';
 import { getT } from './i18n';
 import type {
   Campaign,
@@ -323,6 +326,15 @@ function KovaCRMWorkspace() {
       return next;
     });
   };
+
+  // External Customer & Vendor Portal Share Link (?nexo_portal=...)
+  const [externalPortalPayload, setExternalPortalPayload] =
+    useState<ErpPortalDocumentPayload | null>(() => {
+      if (typeof window === 'undefined') return null;
+      const params = new URLSearchParams(window.location.search);
+      const encoded = params.get('nexo_portal');
+      return encoded ? decodePortalPayload(encoded) : null;
+    });
 
   // Public Legal & Compliance Docs Mode (?legal=terms|privacy|sla | /dieu-khoan | /bao-mat | /sla)
   const [legalTab, setLegalTab] = useState<'terms' | 'privacy' | 'sla' | null>(() => {
@@ -1633,6 +1645,22 @@ function KovaCRMWorkspace() {
     );
   }
 
+  if (externalPortalPayload) {
+    return (
+      <ErpExternalPortalView
+        payload={externalPortalPayload}
+        onExitPreview={
+          isAuthenticated
+            ? () => {
+                setExternalPortalPayload(null);
+                window.history.replaceState({}, '', '/?app=1');
+              }
+            : undefined
+        }
+      />
+    );
+  }
+
   if (legalTab) {
     return (
       <Suspense fallback={<ViewLoadingFallback />}>
@@ -2894,6 +2922,7 @@ export default function App() {
   return (
     <ErrorBoundary>
       <KovaCRMWorkspace />
+      <ErpPrintPreviewModal />
     </ErrorBoundary>
   );
 }

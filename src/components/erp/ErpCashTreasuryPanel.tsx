@@ -32,6 +32,8 @@ import {
   printStoreRemittanceDocument,
 } from '../../utils/erpPrintDocuments';
 import { CompactTabBar } from '../ui/CompactTabBar';
+import type { ErpDetailTarget } from './ErpRecordDetailDrawer';
+import { resolveTargetByCode } from './erpOrderLinkResolver';
 
 interface ErpCashTreasuryPanelProps {
   state: ErpSuiteState;
@@ -39,6 +41,7 @@ interface ErpCashTreasuryPanelProps {
   onNavigateModule: (sub: ErpSubModuleId) => void;
   isManager: boolean;
   currentUserName?: string;
+  onOpenDetail?: (target: ErpDetailTarget) => void;
 }
 
 const fmtVnd = (n: number) => `${Math.round(n || 0).toLocaleString('vi-VN')} đ`;
@@ -81,6 +84,7 @@ export const ErpCashTreasuryPanel: React.FC<ErpCashTreasuryPanelProps> = ({
   onNavigateModule,
   isManager,
   currentUserName = 'Thu ngân NEXO',
+  onOpenDetail,
 }) => {
   const [activeTab, setActiveTab] = useState<CashTab>('cashbook');
   const [selectedVaultId, setSelectedVaultId] = useState<string>('all');
@@ -960,12 +964,31 @@ export const ErpCashTreasuryPanel: React.FC<ErpCashTreasuryPanelProps> = ({
                         className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40"
                       >
                         <td className="px-3.5 py-2.5 align-top">
-                          <div className="font-mono-num font-semibold text-slate-900 dark:text-white">
+                          <button
+                            type="button"
+                            onClick={() => onOpenDetail?.({ type: 'cash', id: tx.id })}
+                            className="font-mono-num font-bold text-slate-900 underline decoration-slate-300 underline-offset-2 hover:text-sky-700 cursor-pointer dark:text-white dark:hover:text-sky-400"
+                          >
                             {tx.code}
-                          </div>
+                          </button>
                           <div className="font-mono-num text-[11px] text-slate-500">
                             {tx.date}
-                            {tx.journalCode ? ` · ${tx.journalCode}` : ''}
+                            {tx.journalCode && (() => {
+                              const je = (state.journalEntries || []).find(
+                                (j) => j.code === tx.journalCode
+                              );
+                              return je && onOpenDetail ? (
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenDetail({ type: 'journal', id: je.id })}
+                                  className="ml-1 font-semibold text-emerald-700 hover:underline cursor-pointer dark:text-emerald-400"
+                                >
+                                  · {tx.journalCode}
+                                </button>
+                              ) : (
+                                ` · ${tx.journalCode}`
+                              );
+                            })()}
                           </div>
                         </td>
                         <td className="px-3.5 py-2.5 align-top">
@@ -977,13 +1000,42 @@ export const ErpCashTreasuryPanel: React.FC<ErpCashTreasuryPanelProps> = ({
                           </div>
                         </td>
                         <td className="px-3.5 py-2.5 align-top max-w-xs">
-                          <div className="font-medium text-slate-900 dark:text-slate-100">
-                            {tx.counterpartyName}
-                            {tx.linkedDebtCode && (
-                              <span className="ml-1.5 font-mono-num text-[11px] text-sky-700 dark:text-sky-400">
-                                ({tx.linkedDebtCode})
-                              </span>
-                            )}
+                          <div className="flex flex-wrap items-center gap-1.5 font-medium text-slate-900 dark:text-slate-100">
+                            <span>{tx.counterpartyName}</span>
+                            {tx.linkedDebtCode && (() => {
+                              const linkedDebt = (state.debtEntries || []).find(
+                                (d) => d.code === tx.linkedDebtCode
+                              );
+                              const originOrder = linkedDebt?.sourceDocCode
+                                ? resolveTargetByCode(state, linkedDebt.sourceDocCode)
+                                : null;
+                              return (
+                                <>
+                                  {linkedDebt && onOpenDetail ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => onOpenDetail({ type: 'debt', id: linkedDebt.id })}
+                                      className="font-mono-num text-[11px] font-semibold text-sky-700 hover:underline cursor-pointer dark:text-sky-400"
+                                    >
+                                      ({tx.linkedDebtCode})
+                                    </button>
+                                  ) : (
+                                    <span className="font-mono-num text-[11px] text-sky-700 dark:text-sky-400">
+                                      ({tx.linkedDebtCode})
+                                    </span>
+                                  )}
+                                  {originOrder && onOpenDetail && (
+                                    <button
+                                      type="button"
+                                      onClick={() => onOpenDetail(originOrder.target)}
+                                      className="font-mono-num text-[11px] font-semibold text-indigo-700 hover:underline cursor-pointer dark:text-indigo-400"
+                                    >
+                                      ← {originOrder.code}
+                                    </button>
+                                  )}
+                                </>
+                              );
+                            })()}
                           </div>
                           <div className="text-[11px] text-slate-500 line-clamp-2">
                             {tx.description} · {tx.actorName}

@@ -230,23 +230,49 @@ export const ErpPurchaseOrderFormSheet: React.FC<ErpPurchaseOrderFormSheetProps>
     );
   };
 
-  const handleLoadFromPr = (prCode: string) => {
-    setReferenceCode(prCode);
-    const pr = purchaseRequisitions.find((p) => p.code === prCode);
-    if (!pr) return;
-    const cp = lookupContractPrice(pr.sku, vendorName);
-    setLines([
-      {
-        id: `pol_pr_${Date.now()}`,
-        sku: pr.sku,
-        productName: pr.productName,
-        unit: pr.unit,
-        qty: pr.qty,
-        unitPriceVnd: cp || pr.estimatedUnitPriceVnd || 0,
-        contractPriceVnd: cp,
-        note: `Từ Đề xuất ${pr.code} (${pr.branchName})`,
-      },
-    ]);
+  const handleLoadFromPr = (refCode: string) => {
+    setReferenceCode(refCode);
+    const pr = purchaseRequisitions.find((p) => p.code === refCode);
+    if (pr) {
+      const cp = lookupContractPrice(pr.sku, vendorName);
+      setLines([
+        {
+          id: `pol_pr_${Date.now()}`,
+          sku: pr.sku,
+          productName: pr.productName,
+          unit: pr.unit,
+          qty: pr.qty,
+          unitPriceVnd: cp || pr.estimatedUnitPriceVnd || 0,
+          contractPriceVnd: cp,
+          note: `Từ Đề xuất ${pr.code} (${pr.branchName})`,
+        },
+      ]);
+      return;
+    }
+    const matchedSo = (state.salesOrders || []).find((s) => s.code === refCode);
+    if (matchedSo) {
+      if (matchedSo.warehouseId) setWarehouseId(matchedSo.warehouseId);
+      setNote(`Mua bù liên kết trực tiếp Đơn Bán ${matchedSo.code} (${matchedSo.customerName})`);
+      if (matchedSo.lines.length > 0) {
+        setLines(
+          matchedSo.lines.map((l, idx) => {
+            const cat = (state.productCatalog || []).find((p) => p.sku === l.sku);
+            const cp = lookupContractPrice(l.sku, vendorName);
+            return {
+              id: `pol_so_${Date.now()}_${idx}`,
+              sku: l.sku,
+              productName: l.productName,
+              unit: l.unit,
+              qty: l.qty + (l.bonusQty || 0),
+              unitPriceVnd:
+                cp || cat?.standardCostVnd || Math.max(1000, Math.round(l.unitPriceVnd * 0.72)),
+              contractPriceVnd: cp,
+              note: `Liên kết Đơn Bán ${matchedSo.code}`,
+            };
+          })
+        );
+      }
+    }
   };
 
   const handleApplyTemplate = (tplId: string) => {
@@ -525,7 +551,7 @@ export const ErpPurchaseOrderFormSheet: React.FC<ErpPurchaseOrderFormSheetProps>
 
             <div className="grid grid-cols-12 items-center gap-2">
               <label className="col-span-4 font-medium text-slate-600 dark:text-slate-400">
-                Kéo từ Đề xuất PR
+                Liên kết PR / Đơn Bán (SO)
               </label>
               <select
                 value={referenceCode}
@@ -533,11 +559,24 @@ export const ErpPurchaseOrderFormSheet: React.FC<ErpPurchaseOrderFormSheetProps>
                 className="col-span-8 h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-950"
               >
                 <option value="">-- Không liên kết / Tự nhập chi tiết --</option>
-                {purchaseRequisitions.map((pr) => (
-                  <option key={pr.id} value={pr.code}>
-                    {pr.code} — {pr.productName} ({pr.qty} {pr.unit} · {pr.branchName})
-                  </option>
-                ))}
+                {purchaseRequisitions.length > 0 && (
+                  <optgroup label="Đề xuất mua hàng (PR)">
+                    {purchaseRequisitions.map((pr) => (
+                      <option key={pr.id} value={pr.code}>
+                        {pr.code} — {pr.productName} ({pr.qty} {pr.unit} · {pr.branchName})
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {(state.salesOrders || []).length > 0 && (
+                  <optgroup label="Đơn Bán hàng (SO) cần mua bù">
+                    {(state.salesOrders || []).slice(0, 20).map((so) => (
+                      <option key={so.id} value={so.code}>
+                        {so.code} — {so.customerName} ({so.lines.length} SKU · {Math.round(so.totalVnd).toLocaleString('vi-VN')} đ)
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
               </select>
             </div>
 

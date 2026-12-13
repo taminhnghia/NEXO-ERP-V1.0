@@ -43,6 +43,10 @@ import { ErpPurchaseOrderFormSheet } from './ErpPurchaseOrderFormSheet';
 import { ErpAccountingProTabs, type AccountingProTabId } from './ErpAccountingProTabs';
 import { ErpClassifiedReportsTab } from './ErpClassifiedReportsTab';
 import { ErpCustomerArAgingTab } from './ErpCustomerArAgingTab';
+import {
+  resolveJournalBacklinks,
+  resolveTargetByCode,
+} from './erpOrderLinkResolver';
 
 interface ErpCoreModulesPanelProps {
   activeSubModule: Extract<
@@ -1322,63 +1326,86 @@ export const ErpCoreModulesPanel: React.FC<ErpCoreModulesPanelProps> = ({
             </div>
 
             <div className="lg:col-span-3 space-y-3">
-              {state.journalEntries.map((je) => (
-                <div
-                  key={je.id}
-                  className="rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"
-                >
-                  <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <div>
-                      <span className="font-mono-num text-xs font-semibold text-slate-900 dark:text-slate-100">
-                        {je.code}
-                      </span>
-                      <span className="ml-2 text-xs text-slate-500">
-                        {je.date} · CT: {je.reference} · {je.createdBy}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono-num text-xs font-semibold tabular-nums text-slate-900 dark:text-slate-100">
-                        {fmtVnd(je.totalVnd)}
-                      </span>
-                      {isManager && !je.reference.startsWith('DAO-') && (
+              {state.journalEntries.map((je) => {
+                const backlinks = resolveJournalBacklinks(state, je);
+                return (
+                  <div
+                    key={je.id}
+                    className="rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"
+                  >
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <button
                           type="button"
-                          disabled={busy}
-                          title={`Tạo bút toán đảo Nợ ↔ Có cho ${je.code}`}
-                          onClick={() =>
-                            runMutation(
-                              `/api/erp/accounting/journals/${je.id}/reverse`,
-                              'POST',
-                              {},
-                              `Đã tạo bút toán đảo đối xứng cho ${je.code} vào Sổ cái.`
-                            )
-                          }
-                          className="inline-flex items-center gap-1 rounded border border-slate-200 px-2 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 cursor-pointer dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                          onClick={() => onOpenDetail?.({ type: 'journal', id: je.id })}
+                          className="inline-flex items-center gap-1 font-mono-num text-xs font-bold text-slate-900 underline decoration-slate-300 underline-offset-2 hover:text-sky-700 cursor-pointer dark:text-slate-100 dark:hover:text-sky-400"
                         >
-                          <RotateCcw className="h-3 w-3" />
-                          Đảo bút toán
+                          {je.code}
+                          <ExternalLink className="h-3 w-3 opacity-60" />
                         </button>
-                      )}
-                    </div>
-                  </div>
-                  <p className="mt-1 text-xs text-slate-700 dark:text-slate-300">{je.description}</p>
-                  <div className="mt-2.5 divide-y divide-slate-100 border-t border-slate-100 text-xs dark:divide-slate-800 dark:border-slate-800">
-                    {je.lines.map((l, idx) => (
-                      <div key={idx} className="grid grid-cols-12 py-1.5">
-                        <span className="col-span-6 text-slate-700 dark:text-slate-300">
-                          <span className="font-mono-num font-semibold">{l.accountCode}</span> — {l.accountName}
-                        </span>
-                        <span className="col-span-3 text-right font-mono-num tabular-nums text-slate-900 dark:text-slate-100">
-                          {l.debitVnd > 0 ? `Nợ ${fmtVnd(l.debitVnd)}` : '—'}
-                        </span>
-                        <span className="col-span-3 text-right font-mono-num tabular-nums text-slate-600 dark:text-slate-400">
-                          {l.creditVnd > 0 ? `Có ${fmtVnd(l.creditVnd)}` : '—'}
+                        <span className="text-xs text-slate-500">
+                          {je.date} · CT: {je.reference} · {je.createdBy}
                         </span>
                       </div>
-                    ))}
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono-num text-xs font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+                          {fmtVnd(je.totalVnd)}
+                        </span>
+                        {isManager && !je.reference.startsWith('DAO-') && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            title={`Tạo bút toán đảo Nợ ↔ Có cho ${je.code}`}
+                            onClick={() =>
+                              runMutation(
+                                `/api/erp/accounting/journals/${je.id}/reverse`,
+                                'POST',
+                                {},
+                                `Đã tạo bút toán đảo đối xứng cho ${je.code} vào Sổ cái.`
+                              )
+                            }
+                            className="inline-flex items-center gap-1 rounded border border-slate-200 px-2 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 cursor-pointer dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                          >
+                            <RotateCcw className="h-3 w-3" />
+                            Đảo bút toán
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <p className="mt-1 text-xs text-slate-700 dark:text-slate-300">{je.description}</p>
+                    {backlinks.length > 0 && (
+                      <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px]">
+                        <span className="text-slate-500">Link Back:</span>
+                        {backlinks.slice(0, 4).map((lnk) => (
+                          <button
+                            key={`${lnk.target.type}-${lnk.target.id}`}
+                            type="button"
+                            onClick={() => onOpenDetail?.(lnk.target)}
+                            className="inline-flex items-center gap-1 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono-num font-semibold text-sky-700 hover:bg-slate-100 cursor-pointer dark:border-slate-700 dark:bg-slate-950 dark:text-sky-400"
+                          >
+                            ← {lnk.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    <div className="mt-2.5 divide-y divide-slate-100 border-t border-slate-100 text-xs dark:divide-slate-800 dark:border-slate-800">
+                      {je.lines.map((l, idx) => (
+                        <div key={idx} className="grid grid-cols-12 py-1.5">
+                          <span className="col-span-6 text-slate-700 dark:text-slate-300">
+                            <span className="font-mono-num font-semibold">{l.accountCode}</span> — {l.accountName}
+                          </span>
+                          <span className="col-span-3 text-right font-mono-num tabular-nums text-slate-900 dark:text-slate-100">
+                            {l.debitVnd > 0 ? `Nợ ${fmtVnd(l.debitVnd)}` : '—'}
+                          </span>
+                          <span className="col-span-3 text-right font-mono-num tabular-nums text-slate-600 dark:text-slate-400">
+                            {l.creditVnd > 0 ? `Có ${fmtVnd(l.creditVnd)}` : '—'}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}
@@ -1443,11 +1470,29 @@ export const ErpCoreModulesPanel: React.FC<ErpCoreModulesPanelProps> = ({
                         <div className="flex flex-wrap items-start justify-between gap-3">
                           <div>
                             <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
-                              <span className="font-mono-num font-semibold text-slate-800 dark:text-slate-200">
+                              <button
+                                type="button"
+                                onClick={() => onOpenDetail?.({ type: 'debt', id: d.id })}
+                                className="inline-flex items-center gap-1 font-mono-num font-bold text-slate-900 underline decoration-slate-300 underline-offset-2 hover:text-sky-700 cursor-pointer dark:text-slate-100 dark:hover:text-sky-400"
+                              >
                                 {d.code}
-                              </span>
+                                <ExternalLink className="h-3 w-3 opacity-60" />
+                              </button>
                               <span>· TK {d.accountCode}</span>
-                              <span>· CT gốc: {d.sourceDocCode}</span>
+                              {(() => {
+                                const originLnk = resolveTargetByCode(state, d.sourceDocCode);
+                                return originLnk ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => onOpenDetail?.(originLnk.target)}
+                                    className="font-mono-num font-semibold text-sky-700 hover:underline cursor-pointer dark:text-sky-400"
+                                  >
+                                    · ← CT gốc: {d.sourceDocCode}
+                                  </button>
+                                ) : (
+                                  <span>· CT gốc: {d.sourceDocCode}</span>
+                                );
+                              })()}
                               {d.partnerChannel && <span>· {d.partnerChannel}</span>}
                               <span className="font-mono-num">· Hạn TT: {d.dueDate}</span>
                             </div>
@@ -1481,19 +1526,34 @@ export const ErpCoreModulesPanel: React.FC<ErpCoreModulesPanelProps> = ({
 
                         {d.payments.length > 0 && (
                           <div className="mt-2.5 space-y-1 border-t border-slate-100 pt-2 text-[11px] dark:border-slate-800">
-                            {d.payments.map((p) => (
-                              <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 text-slate-600 dark:text-slate-400">
-                                <span>
-                                  <span className="font-mono-num font-semibold text-emerald-700 dark:text-emerald-400">
-                                    {p.journalCode}
-                                  </span>{' '}
-                                  · {p.date} · {p.method === 'bank' ? 'Chuyển khoản (TK 112)' : 'Tiền mặt (TK 111)'} · {p.note}
-                                </span>
-                                <span className="font-mono-num font-semibold tabular-nums text-slate-900 dark:text-slate-200">
-                                  {fmtVnd(p.amountVnd)}
-                                </span>
-                              </div>
-                            ))}
+                            {d.payments.map((p) => {
+                              const payJe = (state.journalEntries || []).find(
+                                (j) => j.code === p.journalCode
+                              );
+                              return (
+                                <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 text-slate-600 dark:text-slate-400">
+                                  <span>
+                                    {payJe ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => onOpenDetail?.({ type: 'journal', id: payJe.id })}
+                                        className="font-mono-num font-semibold text-emerald-700 hover:underline cursor-pointer dark:text-emerald-400"
+                                      >
+                                        {p.journalCode}
+                                      </button>
+                                    ) : (
+                                      <span className="font-mono-num font-semibold text-emerald-700 dark:text-emerald-400">
+                                        {p.journalCode}
+                                      </span>
+                                    )}{' '}
+                                    · {p.date} · {p.method === 'bank' ? 'Chuyển khoản (TK 112)' : 'Tiền mặt (TK 111)'} · {p.note}
+                                  </span>
+                                  <span className="font-mono-num font-semibold tabular-nums text-slate-900 dark:text-slate-200">
+                                    {fmtVnd(p.amountVnd)}
+                                  </span>
+                                </div>
+                              );
+                            })}
                           </div>
                         )}
 
@@ -2009,24 +2069,67 @@ export const ErpCoreModulesPanel: React.FC<ErpCoreModulesPanelProps> = ({
                             · Phiếu Kho nhập: {rfq.warehouseTransferCode}
                           </button>
                         )}
+                        {rfq.referenceCode && (() => {
+                          const refTarget = resolveTargetByCode(state, rfq.referenceCode);
+                          return refTarget ? (
+                            <button
+                              type="button"
+                              onClick={() => onOpenDetail?.(refTarget.target)}
+                              className="font-mono-num text-[11px] font-semibold text-violet-700 hover:underline cursor-pointer dark:text-violet-400"
+                            >
+                              · ← {refTarget.label}
+                            </button>
+                          ) : null;
+                        })()}
                         {rfq.apCode && (
                           <button
                             type="button"
-                            onClick={() => onNavigateModule?.('accounting_gl')}
+                            onClick={() => {
+                              const matchedDebt = (state.debtEntries || []).find(
+                                (d) => d.code === rfq.apCode
+                              );
+                              if (matchedDebt && onOpenDetail) {
+                                onOpenDetail({ type: 'debt', id: matchedDebt.id });
+                              } else {
+                                onNavigateModule?.('accounting_gl');
+                              }
+                            }}
                             className="font-mono-num text-[11px] font-semibold text-indigo-700 hover:underline cursor-pointer dark:text-indigo-400"
                           >
                             · Công nợ 331: {rfq.apCode}
                           </button>
                         )}
                         {rfq.approvalCode && (
-                          <span className="font-mono-num text-[11px] font-semibold text-amber-700 dark:text-amber-400">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const matchedApr = (state.approvals || []).find(
+                                (a) => a.code === rfq.approvalCode
+                              );
+                              if (matchedApr && onOpenDetail) {
+                                onOpenDetail({ type: 'approval', id: matchedApr.id });
+                              } else {
+                                onNavigateModule?.('approvals');
+                              }
+                            }}
+                            className="font-mono-num text-[11px] font-semibold text-amber-700 hover:underline cursor-pointer dark:text-amber-400"
+                          >
                             · Duyệt: {rfq.approvalCode}
-                          </span>
+                          </button>
                         )}
                         {rfq.journalCode && (
                           <button
                             type="button"
-                            onClick={() => onNavigateModule?.('accounting_gl')}
+                            onClick={() => {
+                              const matchedJe = (state.journalEntries || []).find(
+                                (j) => j.code === rfq.journalCode
+                              );
+                              if (matchedJe && onOpenDetail) {
+                                onOpenDetail({ type: 'journal', id: matchedJe.id });
+                              } else {
+                                onNavigateModule?.('accounting_gl');
+                              }
+                            }}
                             className="font-mono-num text-[11px] font-semibold text-emerald-700 hover:underline cursor-pointer dark:text-emerald-400"
                           >
                             · Sổ cái: {rfq.journalCode}

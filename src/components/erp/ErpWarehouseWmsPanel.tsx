@@ -22,7 +22,10 @@ import type {
 } from '../../types/erpTypes';
 import { memberAuthFetch } from '../../utils/memberAuth';
 import { safeReadApiJson } from '../../utils/safeApiJson';
-import { printWarehouseTransferDocument } from '../../utils/erpPrintDocuments';
+import {
+  printBatchWarehouseTransfers,
+  printWarehouseTransferDocument,
+} from '../../utils/erpPrintDocuments';
 import { CompactTabBar } from '../ui/CompactTabBar';
 import { ErpWmsProTabs, type WmsProTabId } from './ErpWmsProTabs';
 import { ErpProductCatalogTab } from './ErpProductCatalogTab';
@@ -71,8 +74,15 @@ export const ErpWarehouseWmsPanel: React.FC<ErpWarehouseWmsPanelProps> = ({
   const [expiryFilter, setExpiryFilter] = useState<'all' | ExpiryStatus>('all');
   const [transferFilter, setTransferFilter] = useState<'all' | 'pending' | 'done'>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [selectedTransferIds, setSelectedTransferIds] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  const toggleSelectTransfer = (id: string) => {
+    setSelectedTransferIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
 
   // Inline editable lot/expiry drafts for pending PO inbound receipts
   const [receiptDrafts, setReceiptDrafts] = useState<
@@ -573,21 +583,61 @@ export const ErpWarehouseWmsPanel: React.FC<ErpWarehouseWmsPanelProps> = ({
 
           {/* Right: Live PO Inbound / SO Outbound Queue */}
           <div className="lg:col-span-8 space-y-3">
-            <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-1 w-fit dark:bg-slate-800">
-              {(['all', 'pending', 'done'] as const).map((st) => (
-                <button
-                  key={st}
-                  type="button"
-                  onClick={() => setTransferFilter(st)}
-                  className={`rounded-md px-3 py-1 text-xs font-medium transition-colors cursor-pointer ${
-                    transferFilter === st
-                      ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-900 dark:text-white'
-                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-400'
-                  }`}
-                >
-                  {st === 'all' ? 'Tất cả' : st === 'pending' ? 'Chờ thủ kho xử lý' : 'Đã hoàn tất'}
-                </button>
-              ))}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-1 w-fit dark:bg-slate-800">
+                {(['all', 'pending', 'done'] as const).map((st) => (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => setTransferFilter(st)}
+                    className={`rounded-md px-3 py-1 text-xs font-medium transition-colors cursor-pointer ${
+                      transferFilter === st
+                        ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-900 dark:text-white'
+                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-400'
+                    }`}
+                  >
+                    {st === 'all' ? 'Tất cả' : st === 'pending' ? 'Chờ thủ kho xử lý' : 'Đã hoàn tất'}
+                  </button>
+                ))}
+              </div>
+
+              {filteredTransfers.length > 0 && (
+                <div className="flex items-center gap-2 text-xs">
+                  <label className="inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-300 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={
+                        filteredTransfers.length > 0 &&
+                        filteredTransfers.every((t) => selectedTransferIds.includes(t.id))
+                      }
+                      onChange={(e) => {
+                        if (e.target.checked) {
+                          setSelectedTransferIds(filteredTransfers.map((t) => t.id));
+                        } else {
+                          setSelectedTransferIds([]);
+                        }
+                      }}
+                      className="rounded border-slate-300"
+                    />
+                    <span>Chọn tất cả</span>
+                  </label>
+                  {selectedTransferIds.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const chosen = filteredTransfers.filter((t) =>
+                          selectedTransferIds.includes(t.id)
+                        );
+                        printBatchWarehouseTransfers(chosen);
+                      }}
+                      className="inline-flex h-7.5 items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-[11px] font-semibold text-white hover:bg-slate-800 whitespace-nowrap cursor-pointer dark:bg-slate-100 dark:text-slate-900"
+                    >
+                      <Printer className="h-3.5 w-3.5" />
+                      In hàng loạt ({selectedTransferIds.length})
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
 
             {filteredTransfers.length === 0 ? (
@@ -600,11 +650,22 @@ export const ErpWarehouseWmsPanel: React.FC<ErpWarehouseWmsPanelProps> = ({
                 return (
                   <div
                     key={tr.id}
-                    className="rounded-lg border border-slate-200 bg-white p-4 transition-colors hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-slate-700"
+                    className={`rounded-lg border bg-white p-4 transition-colors dark:bg-slate-900 ${
+                      selectedTransferIds.includes(tr.id)
+                        ? 'border-sky-400 ring-1 ring-sky-200 dark:border-sky-600 dark:ring-sky-900/60'
+                        : 'border-slate-200 hover:border-slate-300 dark:border-slate-800 dark:hover:border-slate-700'
+                    }`}
                   >
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div>
                         <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                          <input
+                            type="checkbox"
+                            checked={selectedTransferIds.includes(tr.id)}
+                            onChange={() => toggleSelectTransfer(tr.id)}
+                            aria-label={`Chọn phiếu ${tr.code} để in hàng loạt`}
+                            className="rounded border-slate-300 cursor-pointer"
+                          />
                           <span className={`inline-flex items-center gap-1 font-semibold ${meta.tone}`}>
                             {tr.direction === 'inbound_po' ? (
                               <ArrowDownLeft className="h-3.5 w-3.5" />
@@ -671,16 +732,50 @@ export const ErpWarehouseWmsPanel: React.FC<ErpWarehouseWmsPanelProps> = ({
                         >
                           {tr.partnerName}
                         </button>
-                        <div className="mt-0.5 text-[11px] text-slate-500">
-                          Kho: {tr.warehouseName}
-                          {tr.destWarehouseName ? ` → ${tr.destWarehouseName}` : ''} · Dự kiến:{' '}
-                          <span className="font-mono-num">{tr.scheduledDate}</span>
-                          {tr.carrierName && <span> · VC: {tr.carrierName}</span>}
+                        <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500">
+                          <span>
+                            Kho: {tr.warehouseName}
+                            {tr.destWarehouseName ? ` → ${tr.destWarehouseName}` : ''} · Dự kiến:{' '}
+                            <span className="font-mono-num">{tr.scheduledDate}</span>
+                            {tr.carrierName ? ` · VC: ${tr.carrierName}` : ''}
+                          </span>
                           {tr.journalCode && (
-                            <span className="ml-2 font-mono-num font-semibold text-emerald-700 dark:text-emerald-400">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const je = (state.journalEntries || []).find(
+                                  (j) => j.code === tr.journalCode
+                                );
+                                if (je && onOpenDetail) {
+                                  onOpenDetail({ type: 'journal', id: je.id });
+                                } else {
+                                  onNavigateModule('accounting_gl');
+                                }
+                              }}
+                              className="font-mono-num font-semibold text-emerald-700 hover:underline cursor-pointer dark:text-emerald-400"
+                            >
                               · Sổ cái: {tr.journalCode}
-                            </span>
+                            </button>
                           )}
+                          {(() => {
+                            const linkedDebt = (state.debtEntries || []).find(
+                              (d) => d.sourceDocCode === tr.sourceDocCode
+                            );
+                            if (!linkedDebt) return null;
+                            return (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onOpenDetail
+                                    ? onOpenDetail({ type: 'debt', id: linkedDebt.id })
+                                    : onNavigateModule('accounting_gl')
+                                }
+                                className="font-mono-num font-semibold text-amber-700 hover:underline cursor-pointer dark:text-amber-400"
+                              >
+                                · Công nợ: {linkedDebt.code}
+                              </button>
+                            );
+                          })()}
                         </div>
                       </div>
 

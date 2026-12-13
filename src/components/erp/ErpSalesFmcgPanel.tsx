@@ -15,7 +15,10 @@ import type {
 } from '../../types/erpTypes';
 import { memberAuthFetch } from '../../utils/memberAuth';
 import { safeReadApiJson } from '../../utils/safeApiJson';
-import { printSalesOrderDocument } from '../../utils/erpPrintDocuments';
+import {
+  printBatchSalesOrders,
+  printSalesOrderDocument,
+} from '../../utils/erpPrintDocuments';
 import { CompactTabBar, ErpStagePipeline } from '../ui/CompactTabBar';
 import { ErpSalesProTabs, type SalesProTabId } from './ErpSalesProTabs';
 import { ErpSalesOrderFormSheet } from './ErpSalesOrderFormSheet';
@@ -23,6 +26,7 @@ import { ErpChannelPricingMarginTab } from './ErpChannelPricingMarginTab';
 import { ErpCustomerArAgingTab } from './ErpCustomerArAgingTab';
 import { ErpClassifiedReportsTab } from './ErpClassifiedReportsTab';
 import type { ErpDetailTarget } from './ErpRecordDetailDrawer';
+import { resolveSalesOrderGraph } from './erpOrderLinkResolver';
 
 interface ErpSalesFmcgPanelProps {
   state: ErpSuiteState;
@@ -70,9 +74,16 @@ export const ErpSalesFmcgPanel: React.FC<ErpSalesFmcgPanelProps> = ({
   const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [channelFilter, setChannelFilter] = useState<'all' | ErpSalesOrder['channel']>('all');
   const [search, setSearch] = useState('');
+  const [selectedSoIds, setSelectedSoIds] = useState<string[]>([]);
 
   const salesOrders = state.salesOrders || [];
   const debtEntries = state.debtEntries || [];
+
+  const toggleSelectSo = (id: string) => {
+    setSelectedSoIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
 
   const runMutation = async (
     url: string,
@@ -361,6 +372,55 @@ export const ErpSalesFmcgPanel: React.FC<ErpSalesFmcgPanelProps> = ({
             />
           </div>
 
+          {filteredOrders.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/75 px-3 py-2 text-xs dark:border-slate-800 dark:bg-slate-900/70">
+              <label className="inline-flex items-center gap-2 font-medium text-slate-700 dark:text-slate-300 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={
+                    filteredOrders.length > 0 &&
+                    filteredOrders.every((o) => selectedSoIds.includes(o.id))
+                  }
+                  onChange={(e) => {
+                    if (e.target.checked) {
+                      setSelectedSoIds(filteredOrders.map((o) => o.id));
+                    } else {
+                      setSelectedSoIds([]);
+                    }
+                  }}
+                  className="rounded border-slate-300"
+                />
+                <span>
+                  Chọn in hàng loạt ({selectedSoIds.length}/{filteredOrders.length} đơn)
+                </span>
+              </label>
+              <div className="flex items-center gap-1.5">
+                {selectedSoIds.length > 0 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const chosen = filteredOrders.filter((o) => selectedSoIds.includes(o.id));
+                        printBatchSalesOrders(chosen);
+                      }}
+                      className="inline-flex h-7.5 items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-[11px] font-semibold text-white hover:bg-slate-800 whitespace-nowrap cursor-pointer dark:bg-slate-100 dark:text-slate-900"
+                    >
+                      <Printer className="h-3.5 w-3.5" />
+                      In hàng loạt ({selectedSoIds.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedSoIds([])}
+                      className="inline-flex h-7.5 items-center rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-medium text-slate-600 hover:bg-slate-100 cursor-pointer dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                    >
+                      Bỏ chọn
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
+
           {filteredOrders.length === 0 ? (
             <div className="rounded-lg border border-slate-200 bg-white p-10 text-center text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-900">
               Không có đơn bán hàng nào phù hợp bộ lọc. Bấm &quot;Tạo Đơn Bán hàng (SO) chi tiết&quot; để lập đơn mới.
@@ -370,11 +430,22 @@ export const ErpSalesFmcgPanel: React.FC<ErpSalesFmcgPanelProps> = ({
               {filteredOrders.map((so) => (
                 <div
                   key={so.id}
-                  className="rounded-lg border border-slate-200 bg-white p-4 transition-colors hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-slate-700"
+                  className={`rounded-lg border bg-white p-4 transition-colors dark:bg-slate-900 ${
+                    selectedSoIds.includes(so.id)
+                      ? 'border-sky-400 ring-1 ring-sky-200 dark:border-sky-600 dark:ring-sky-900/60'
+                      : 'border-slate-200 hover:border-slate-300 dark:border-slate-800 dark:hover:border-slate-700'
+                  }`}
                 >
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
                       <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+                        <input
+                          type="checkbox"
+                          checked={selectedSoIds.includes(so.id)}
+                          onChange={() => toggleSelectSo(so.id)}
+                          aria-label={`Chọn đơn ${so.code} để in hàng loạt`}
+                          className="rounded border-slate-300 cursor-pointer"
+                        />
                         <button
                           type="button"
                           onClick={() => onOpenDetail?.({ type: 'so', id: so.id })}
@@ -491,52 +562,116 @@ export const ErpSalesFmcgPanel: React.FC<ErpSalesFmcgPanelProps> = ({
                     />
                   </div>
 
-                  {/* Cross-Module Linked Traceability Bar */}
-                  <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 text-[11px] dark:border-slate-800">
-                    <div className="flex flex-wrap items-center gap-3">
-                      {so.warehouseTransferCode && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const matchedTr = (state.warehouseTransfers || []).find(
-                              (t) => t.code === so.warehouseTransferCode
-                            );
-                            if (matchedTr && onOpenDetail) {
-                              onOpenDetail({ type: 'transfer', id: matchedTr.id });
-                            } else {
-                              onNavigateModule('warehouse_wms');
-                            }
-                          }}
-                          className="inline-flex items-center gap-1 font-mono-num font-semibold text-sky-700 hover:underline cursor-pointer dark:text-sky-400"
-                        >
-                          <Truck className="h-3.5 w-3.5" />
-                          Kho: {so.warehouseTransferCode} (
-                          {so.deliveryStatus === 'delivered' ? 'Đã xuất trừ tồn' : 'Chờ thủ kho xuất'})
-                        </button>
-                      )}
-                      {so.arCode && (
-                        <button
-                          type="button"
-                          onClick={() => onNavigateModule('accounting_gl')}
-                          className="inline-flex items-center gap-1 font-mono-num font-semibold text-amber-700 hover:underline cursor-pointer dark:text-amber-400"
-                        >
-                          <Scale className="h-3.5 w-3.5" />
-                          Công nợ phải thu: {so.arCode}
-                        </button>
-                      )}
-                      {so.revenueJournalCode && (
-                        <span className="font-mono-num text-emerald-700 dark:text-emerald-400">
-                          DT: {so.revenueJournalCode}
-                          {so.cogsJournalCode ? ` · GV: ${so.cogsJournalCode}` : ''}
-                        </span>
-                      )}
-                      {(so.taxVnd || 0) > 0 && (
-                        <span className="font-mono-num text-slate-500">
-                          VAT {so.vatRatePct || 0}%: {fmtVnd(so.taxVnd || 0)}
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1.5">
+                  {/* Cross-Module 4-Way Linked Traceability Bar */}
+                  {(() => {
+                    const soGraph = resolveSalesOrderGraph(state, so);
+                    const linkedDebt =
+                      soGraph.debts.find((d) => d.type === 'receivable') || soGraph.debts[0];
+                    const revJe = so.revenueJournalCode
+                      ? soGraph.journals.find((j) => j.code === so.revenueJournalCode)
+                      : soGraph.journals[0];
+                    const cogsJe = so.cogsJournalCode
+                      ? soGraph.journals.find((j) => j.code === so.cogsJournalCode)
+                      : undefined;
+                    return (
+                      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 text-[11px] dark:border-slate-800">
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          {so.warehouseTransferCode && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const matchedTr = (state.warehouseTransfers || []).find(
+                                  (t) => t.code === so.warehouseTransferCode
+                                );
+                                if (matchedTr && onOpenDetail) {
+                                  onOpenDetail({ type: 'transfer', id: matchedTr.id });
+                                } else {
+                                  onNavigateModule('warehouse_wms');
+                                }
+                              }}
+                              className="inline-flex items-center gap-1 font-mono-num font-semibold text-sky-700 hover:underline cursor-pointer dark:text-sky-400"
+                            >
+                              <Truck className="h-3.5 w-3.5" />
+                              Kho: {so.warehouseTransferCode} (
+                              {so.deliveryStatus === 'delivered' ? 'Đã xuất trừ tồn' : 'Chờ thủ kho xuất'})
+                            </button>
+                          )}
+                          {(linkedDebt || so.arCode) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (linkedDebt && onOpenDetail) {
+                                  onOpenDetail({ type: 'debt', id: linkedDebt.id });
+                                } else {
+                                  onNavigateModule('accounting_gl');
+                                }
+                              }}
+                              className="inline-flex items-center gap-1 font-mono-num font-semibold text-amber-700 hover:underline cursor-pointer dark:text-amber-400"
+                            >
+                              <Scale className="h-3.5 w-3.5" />
+                              AR 131: {linkedDebt?.code || so.arCode}
+                            </button>
+                          )}
+                          {revJe && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onOpenDetail
+                                  ? onOpenDetail({ type: 'journal', id: revJe.id })
+                                  : onNavigateModule('accounting_gl')
+                              }
+                              className="font-mono-num font-semibold text-emerald-700 hover:underline cursor-pointer dark:text-emerald-400"
+                            >
+                              DT: {revJe.code}
+                            </button>
+                          )}
+                          {cogsJe && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onOpenDetail
+                                  ? onOpenDetail({ type: 'journal', id: cogsJe.id })
+                                  : onNavigateModule('accounting_gl')
+                              }
+                              className="font-mono-num font-semibold text-teal-700 hover:underline cursor-pointer dark:text-teal-400"
+                            >
+                              GV: {cogsJe.code}
+                            </button>
+                          )}
+                          {soGraph.purchaseOrders.map((po) => (
+                            <button
+                              key={po.id}
+                              type="button"
+                              onClick={() =>
+                                onOpenDetail
+                                  ? onOpenDetail({ type: 'rfq', id: po.id })
+                                  : onNavigateModule('procurement_rfq')
+                              }
+                              className="font-mono-num font-semibold text-indigo-700 hover:underline cursor-pointer dark:text-indigo-400"
+                            >
+                              PO liên kết: {po.code}
+                            </button>
+                          ))}
+                          {soGraph.cashTransactions[0] && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onOpenDetail
+                                  ? onOpenDetail({ type: 'cash', id: soGraph.cashTransactions[0].id })
+                                  : onNavigateModule('cash_treasury')
+                              }
+                              className="font-mono-num font-semibold text-emerald-700 hover:underline cursor-pointer dark:text-emerald-400"
+                            >
+                              Quỹ: {soGraph.cashTransactions[0].code}
+                            </button>
+                          )}
+                          {(so.taxVnd || 0) > 0 && (
+                            <span className="font-mono-num text-slate-500">
+                              VAT {so.vatRatePct || 0}%: {fmtVnd(so.taxVnd || 0)}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
                       {so.status === 'confirmed' && so.deliveryStatus !== 'delivered' && (
                         <button
                           type="button"
@@ -573,8 +708,10 @@ export const ErpSalesFmcgPanel: React.FC<ErpSalesFmcgPanelProps> = ({
                           Xác nhận SO
                         </button>
                       )}
-                    </div>
-                  </div>
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </div>
               ))}
             </div>

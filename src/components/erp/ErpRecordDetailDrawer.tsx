@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import {
   ArrowDownLeft,
+  ArrowLeft,
   ArrowLeftRight,
   ArrowRight,
   ArrowUpRight,
   Banknote,
+  BookOpenCheck,
   CalendarClock,
   Camera,
   CheckCircle2,
@@ -20,10 +22,12 @@ import {
   Package,
   Phone,
   Printer,
+  RotateCcw,
   Save,
   Scale,
   ScanBarcode,
   Send,
+  Share2,
   ShieldCheck,
   ShoppingBag,
   ShoppingCart,
@@ -34,6 +38,8 @@ import {
   X,
 } from 'lucide-react';
 import type {
+  ErpRfqRecord,
+  ErpSalesOrder,
   ErpScheduledActivity,
   ErpSubModuleId,
   ErpSuiteState,
@@ -42,13 +48,31 @@ import { memberAuthFetch } from '../../utils/memberAuth';
 import { safeReadApiJson } from '../../utils/safeApiJson';
 import {
   printApprovalDocument,
+  printCashVoucherDocument,
+  printDebtVoucherDocument,
   printESignDocument,
+  printJournalEntryDocument,
   printManufacturingOrderDocument,
   printPurchaseOrderDocument,
   printSalesOrderDocument,
   printWarehouseTransferDocument,
 } from '../../utils/erpPrintDocuments';
 import { ErpStagePipeline } from '../ui/CompactTabBar';
+import { ErpOrderTraceabilityPanel } from './ErpOrderTraceabilityPanel';
+import {
+  resolveJournalBacklinks,
+  resolvePurchaseOrderGraph,
+  resolveSalesOrderGraph,
+  resolveTargetByCode,
+  type OriginDocumentLink,
+} from './erpOrderLinkResolver';
+import {
+  createDebtPortalPayload,
+  createPurchaseOrderPortalPayload,
+  createSalesOrderPortalPayload,
+  type ErpPortalDocumentPayload,
+} from '../../utils/erpPortalShare';
+import { ErpPortalShareModal } from './ErpPortalShareModal';
 
 export type ErpDetailTarget =
   | { type: 'approval'; id: string }
@@ -57,7 +81,10 @@ export type ErpDetailTarget =
   | { type: 'rfq'; id: string }
   | { type: 'maintenance'; id: string }
   | { type: 'transfer'; id: string }
-  | { type: 'so'; id: string };
+  | { type: 'so'; id: string }
+  | { type: 'debt'; id: string }
+  | { type: 'journal'; id: string }
+  | { type: 'cash'; id: string };
 
 interface ErpRecordDetailDrawerProps {
   target: ErpDetailTarget | null;
@@ -163,19 +190,36 @@ export const ErpRecordDetailDrawer: React.FC<ErpRecordDetailDrawerProps> = ({
   const [depMethod, setDepMethod] = useState<'bank' | 'cash'>('bank');
   const [depNote, setDepNote] = useState('');
 
+  // Link-Back Navigation Stack inside Drawer
+  const [navStack, setNavStack] = useState<Array<{ target: ErpDetailTarget; code: string }>>([]);
+
+  // Debt settlement inline form
+  const [debtPayAmount, setDebtPayAmount] = useState('');
+  const [debtPayMethod, setDebtPayMethod] = useState<'bank' | 'cash'>('bank');
+  const [debtPayNote, setDebtPayNote] = useState('');
+
+  // Customer & Vendor Portal Share Modal
+  const [portalSharePayload, setPortalSharePayload] =
+    useState<ErpPortalDocumentPayload | null>(null);
+
   const activeTransfer =
     target?.type === 'transfer'
       ? (state.warehouseTransfers || []).find((t) => t.id === target.id)
       : undefined;
 
   useEffect(() => {
-    if (!target) return;
+    if (!target) {
+      setNavStack([]);
+      return;
+    }
     setNotice(null);
     setScanFeedback(null);
     setScanInput('');
     setShowDepositForm(false);
     setDepAmount('');
     setDepNote('');
+    setDebtPayAmount('');
+    setDebtPayNote('');
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
@@ -232,8 +276,33 @@ export const ErpRecordDetailDrawer: React.FC<ErpRecordDetailDrawerProps> = ({
     target.type === 'so'
       ? (state.salesOrders || []).find((s) => s.id === target.id)
       : undefined;
+  const debtEntry =
+    target.type === 'debt'
+      ? (state.debtEntries || []).find((d) => d.id === target.id)
+      : undefined;
+  const journalEntry =
+    target.type === 'journal'
+      ? (state.journalEntries || []).find((j) => j.id === target.id)
+      : undefined;
+  const cashTx =
+    target.type === 'cash'
+      ? (state.cashTransactions || []).find((c) => c.id === target.id)
+      : undefined;
 
-  if (!approval && !esignDoc && !mo && !rfq && !maint && !transfer && !salesOrder) return null;
+  if (
+    !approval &&
+    !esignDoc &&
+    !mo &&
+    !rfq &&
+    !maint &&
+    !transfer &&
+    !salesOrder &&
+    !debtEntry &&
+    !journalEntry &&
+    !cashTx
+  ) {
+    return null;
+  }
 
   const moduleId: ErpSubModuleId =
     target.type === 'approval'
@@ -248,7 +317,11 @@ export const ErpRecordDetailDrawer: React.FC<ErpRecordDetailDrawerProps> = ({
               ? 'warehouse_wms'
               : target.type === 'so'
                 ? 'sales_fmcg'
-                : 'maintenance';
+                : target.type === 'debt' || target.type === 'journal'
+                  ? 'accounting_gl'
+                  : target.type === 'cash'
+                    ? 'cash_treasury'
+                    : 'maintenance';
 
   const recordId = target.id;
   const recordCode =
@@ -259,6 +332,9 @@ export const ErpRecordDetailDrawer: React.FC<ErpRecordDetailDrawerProps> = ({
     maint?.code ||
     transfer?.code ||
     salesOrder?.code ||
+    debtEntry?.code ||
+    journalEntry?.code ||
+    cashTx?.code ||
     recordId;
 
   const transferDirLabel =
@@ -275,7 +351,14 @@ export const ErpRecordDetailDrawer: React.FC<ErpRecordDetailDrawerProps> = ({
     (rfq ? `${rfq.itemName} (${rfq.requestedQty.toLocaleString('vi-VN')} ${rfq.unit})` : '') ||
     (maint ? `${maint.equipmentName} — ${maint.issueSummary}` : '') ||
     (transfer ? `${transferDirLabel} — ${transfer.partnerName}` : '') ||
-    (salesOrder ? `Đơn Bán hàng — ${salesOrder.customerName}` : '');
+    (salesOrder ? `Đơn Bán hàng — ${salesOrder.customerName}` : '') ||
+    (debtEntry
+      ? `${debtEntry.type === 'receivable' ? 'Phải thu Khách hàng (TK 131)' : 'Phải trả Nhà cung cấp (TK 331)'} — ${debtEntry.partnerName}`
+      : '') ||
+    (journalEntry ? `Bút toán Sổ cái — ${journalEntry.description}` : '') ||
+    (cashTx
+      ? `${cashTx.direction === 'in' ? 'Phiếu Thu quỹ' : 'Phiếu Chi quỹ'} — ${cashTx.description}`
+      : '');
 
   const linkedNotes = (state.recordNotes || []).filter(
     (n) => n.recordId === recordId || n.recordCode === recordCode
@@ -484,7 +567,206 @@ export const ErpRecordDetailDrawer: React.FC<ErpRecordDetailDrawerProps> = ({
     }
   };
 
-  // Smart Buttons (Cross-module counters + 1-click jump)
+  // Link-Back Drawer Navigation helpers
+  const navigateDrawer = (next: ErpDetailTarget) => {
+    if (!onSelectTarget) return;
+    if (next.type === target.type && next.id === target.id) return;
+    setNavStack((prev) => [...prev.slice(-7), { target, code: recordCode }]);
+    onSelectTarget(next);
+  };
+
+  const goBackDrawer = () => {
+    if (!onSelectTarget || navStack.length === 0) return;
+    const prevItem = navStack[navStack.length - 1];
+    setNavStack((prev) => prev.slice(0, -1));
+    onSelectTarget(prevItem.target);
+  };
+
+  // 1-Click Cross-Order Creation: SO -> Linked PO (Mua bù) & PO -> Linked SO (Bán thẳng)
+  const handleCreateLinkedPoFromSo = async (so: ErpSalesOrder) => {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const defaultVendor =
+        (state.vendorPricelists || [])[0]?.vendorName ||
+        (state.rfqs || []).find((r) => r.vendorName)?.vendorName ||
+        'NCC Tổng Cung ứng NEXO';
+      const poLines = so.lines.map((l) => {
+        const cat = (state.productCatalog || []).find((p) => p.sku === l.sku);
+        const unitCost =
+          cat?.standardCostVnd || Math.max(1000, Math.round(l.unitPriceVnd * 0.72));
+        return {
+          sku: l.sku,
+          productName: l.productName,
+          unit: l.unit,
+          qty: l.qty + (l.bonusQty || 0),
+          unitPriceVnd: unitCost,
+        };
+      });
+      const res = await memberAuthFetch('/api/erp/rfqs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          vendorName: defaultVendor,
+          warehouseId: so.warehouseId,
+          referenceCode: so.code,
+          note: `Đơn Mua bù liên kết trực tiếp từ Đơn Bán ${so.code} (${so.customerName})`,
+          autoIssuePo: true,
+          lines: poLines,
+        }),
+      });
+      const { data, errorText } = await safeReadApiJson<{
+        state?: ErpSuiteState;
+        rfq?: ErpRfqRecord;
+        error?: string;
+      }>(res);
+      if (errorText || !res.ok) {
+        setNotice({ type: 'err', text: errorText || 'Không thể tạo Đơn Mua (PO) liên kết.' });
+        return;
+      }
+      if (data?.state) onStateChange(data.state);
+      const createdPo = data?.rfq || data?.state?.rfqs?.[0];
+      setNotice({
+        type: 'ok',
+        text: `Đã tạo Đơn Mua ${createdPo?.code || ''} liên kết ${so.code} (đồng bộ Phiếu nhập kho & Công nợ AP 331).`,
+      });
+      if (createdPo && onSelectTarget) {
+        navigateDrawer({ type: 'rfq', id: createdPo.id });
+      }
+    } catch {
+      setNotice({ type: 'err', text: 'Lỗi kết nối khi tạo PO liên kết.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCreateLinkedSoFromPo = async (po: ErpRfqRecord) => {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const baseLines =
+        po.lines && po.lines.length > 0
+          ? po.lines.map((l) => {
+              const cat = (state.productCatalog || []).find((p) => p.sku === l.sku);
+              return {
+                sku: l.sku,
+                productName: l.productName,
+                unit: l.unit,
+                qty: l.qty,
+                bonusQty: 0,
+                unitPriceVnd:
+                  cat?.baseListPriceVnd ||
+                  Math.max(1000, Math.round(l.unitPriceVnd * 1.28)),
+                discountPct: 0,
+              };
+            })
+          : [
+              {
+                sku: po.sku,
+                productName: po.itemName,
+                unit: po.unit,
+                qty: po.poQty || po.requestedQty || 1,
+                bonusQty: 0,
+                unitPriceVnd: Math.max(1000, Math.round((po.poUnitPriceVnd || 100000) * 1.28)),
+                discountPct: 0,
+              },
+            ];
+      const res = await memberAuthFetch('/api/erp/sales-orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          customerName: `Khách hàng phân phối (${po.code})`,
+          warehouseId: po.warehouseId || state.warehouses?.[0]?.id,
+          channel: 'distributor_gt',
+          paymentTerms: 'net_15',
+          note: `Đơn Bán liên kết từ Đơn Mua ${po.code} (${po.vendorName || po.itemName})`,
+          autoConfirm: false,
+          lines: baseLines,
+        }),
+      });
+      const { data, errorText } = await safeReadApiJson<{
+        state?: ErpSuiteState;
+        order?: ErpSalesOrder;
+        error?: string;
+      }>(res);
+      if (errorText || !res.ok) {
+        setNotice({ type: 'err', text: errorText || 'Không thể tạo Đơn Bán (SO) liên kết.' });
+        return;
+      }
+      if (data?.state) onStateChange(data.state);
+      const createdSo = data?.order || data?.state?.salesOrders?.[0];
+      setNotice({
+        type: 'ok',
+        text: `Đã tạo Đơn Bán nháp ${createdSo?.code || ''} liên kết với ${po.code}.`,
+      });
+      if (createdSo && onSelectTarget) {
+        navigateDrawer({ type: 'so', id: createdSo.id });
+      }
+    } catch {
+      setNotice({ type: 'err', text: 'Lỗi kết nối khi tạo SO liên kết.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Resolve contextual Link-Back origins for current record
+  const originBacklinks: OriginDocumentLink[] = [];
+  const pushBacklink = (lnk: OriginDocumentLink | null) => {
+    if (!lnk) return;
+    if (lnk.target.type === target.type && lnk.target.id === target.id) return;
+    if (!originBacklinks.some((b) => b.target.type === lnk.target.type && b.target.id === lnk.target.id)) {
+      originBacklinks.push(lnk);
+    }
+  };
+
+  if (transfer?.sourceDocCode) {
+    pushBacklink(resolveTargetByCode(state, transfer.sourceDocCode));
+  }
+  if (rfq?.referenceCode) {
+    pushBacklink(resolveTargetByCode(state, rfq.referenceCode));
+  }
+  if (debtEntry?.sourceDocCode) {
+    pushBacklink(resolveTargetByCode(state, debtEntry.sourceDocCode));
+  }
+  if (journalEntry) {
+    for (const b of resolveJournalBacklinks(state, journalEntry)) {
+      pushBacklink(b);
+    }
+  }
+  if (cashTx) {
+    if (cashTx.linkedDebtCode) {
+      const linkedDebt = (state.debtEntries || []).find((d) => d.code === cashTx.linkedDebtCode);
+      if (linkedDebt) {
+        pushBacklink({
+          target: { type: 'debt', id: linkedDebt.id },
+          code: linkedDebt.code,
+          label: `Công nợ ${linkedDebt.code}`,
+          pillar: 'accounting',
+        });
+        if (linkedDebt.sourceDocCode) {
+          pushBacklink(resolveTargetByCode(state, linkedDebt.sourceDocCode));
+        }
+      }
+    }
+    if (cashTx.journalCode) {
+      pushBacklink(resolveTargetByCode(state, cashTx.journalCode));
+    }
+    pushBacklink(resolveTargetByCode(state, cashTx.description));
+  }
+  if (approval) {
+    const linkedPo = (state.rfqs || []).find((r) => r.approvalCode === approval.code);
+    if (linkedPo) {
+      pushBacklink({
+        target: { type: 'rfq', id: linkedPo.id },
+        code: linkedPo.code,
+        label: `Đơn Mua ${linkedPo.code}`,
+        pillar: 'purchase',
+      });
+    }
+    pushBacklink(resolveTargetByCode(state, `${approval.title} ${approval.description}`));
+  }
+
+  // Smart Buttons (Cross-module counters + 1-click drill-in with Link Back)
   const smartButtons: Array<{
     key: string;
     label: string;
@@ -494,35 +776,28 @@ export const ErpRecordDetailDrawer: React.FC<ErpRecordDetailDrawerProps> = ({
   }> = [];
 
   if (transfer) {
-    const linkedSo =
-      transfer.sourceDocType === 'so'
-        ? (state.salesOrders || []).find(
-            (s) => s.id === transfer.sourceDocId || s.code === transfer.sourceDocCode
-          )
-        : undefined;
-    const linkedPo =
-      transfer.sourceDocType === 'po'
-        ? (state.rfqs || []).find(
-            (r) => r.id === transfer.sourceDocId || r.code === transfer.sourceDocCode
-          )
-        : undefined;
+    const linkedOrigin = resolveTargetByCode(state, transfer.sourceDocCode);
+    const linkedDebt = (state.debtEntries || []).find(
+      (d) => d.sourceDocCode === transfer.sourceDocCode
+    );
+    const linkedJe = transfer.journalCode
+      ? (state.journalEntries || []).find((j) => j.code === transfer.journalCode)
+      : undefined;
 
     smartButtons.push(
       {
         key: 'source',
         label:
           transfer.sourceDocType === 'po'
-            ? 'Đơn Mua hàng gốc'
+            ? 'Đơn Mua gốc (Link Back)'
             : transfer.sourceDocType === 'so'
-              ? 'Đơn Bán hàng gốc'
+              ? 'Đơn Bán gốc (Link Back)'
               : 'Chứng từ gốc',
         value: transfer.sourceDocCode,
         icon: transfer.sourceDocType === 'po' ? ShoppingBag : ShoppingCart,
         onClick: () => {
-          if (linkedSo && onSelectTarget) {
-            onSelectTarget({ type: 'so', id: linkedSo.id });
-          } else if (linkedPo && onSelectTarget) {
-            onSelectTarget({ type: 'rfq', id: linkedPo.id });
+          if (linkedOrigin) {
+            navigateDrawer(linkedOrigin.target);
           } else {
             onClose();
             onNavigateModule(
@@ -536,39 +811,58 @@ export const ErpRecordDetailDrawer: React.FC<ErpRecordDetailDrawerProps> = ({
         },
       },
       {
+        key: 'debt',
+        label: 'Công nợ 131 / 331',
+        value: linkedDebt?.code || 'Chưa tạo',
+        icon: Scale,
+        onClick: () => {
+          if (linkedDebt) navigateDrawer({ type: 'debt', id: linkedDebt.id });
+          else {
+            onClose();
+            onNavigateModule('accounting_gl');
+          }
+        },
+      },
+      {
+        key: 'gl',
+        label: 'Bút toán Sổ cái GL',
+        value: transfer.journalCode || 0,
+        icon: BookOpenCheck,
+        onClick: () => {
+          if (linkedJe) navigateDrawer({ type: 'journal', id: linkedJe.id });
+          else {
+            onClose();
+            onNavigateModule('accounting_gl');
+          }
+        },
+      },
+      {
         key: 'moves',
         label: 'Thẻ kho phát sinh',
         value: linkedStockMoves.length,
         icon: Layers,
         onClick: () => setTrTab('moves'),
-      },
-      {
-        key: 'gl',
-        label: 'Bút toán Kế toán',
-        value: transfer.journalCode || 0,
-        icon: Scale,
-        onClick: () => {
-          onClose();
-          onNavigateModule('accounting_gl');
-        },
       }
     );
   }
 
   if (salesOrder) {
-    const linkedTr = salesOrder.warehouseTransferCode
-      ? (state.warehouseTransfers || []).find((t) => t.code === salesOrder.warehouseTransferCode)
-      : undefined;
+    const soGraph = resolveSalesOrderGraph(state, salesOrder);
+    const primaryTr = soGraph.transfers[0];
+    const primaryDebt = soGraph.debts.find((d) => d.type === 'receivable') || soGraph.debts[0];
+    const primaryJe = soGraph.journals[0];
+    const primaryPo = soGraph.purchaseOrders[0];
+    const primaryCash = soGraph.cashTransactions[0];
+
     smartButtons.push(
       {
         key: 'wms',
         label: 'Phiếu Xuất kho',
-        value: salesOrder.warehouseTransferCode || 'Chưa tạo',
+        value: primaryTr ? `${primaryTr.code}${soGraph.transfers.length > 1 ? ` (+${soGraph.transfers.length - 1})` : ''}` : 'Chưa tạo',
         icon: Truck,
         onClick: () => {
-          if (linkedTr && onSelectTarget) {
-            onSelectTarget({ type: 'transfer', id: linkedTr.id });
-          } else {
+          if (primaryTr) navigateDrawer({ type: 'transfer', id: primaryTr.id });
+          else {
             onClose();
             onNavigateModule('warehouse_wms');
           }
@@ -577,18 +871,190 @@ export const ErpRecordDetailDrawer: React.FC<ErpRecordDetailDrawerProps> = ({
       {
         key: 'ar',
         label: 'Công nợ AR 131',
-        value: salesOrder.arCode || 0,
+        value: primaryDebt?.code || salesOrder.arCode || 0,
         icon: Scale,
         onClick: () => {
-          onClose();
-          onNavigateModule('accounting_gl');
+          if (primaryDebt) navigateDrawer({ type: 'debt', id: primaryDebt.id });
+          else {
+            onClose();
+            onNavigateModule('accounting_gl');
+          }
         },
       },
       {
         key: 'gl',
-        label: 'Bút toán DT / GV',
-        value: salesOrder.revenueJournalCode || 0,
-        icon: ClipboardCheck,
+        label: 'Bút toán GL',
+        value: soGraph.journals.length > 0 ? `${soGraph.journals.length} phiếu` : 0,
+        icon: BookOpenCheck,
+        onClick: () => {
+          if (primaryJe) navigateDrawer({ type: 'journal', id: primaryJe.id });
+          else {
+            onClose();
+            onNavigateModule('accounting_gl');
+          }
+        },
+      },
+      {
+        key: 'po_or_cash',
+        label: primaryPo ? 'Đơn Mua PO liên kết' : 'Phiếu Thu / Sổ quỹ',
+        value: primaryPo
+          ? primaryPo.code
+          : primaryCash
+            ? `${soGraph.cashTransactions.length} phiếu`
+            : 'Chưa có',
+        icon: primaryPo ? ShoppingBag : Banknote,
+        onClick: () => {
+          if (primaryPo) navigateDrawer({ type: 'rfq', id: primaryPo.id });
+          else if (primaryCash) navigateDrawer({ type: 'cash', id: primaryCash.id });
+          else {
+            onClose();
+            onNavigateModule('cash_treasury');
+          }
+        },
+      }
+    );
+  }
+
+  if (rfq) {
+    const poGraph = resolvePurchaseOrderGraph(state, rfq);
+    const primaryTr = poGraph.transfers[0];
+    const primaryDebt = poGraph.debts.find((d) => d.type === 'payable') || poGraph.debts[0];
+    const primaryApr = poGraph.approvals[0];
+    const primaryJe = poGraph.journals[0];
+    const primarySo = poGraph.salesOrders[0];
+
+    smartButtons.push(
+      {
+        key: 'wms',
+        label: 'Phiếu Nhập kho',
+        value: primaryTr?.code || rfq.warehouseTransferCode || 'Chưa tạo',
+        icon: Package,
+        onClick: () => {
+          if (primaryTr) navigateDrawer({ type: 'transfer', id: primaryTr.id });
+          else {
+            onClose();
+            onNavigateModule('warehouse_wms');
+          }
+        },
+      },
+      {
+        key: 'ap',
+        label: 'Công nợ AP 331',
+        value: primaryDebt?.code || rfq.apCode || 0,
+        icon: Scale,
+        onClick: () => {
+          if (primaryDebt) navigateDrawer({ type: 'debt', id: primaryDebt.id });
+          else {
+            onClose();
+            onNavigateModule('accounting_gl');
+          }
+        },
+      },
+      {
+        key: 'gl',
+        label: 'Bút toán GL',
+        value: poGraph.journals.length > 0 ? `${poGraph.journals.length} phiếu` : 0,
+        icon: BookOpenCheck,
+        onClick: () => {
+          if (primaryJe) navigateDrawer({ type: 'journal', id: primaryJe.id });
+          else {
+            onClose();
+            onNavigateModule('accounting_gl');
+          }
+        },
+      },
+      {
+        key: 'so_or_apr',
+        label: primarySo ? 'Đơn Bán SO liên kết' : 'Phiếu duyệt PO',
+        value: primarySo ? primarySo.code : primaryApr?.code || rfq.approvalCode || 0,
+        icon: primarySo ? ShoppingCart : Stamp,
+        onClick: () => {
+          if (primarySo) navigateDrawer({ type: 'so', id: primarySo.id });
+          else if (primaryApr) navigateDrawer({ type: 'approval', id: primaryApr.id });
+          else {
+            onClose();
+            onNavigateModule('approvals');
+          }
+        },
+      }
+    );
+  }
+
+  if (debtEntry) {
+    const originLnk = resolveTargetByCode(state, debtEntry.sourceDocCode);
+    const linkedTr = (state.warehouseTransfers || []).find(
+      (t) => t.sourceDocCode === debtEntry.sourceDocCode
+    );
+    const latestPayJe = debtEntry.payments?.length
+      ? (state.journalEntries || []).find(
+          (j) => j.code === debtEntry.payments[debtEntry.payments.length - 1]?.journalCode
+        )
+      : undefined;
+
+    smartButtons.push(
+      {
+        key: 'origin',
+        label: 'Đơn hàng gốc (Link Back)',
+        value: debtEntry.sourceDocCode || '—',
+        icon: debtEntry.type === 'receivable' ? ShoppingCart : ShoppingBag,
+        onClick: () => {
+          if (originLnk) navigateDrawer(originLnk.target);
+          else {
+            onClose();
+            onNavigateModule(debtEntry.type === 'receivable' ? 'sales_fmcg' : 'procurement_rfq');
+          }
+        },
+      },
+      {
+        key: 'wms',
+        label: 'Phiếu Kho liên kết',
+        value: linkedTr?.code || 'Chưa có',
+        icon: Truck,
+        onClick: () => {
+          if (linkedTr) navigateDrawer({ type: 'transfer', id: linkedTr.id });
+          else {
+            onClose();
+            onNavigateModule('warehouse_wms');
+          }
+        },
+      },
+      {
+        key: 'pay_gl',
+        label: 'Lịch sử Thanh toán',
+        value: `${debtEntry.payments?.length || 0} đợt`,
+        icon: BookOpenCheck,
+        onClick: () => {
+          if (latestPayJe) navigateDrawer({ type: 'journal', id: latestPayJe.id });
+          else {
+            onClose();
+            onNavigateModule('accounting_gl');
+          }
+        },
+      }
+    );
+  }
+
+  if (journalEntry) {
+    const firstBack = originBacklinks[0];
+    smartButtons.push(
+      {
+        key: 'origin',
+        label: 'Chứng từ gốc (Link Back)',
+        value: firstBack?.code || journalEntry.reference || '—',
+        icon: ArrowLeft,
+        onClick: () => {
+          if (firstBack) navigateDrawer(firstBack.target);
+          else {
+            onClose();
+            onNavigateModule('accounting_gl');
+          }
+        },
+      },
+      {
+        key: 'gl_ledger',
+        label: 'Sổ cái Kế toán',
+        value: `${journalEntry.lines.length} dòng Nợ/Có`,
+        icon: BookOpenCheck,
         onClick: () => {
           onClose();
           onNavigateModule('accounting_gl');
@@ -597,15 +1063,75 @@ export const ErpRecordDetailDrawer: React.FC<ErpRecordDetailDrawerProps> = ({
     );
   }
 
+  if (cashTx) {
+    const linkedDebt = cashTx.linkedDebtCode
+      ? (state.debtEntries || []).find((d) => d.code === cashTx.linkedDebtCode)
+      : undefined;
+    const linkedJe = cashTx.journalCode
+      ? (state.journalEntries || []).find((j) => j.code === cashTx.journalCode)
+      : undefined;
+    const originOrder = linkedDebt?.sourceDocCode
+      ? resolveTargetByCode(state, linkedDebt.sourceDocCode)
+      : resolveTargetByCode(state, cashTx.description);
+
+    smartButtons.push(
+      {
+        key: 'origin',
+        label: 'Đơn hàng gốc (Link Back)',
+        value: originOrder?.code || '—',
+        icon: originOrder?.pillar === 'purchase' ? ShoppingBag : ShoppingCart,
+        onClick: () => {
+          if (originOrder) navigateDrawer(originOrder.target);
+          else {
+            onClose();
+            onNavigateModule('cash_treasury');
+          }
+        },
+      },
+      {
+        key: 'debt',
+        label: 'Công nợ liên kết',
+        value: linkedDebt?.code || 'Không gắn nợ',
+        icon: Scale,
+        onClick: () => {
+          if (linkedDebt) navigateDrawer({ type: 'debt', id: linkedDebt.id });
+          else {
+            onClose();
+            onNavigateModule('accounting_gl');
+          }
+        },
+      },
+      {
+        key: 'gl',
+        label: 'Bút toán Sổ cái GL',
+        value: linkedJe?.code || cashTx.journalCode || '—',
+        icon: BookOpenCheck,
+        onClick: () => {
+          if (linkedJe) navigateDrawer({ type: 'journal', id: linkedJe.id });
+          else {
+            onClose();
+            onNavigateModule('accounting_gl');
+          }
+        },
+      }
+    );
+  }
+
   if (approval) {
+    const linkedJe = approval.journalCode
+      ? (state.journalEntries || []).find((j) => j.code === approval.journalCode)
+      : undefined;
     smartButtons.push({
       key: 'gl',
       label: 'Sổ cái Kế toán',
       value: approval.journalPosted ? approval.journalCode || '1' : '0',
       icon: Scale,
       onClick: () => {
-        onClose();
-        onNavigateModule('accounting_gl');
+        if (linkedJe) navigateDrawer({ type: 'journal', id: linkedJe.id });
+        else {
+          onClose();
+          onNavigateModule('accounting_gl');
+        }
       },
     });
   }
@@ -659,47 +1185,6 @@ export const ErpRecordDetailDrawer: React.FC<ErpRecordDetailDrawerProps> = ({
       }
     );
   }
-  if (rfq) {
-    const linkedTr = rfq.warehouseTransferCode
-      ? (state.warehouseTransfers || []).find((t) => t.code === rfq.warehouseTransferCode)
-      : undefined;
-    smartButtons.push(
-      {
-        key: 'wms',
-        label: 'Phiếu Nhập kho',
-        value: rfq.warehouseTransferCode || 'Chưa tạo',
-        icon: Package,
-        onClick: () => {
-          if (linkedTr && onSelectTarget) {
-            onSelectTarget({ type: 'transfer', id: linkedTr.id });
-          } else {
-            onClose();
-            onNavigateModule('warehouse_wms');
-          }
-        },
-      },
-      {
-        key: 'apr',
-        label: 'Phiếu duyệt PO',
-        value: rfq.approvalCode || 0,
-        icon: Stamp,
-        onClick: () => {
-          onClose();
-          onNavigateModule('approvals');
-        },
-      },
-      {
-        key: 'gl',
-        label: 'Công nợ AP / Sổ cái',
-        value: rfq.apCode || rfq.journalCode || 0,
-        icon: Scale,
-        onClick: () => {
-          onClose();
-          onNavigateModule('accounting_gl');
-        },
-      }
-    );
-  }
   if (maint) {
     smartButtons.push(
       {
@@ -739,6 +1224,9 @@ export const ErpRecordDetailDrawer: React.FC<ErpRecordDetailDrawerProps> = ({
     else if (rfq) printPurchaseOrderDocument(rfq);
     else if (transfer) printWarehouseTransferDocument(transfer);
     else if (salesOrder) printSalesOrderDocument(salesOrder);
+    else if (debtEntry) printDebtVoucherDocument(debtEntry);
+    else if (journalEntry) printJournalEntryDocument(journalEntry);
+    else if (cashTx) printCashVoucherDocument(cashTx);
     else if (mo) {
       const bom = (state.boms || []).find((b) => b.id === mo.bomId);
       printManufacturingOrderDocument(mo, bom);
@@ -769,7 +1257,13 @@ export const ErpRecordDetailDrawer: React.FC<ErpRecordDetailDrawerProps> = ({
                     ? 'Hồ sơ chi tiết Đơn Bán hàng (SO)'
                     : rfq
                       ? 'Hồ sơ chi tiết Đơn Mua hàng (PO / RFQ)'
-                      : 'Hồ sơ chứng từ chi tiết'}
+                      : debtEntry
+                        ? 'Hồ sơ Công nợ Kế toán (AR 131 / AP 331)'
+                        : journalEntry
+                          ? 'Chi tiết Bút toán Sổ cái (GL TT200)'
+                          : cashTx
+                            ? 'Chứng từ Sổ quỹ Tiền mặt / Ngân hàng'
+                            : 'Hồ sơ chứng từ chi tiết'}
               </span>
             </div>
             <h2 className="mt-1 text-base font-bold text-slate-900 dark:text-white leading-snug">
@@ -778,11 +1272,33 @@ export const ErpRecordDetailDrawer: React.FC<ErpRecordDetailDrawerProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            {(salesOrder || rfq || debtEntry) && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (salesOrder) {
+                    const soGraph = resolveSalesOrderGraph(state, salesOrder);
+                    const linkedAr =
+                      soGraph.debts.find((d) => d.type === 'receivable') || soGraph.debts[0];
+                    setPortalSharePayload(createSalesOrderPortalPayload(salesOrder, linkedAr));
+                  } else if (rfq) {
+                    setPortalSharePayload(createPurchaseOrderPortalPayload(rfq));
+                  } else if (debtEntry) {
+                    setPortalSharePayload(createDebtPortalPayload(debtEntry));
+                  }
+                }}
+                title="Tạo liên kết Portal gửi Khách hàng / Nhà cung cấp (kèm VietQR)"
+                className="inline-flex h-8.5 items-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50/80 px-2.5 text-xs font-semibold text-sky-800 hover:bg-sky-100 whitespace-nowrap shrink-0 cursor-pointer dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-300"
+              >
+                <Share2 className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Chia sẻ Portal</span>
+              </button>
+            )}
             {target.type !== 'maintenance' && (
               <button
                 type="button"
                 onClick={handlePrint}
-                className="inline-flex h-8.5 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+                className="inline-flex h-8.5 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0 cursor-pointer dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
               >
                 <Printer className="h-3.5 w-3.5" />
                 <span className="hidden sm:inline">In / PDF</span>
@@ -798,6 +1314,43 @@ export const ErpRecordDetailDrawer: React.FC<ErpRecordDetailDrawerProps> = ({
             </button>
           </div>
         </div>
+
+        <ErpPortalShareModal
+          payload={portalSharePayload}
+          onClose={() => setPortalSharePayload(null)}
+        />
+
+        {/* Odoo Link-Back & Breadcrumb Navigation Strip */}
+        {(navStack.length > 0 || originBacklinks.length > 0) && (
+          <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 bg-slate-50/80 px-5 py-2 text-xs dark:border-slate-800 dark:bg-slate-950/70">
+            {navStack.length > 0 && (
+              <button
+                type="button"
+                onClick={goBackDrawer}
+                className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 text-[11px] font-semibold text-slate-800 hover:bg-slate-100 whitespace-nowrap shrink-0 cursor-pointer dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800"
+              >
+                <ArrowLeft className="h-3 w-3" />
+                Quay lại {navStack[navStack.length - 1].code}
+              </button>
+            )}
+            {originBacklinks.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                <span className="text-slate-500 font-medium">Chứng từ gốc (Link Back):</span>
+                {originBacklinks.slice(0, 4).map((lnk) => (
+                  <button
+                    key={`${lnk.target.type}-${lnk.target.id}`}
+                    type="button"
+                    onClick={() => navigateDrawer(lnk.target)}
+                    className="inline-flex h-6.5 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 font-mono-num font-semibold text-slate-800 hover:border-slate-400 hover:bg-slate-100 whitespace-nowrap shrink-0 cursor-pointer dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+                  >
+                    <ArrowLeft className="h-3 w-3 opacity-70" />
+                    {lnk.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Scrollable Body */}
         <div className="flex-1 overflow-y-auto px-5 py-4 space-y-5">
@@ -1674,6 +2227,20 @@ export const ErpRecordDetailDrawer: React.FC<ErpRecordDetailDrawerProps> = ({
                     </div>
                   );
                 })()}
+
+                {/* 4-Way Odoo Traceability Panel for Sales Order */}
+                <ErpOrderTraceabilityPanel
+                  mode="so"
+                  salesOrder={salesOrder}
+                  state={state}
+                  busy={busy}
+                  onSelectTarget={navigateDrawer}
+                  onNavigateModule={(sub) => {
+                    onClose();
+                    onNavigateModule(sub);
+                  }}
+                  onCreateLinkedPoFromSo={handleCreateLinkedPoFromSo}
+                />
               </>
             )}
 
@@ -2119,6 +2686,295 @@ export const ErpRecordDetailDrawer: React.FC<ErpRecordDetailDrawerProps> = ({
                     </div>
                   );
                 })()}
+
+                {/* 4-Way Odoo Traceability Panel for Purchase Order */}
+                <ErpOrderTraceabilityPanel
+                  mode="po"
+                  purchaseOrder={rfq}
+                  state={state}
+                  busy={busy}
+                  onSelectTarget={navigateDrawer}
+                  onNavigateModule={(sub) => {
+                    onClose();
+                    onNavigateModule(sub);
+                  }}
+                  onCreateLinkedSoFromPo={handleCreateLinkedSoFromPo}
+                />
+              </>
+            )}
+
+            {/* ==================== DEBT ENTRY (AR 131 / AP 331) DETAIL ==================== */}
+            {debtEntry && (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <ErpStagePipeline
+                    currentKey={debtEntry.status === 'overdue' ? 'open' : debtEntry.status}
+                    steps={[
+                      { key: 'open', label: debtEntry.status === 'overdue' ? 'Quá hạn TT' : 'Mở công nợ' },
+                      { key: 'partial', label: 'Thu/Trả 1 phần' },
+                      { key: 'paid', label: 'Đã tất toán' },
+                    ]}
+                  />
+                  <div className="text-right">
+                    <div className="text-[11px] text-slate-500">Còn phải {debtEntry.type === 'receivable' ? 'thu' : 'trả'}</div>
+                    <div className="font-mono-num text-base font-bold tabular-nums text-slate-900 dark:text-white">
+                      {fmtVnd(debtEntry.remainingAmountVnd)}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-x-6 gap-y-2 border-t border-slate-100 pt-3 text-xs sm:grid-cols-2 dark:border-slate-800">
+                  <div>
+                    <span className="text-slate-500">Đối tác:</span>{' '}
+                    <span className="font-semibold text-slate-900 dark:text-white">{debtEntry.partnerName}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">Tài khoản kế toán:</span>{' '}
+                    <span className="font-mono-num font-bold">TK {debtEntry.accountCode}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">Tổng giá trị hóa đơn:</span>{' '}
+                    <span className="font-mono-num font-semibold tabular-nums">{fmtVnd(debtEntry.totalAmountVnd)}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">Đã thanh toán:</span>{' '}
+                    <span className="font-mono-num font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                      {fmtVnd(debtEntry.paidAmountVnd)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">Ngày ghi nhận / Hạn TT:</span>{' '}
+                    <span className="font-mono-num">
+                      {debtEntry.issueDate} → {debtEntry.dueDate}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">Chứng từ nguồn:</span>{' '}
+                    <span className="font-mono-num font-semibold">{debtEntry.sourceDocCode || '—'}</span>
+                  </div>
+                </div>
+
+                {debtEntry.remainingAmountVnd > 0 && (
+                  <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 space-y-2 text-xs dark:border-slate-800 dark:bg-slate-950/60">
+                    <div className="font-semibold text-slate-900 dark:text-white">
+                      Ghi nhận {debtEntry.type === 'receivable' ? 'Thu tiền Khách hàng (Nợ 111/112 · Có 131)' : 'Chi trả Nhà cung cấp (Nợ 331 · Có 111/112)'}
+                    </div>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
+                      <input
+                        type="number"
+                        min={1000}
+                        step={10000}
+                        value={debtPayAmount || String(debtEntry.remainingAmountVnd)}
+                        onChange={(e) => setDebtPayAmount(e.target.value)}
+                        className="sm:col-span-4 h-8 rounded border border-slate-200 bg-white px-2 font-mono-num text-xs dark:border-slate-700 dark:bg-slate-900"
+                      />
+                      <select
+                        value={debtPayMethod}
+                        onChange={(e) => setDebtPayMethod(e.target.value as 'bank' | 'cash')}
+                        className="sm:col-span-3 h-8 rounded border border-slate-200 bg-white px-2 text-xs dark:border-slate-700 dark:bg-slate-900"
+                      >
+                        <option value="bank">Chuyển khoản (112)</option>
+                        <option value="cash">Tiền mặt (111)</option>
+                      </select>
+                      <input
+                        type="text"
+                        value={debtPayNote}
+                        onChange={(e) => setDebtPayNote(e.target.value)}
+                        placeholder="Ghi chú thu/chi..."
+                        className="sm:col-span-3 h-8 rounded border border-slate-200 bg-white px-2 text-xs dark:border-slate-700 dark:bg-slate-900"
+                      />
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={async () => {
+                          const amt = Math.round(
+                            Number(debtPayAmount || debtEntry.remainingAmountVnd) || 0
+                          );
+                          if (amt <= 0) return;
+                          await runAction(
+                            `/api/erp/debts/${debtEntry.id}/pay`,
+                            'POST',
+                            {
+                              amountVnd: amt,
+                              method: debtPayMethod,
+                              note: debtPayNote.trim(),
+                            },
+                            `Đã ghi nhận thanh toán ${fmtVnd(amt)} cho phiếu ${debtEntry.code} và tự động hạch toán Sổ cái.`
+                          );
+                          setDebtPayAmount('');
+                          setDebtPayNote('');
+                        }}
+                        className="sm:col-span-2 h-8 rounded bg-slate-900 px-2.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50 whitespace-nowrap cursor-pointer dark:bg-slate-100 dark:text-slate-900"
+                      >
+                        Ghi sổ
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {(debtEntry.payments || []).length > 0 && (
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-semibold text-slate-500">
+                      Lịch sử đợt thanh toán & Bút toán liên kết ({debtEntry.payments.length})
+                    </div>
+                    <div className="divide-y divide-slate-200 rounded-lg border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
+                      {debtEntry.payments.map((p) => {
+                        const payJe = (state.journalEntries || []).find((j) => j.code === p.journalCode);
+                        return (
+                          <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-mono-num text-slate-500">{p.date}</span>
+                              <span>·</span>
+                              <span>{p.method === 'cash' ? 'Tiền mặt 111' : 'Ngân hàng 112'}</span>
+                              {payJe ? (
+                                <button
+                                  type="button"
+                                  onClick={() => navigateDrawer({ type: 'journal', id: payJe.id })}
+                                  className="font-mono-num font-semibold text-sky-700 hover:underline cursor-pointer dark:text-sky-400"
+                                >
+                                  GL {payJe.code} →
+                                </button>
+                              ) : (
+                                <span className="font-mono-num text-slate-500">GL {p.journalCode}</span>
+                              )}
+                            </div>
+                            <span className="font-mono-num font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
+                              {fmtVnd(p.amountVnd)}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+
+            {/* ==================== JOURNAL ENTRY (GL) DETAIL ==================== */}
+            {journalEntry && (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span className="font-semibold text-emerald-700 dark:text-emerald-400">
+                      Đã ghi sổ cái TT200
+                    </span>
+                    <span className="text-slate-300 dark:text-slate-700">·</span>
+                    <span className="font-mono-num text-slate-500">Ngày: {journalEntry.date}</span>
+                    {journalEntry.reference && (
+                      <>
+                        <span className="text-slate-300 dark:text-slate-700">·</span>
+                        <span className="font-mono-num font-semibold">Tham chiếu: {journalEntry.reference}</span>
+                      </>
+                    )}
+                  </div>
+                  {isManager && !journalEntry.reference.startsWith('DAO-') && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        runAction(
+                          `/api/erp/accounting/journals/${journalEntry.id}/reverse`,
+                          'POST',
+                          {},
+                          `Đã tạo bút toán đảo cho ${journalEntry.code}.`
+                        )
+                      }
+                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 whitespace-nowrap cursor-pointer dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-300"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      Đảo bút toán
+                    </button>
+                  )}
+                </div>
+
+                <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 text-[11px] text-slate-500 dark:bg-slate-950">
+                      <tr>
+                        <th className="px-2.5 py-2 font-medium">TK</th>
+                        <th className="px-2.5 py-2 font-medium">Tên tài khoản / Diễn giải</th>
+                        <th className="px-2.5 py-2 text-right font-medium">Phát sinh Nợ</th>
+                        <th className="px-2.5 py-2 text-right font-medium">Phát sinh Có</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                      {journalEntry.lines.map((l, idx) => (
+                        <tr key={`${l.accountCode}-${idx}`}>
+                          <td className="px-2.5 py-2 font-mono-num font-bold">{l.accountCode}</td>
+                          <td className="px-2.5 py-2">
+                            <div className="font-medium text-slate-900 dark:text-white">{l.accountName}</div>
+                            {l.memo && <div className="text-[11px] text-slate-500">{l.memo}</div>}
+                          </td>
+                          <td className="px-2.5 py-2 text-right font-mono-num tabular-nums">
+                            {l.debitVnd > 0 ? fmtVnd(l.debitVnd) : '—'}
+                          </td>
+                          <td className="px-2.5 py-2 text-right font-mono-num tabular-nums">
+                            {l.creditVnd > 0 ? fmtVnd(l.creditVnd) : '—'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                    <tfoot className="bg-slate-50/80 font-bold dark:bg-slate-950">
+                      <tr>
+                        <td colSpan={2} className="px-2.5 py-2 text-right">Tổng cân đối Nợ / Có</td>
+                        <td className="px-2.5 py-2 text-right font-mono-num tabular-nums">
+                          {fmtVnd(journalEntry.lines.reduce((s, l) => s + l.debitVnd, 0))}
+                        </td>
+                        <td className="px-2.5 py-2 text-right font-mono-num tabular-nums">
+                          {fmtVnd(journalEntry.lines.reduce((s, l) => s + l.creditVnd, 0))}
+                        </td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              </>
+            )}
+
+            {/* ==================== CASH TRANSACTION (PT / PC) DETAIL ==================== */}
+            {cashTx && (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-semibold text-slate-500">
+                      {cashTx.direction === 'in' ? 'Phiếu Thu tiền vào Quỹ' : 'Phiếu Chi tiền từ Quỹ'}
+                    </div>
+                    <div className="mt-0.5 text-xs text-slate-500">
+                      Quỹ: <span className="font-semibold text-slate-900 dark:text-white">{cashTx.vaultName}</span>
+                    </div>
+                  </div>
+                  <div
+                    className={`font-mono-num text-xl font-bold tabular-nums ${
+                      cashTx.direction === 'in'
+                        ? 'text-emerald-700 dark:text-emerald-400'
+                        : 'text-rose-600 dark:text-rose-400'
+                    }`}
+                  >
+                    {cashTx.direction === 'in' ? '+' : '-'}
+                    {fmtVnd(cashTx.amountVnd)}
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 gap-x-6 gap-y-2 border-t border-slate-100 pt-3 text-xs sm:grid-cols-2 dark:border-slate-800">
+                  <div>
+                    <span className="text-slate-500">Ngày hạch toán:</span>{' '}
+                    <span className="font-mono-num font-semibold">{cashTx.date}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">Số dư quỹ sau GD:</span>{' '}
+                    <span className="font-mono-num font-semibold tabular-nums">{fmtVnd(cashTx.balanceAfterVnd)}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">Người lập phiếu:</span>{' '}
+                    <span className="font-semibold">{cashTx.actorName}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">Bút toán GL:</span>{' '}
+                    <span className="font-mono-num font-semibold">{cashTx.journalCode || '—'}</span>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <span className="text-slate-500">Diễn giải:</span>{' '}
+                    <span className="font-medium text-slate-900 dark:text-white">{cashTx.description}</span>
+                  </div>
+                </div>
               </>
             )}
 
