@@ -21,6 +21,7 @@ import { registerPosChainProRoutes } from './serverPosChainProRoutes.js';
 import { registerWms3plRoutes } from './serverWms3plRoutes.js';
 import { registerNexoTier1Routes } from './serverNexoTier1Routes.js';
 import { registerNexoFrontierRoutes } from './serverNexoFrontierRoutes.js';
+import { registerNexoApexRoutes } from './serverNexoApexRoutes.js';
 import {
   attachMeetWebSocketServer,
   registerMeetHttpRoutes,
@@ -9879,7 +9880,7 @@ const SESSION_SECRET =
     ? crypto
         .createHash('sha256')
         .update(
-          `kova-vercel-session:${process.env.VERCEL_PROJECT_ID || ''}:${process.env.VERCEL_DEPLOYMENT_ID || ''}:${process.env.VERCEL_URL || ''}`
+          `nexo-vercel-session:${process.env.VERCEL_PROJECT_ID || ''}:${process.env.VERCEL_DEPLOYMENT_ID || ''}`
         )
         .digest('hex')
     : crypto.randomBytes(32).toString('hex'));
@@ -10094,7 +10095,26 @@ function requireMemberSession(
   }
   const members = readMembers();
   const member = members.find((m) => m.id === payload.sub);
-  if (!member || !member.active) {
+  if (member) {
+    if (!member.active) {
+      res.status(401).json({ error: 'Tài khoản đã bị khóa. Vui lòng liên hệ Quản trị viên.' });
+      return null;
+    }
+  } else {
+    // On serverless/ephemeral containers (Vercel / Cloud Run multi-instance), /tmp/members.json is
+    // local to each instance. If the HMAC-SHA256 Bearer token is already cryptographically verified,
+    // unexpired, and not revoked, honor the signed token payload instead of throwing a false 401.
+    if (IS_VERCEL || members.length === 0) {
+      return {
+        payload: {
+          ...payload,
+          role: payload.role === 'manager' ? 'manager' : 'staff',
+          isSuperAdmin: Boolean(payload.isSuperAdmin),
+          fullName: payload.fullName || payload.username || 'Thành viên NEXO',
+          email: payload.email || '',
+        },
+      };
+    }
     res.status(401).json({ error: 'Tài khoản không tồn tại hoặc đã bị khóa.' });
     return null;
   }
@@ -20145,6 +20165,13 @@ registerNexoTier1Routes(app, {
 
 registerNexoFrontierRoutes(app, {
   stateFile: path.join(UPLOADS_DIR, 'nexo-frontier-state.json'),
+  readJsonFile,
+  writeJsonFile,
+  requireMemberSession,
+});
+
+registerNexoApexRoutes(app, {
+  stateFile: path.join(UPLOADS_DIR, 'nexo-apex-state.json'),
   readJsonFile,
   writeJsonFile,
   requireMemberSession,

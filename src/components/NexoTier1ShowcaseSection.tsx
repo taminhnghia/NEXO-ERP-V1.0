@@ -314,6 +314,58 @@ export const NexoTier1ShowcaseSection: React.FC<NexoTier1ShowcaseSectionProps> =
               ))}
             </div>
           </div>
+
+          {/* 5 Beyond-Frontier NEXO Apex 2027+ Capabilities Strip */}
+          <div className="rounded-2xl border border-cyan-500/25 bg-gradient-to-br from-slate-900/95 via-slate-900/80 to-cyan-950/30 p-6 sm:p-7 space-y-5">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <div className="text-[11px] font-mono-num font-bold uppercase tracking-[0.16em] text-cyan-400">
+                  {isEn ? 'NEW · NEXO APEX 2027+ BEYOND-FRONTIER SUITE' : 'MỚI · NEXO APEX 2027+ · 5 ĐỘT PHÁ VƯỢT GIỚI HẠN'}
+                </div>
+                <h3 className="font-display text-xl sm:text-2xl font-extrabold text-white">
+                  {isEn
+                    ? 'Voice Multi-Agent Ops, AI Elasticity Pricing, Vision/IoT, Supplier EDI & Zero-Trust Sandbox.'
+                    : 'Điều hành Giọng nói Multi-Agent, Định giá Động AI, Vision/IoT, Cổng EDI/ASN & Zero-Trust Sandbox.'}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={onStartTrial}
+                className="h-10 px-4 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0 transition-colors"
+              >
+                <span>{isEn ? 'Launch Apex 2027+' : 'Trải nghiệm Apex 2027+'}</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+              {(isEn
+                ? [
+                    { code: 'A1', name: 'Voice Live & Multi-Agent', desc: 'Hands-free executive briefing & coordinated multi-agent actions' },
+                    { code: 'A2', name: 'Dynamic AI Pricing', desc: 'Demand-elasticity pricing & FEFO golden-hour combos' },
+                    { code: 'A3', name: 'Vision Shelf & IoT', desc: 'AI Camera DMS planogram scoring & predictive asset alerts' },
+                    { code: 'A4', name: 'EDI / ASN & Contracts', desc: 'SSCC pallet auto-receive & AI supplier counter-proposals' },
+                    { code: 'A5', name: 'Zero-Trust & Sandbox', desc: 'Attribute-based ABAC simulator & 1-click staging branches' },
+                  ]
+                : [
+                    { code: 'A1', name: 'Giọng nói & Multi-Agent', desc: 'Ra lệnh giọng nói điều phối đồng bộ Tài chính · Kho · DMS' },
+                    { code: 'A2', name: 'Định giá Động AI & FEFO', desc: 'Tối ưu giá theo co giãn cầu & combo xả lô cận date giờ vàng' },
+                    { code: 'A3', name: 'AI Chấm Kệ & IoT Máy', desc: 'Camera AI chấm điểm trưng bày DMS & dự báo hỏng kho lạnh' },
+                    { code: 'A4', name: 'EDI / ASN & Đàm phán HĐ', desc: 'NCC gửi mã kiện SSCC nhập kho 1 chạm & AI thương thảo HĐ' },
+                    { code: 'A5', name: 'Zero-Trust & Sandbox', desc: 'Phân quyền động ABAC & nhân bản nhánh thử nghiệm 1 chạm' },
+                  ]
+              ).map((item) => (
+                <div
+                  key={item.code}
+                  className="rounded-xl border border-slate-800 bg-slate-950/65 p-3.5 space-y-1"
+                >
+                  <div className="font-mono-num text-[10px] font-bold text-cyan-400">{item.code}</div>
+                  <div className="text-xs font-bold text-white">{item.name}</div>
+                  <div className="text-[11px] text-slate-400 leading-relaxed">{item.desc}</div>
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
       </section>
 

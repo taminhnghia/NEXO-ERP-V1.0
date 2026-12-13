@@ -39,6 +39,7 @@ export const ERP_QUICK_CREATE_LABEL: Record<ErpSubModuleId, string> = {
   enterprise_suite: 'Lập Định mức Ngân sách',
   nexo_tier1_suite: 'Lập Định mức Ngân sách',
   nexo_frontier_suite: 'Chạy AI Action Copilot',
+  nexo_apex_suite: 'Mở Phòng Giọng nói Multi-Agent',
   procurement_rfq: 'Tạo RFQ mua hàng',
   hrm_suite: 'Tạo Đơn nghỉ phép',
   maintenance: 'Tạo Phiếu bảo dưỡng',
@@ -89,6 +90,8 @@ const ERP_QUICK_GUIDE: Record<ErpSubModuleId, string> = {
     'Mở trực tiếp 6 phân hệ Tier-1 ERP (3-Way Match, Ngân sách & FX, No-Code Rules, Xưởng OEE, TMĐT/API và Hợp đồng Định kỳ) để thao tác trực tiếp.',
   nexo_frontier_suite:
     'Sử dụng trực tiếp 7 hệ thống NEXO Frontier 2026+: AI Action Copilot & OCR, Process Mining, Hợp nhất & What-If 13 tuần, Heat-map Kho, QR ESG, Smart Bank và Fraud Shield.',
+  nexo_apex_suite:
+    'Sử dụng trực tiếp 5 hệ thống NEXO Apex 2027+: Phòng Điều hành Giọng nói & Multi-Agent, Định giá Động AI theo FEFO, AI Camera chấm kệ DMS & IoT dự báo hỏng máy, Cổng EDI/ASN & Đàm phán HĐ, Zero-Trust ABAC & Sandbox 1 chạm.',
   procurement_rfq:
     'Bước 1: Nhập tên vật tư, số lượng cần mua và ít nhất 1 báo giá nhà cung cấp. Sau khi tạo có thể thêm tiếp nhiều báo giá để so sánh & chốt PO.',
   hrm_suite:

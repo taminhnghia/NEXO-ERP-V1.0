@@ -19,6 +19,7 @@ export type ErpSubModuleId =
   | 'enterprise_suite'
   | 'nexo_tier1_suite'
   | 'nexo_frontier_suite'
+  | 'nexo_apex_suite'
   | 'mrp_qc'
   | 'accounting_gl'
   | 'procurement_rfq'

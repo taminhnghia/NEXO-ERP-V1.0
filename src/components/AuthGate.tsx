@@ -543,8 +543,10 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                                 <span>{domainCopied ? 'Đã chép' : 'Chép tên miền'}</span>
                               </button>
                             </div>
-                            <p className="text-[11px] text-slate-600 dark:text-slate-400">
-                              Cách bật Google cho tên miền này: mở Firebase Console → Authentication → Settings → Authorized domains → Add domain → dán tên miền trên.
+                            <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
+                              {isEn
+                                ? 'To enable Google Sign-In on this domain: open Firebase Console → Project gen-lang-client-0262160819 → Authentication → Settings → Authorized domains → Add domain → paste the host above.'
+                                : 'Để bật Google SSO trên tên miền này: mở Firebase Console → Dự án gen-lang-client-0262160819 → Authentication → Settings → Authorized domains → Add domain → dán tên miền trên (có hiệu lực ngay sau vài giây).'}
                             </p>
                           </div>
                         )}
@@ -904,11 +906,9 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                   /* Google SSO Tab — Clean NEXO Identity */
                   <div className="space-y-5 py-1">
                     <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 p-4 flex items-start gap-3.5">
-                      <img
-                        src="/nexo-logo.png"
-                        alt="NEXO"
-                        className="w-10 h-10 rounded-xl object-contain shrink-0"
-                      />
+                      <div className="shrink-0">
+                        <NexoBrandMark size="sm" showDomain={false} tone="auto" />
+                      </div>
                       <div className="space-y-1">
                         <div className="text-sm font-bold text-slate-900 dark:text-white">
                           {isEn ? 'NEXO Enterprise Google SSO' : 'Xác thực Google SSO trên NEXO'}

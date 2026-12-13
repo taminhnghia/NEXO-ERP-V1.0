@@ -69,6 +69,7 @@ import { ErpPowerGovernancePanel } from './erp/ErpPowerGovernancePanel';
 import { ErpEnterpriseSuitePanel } from './erp/ErpEnterpriseSuitePanel';
 import { ErpNexoTier1SuitePanel } from './erp/ErpNexoTier1SuitePanel';
 import { ErpNexoFrontierSuitePanel } from './erp/ErpNexoFrontierSuitePanel';
+import { ErpNexoApexSuitePanel } from './erp/ErpNexoApexSuitePanel';
 import { ERP_QUICK_CREATE_LABEL, ErpQuickCreateModal } from './erp/ErpQuickCreateModal';
 import { ErpCommandPalette } from './erp/ErpCommandPalette';
 import { ErpRecordDetailDrawer, type ErpDetailTarget } from './erp/ErpRecordDetailDrawer';
@@ -226,6 +227,7 @@ const ERP_MODULE_ACCENT: Record<ErpSubModuleId, ToolbarAccentKey> = {
   enterprise_suite: 'indigo',
   nexo_tier1_suite: 'violet',
   nexo_frontier_suite: 'emerald',
+  nexo_apex_suite: 'sky',
   approvals: 'amber',
   esign: 'sky',
   planning_referrals: 'teal',
@@ -278,6 +280,14 @@ const ERP_MODULES: ErpModuleTabDef[] = [
     label: 'NEXO Frontier 2026+ (AI Copilot, Process Mining, What-If, Heat-map, ESG & Fraud Shield)',
     shortLabel: 'Frontier AI 2026+',
     subtitle: '7 hệ thống tối tân: AI Action Copilot & OCR, Process Mining O2C/P2P, Hợp nhất Đa pháp nhân & What-If 13 tuần, Dự báo & Bản đồ nhiệt Kho, QR Passport ESG, Ngân hàng & Fraud Shield',
+    icon: Sparkles,
+  },
+  {
+    id: 'nexo_apex_suite',
+    group: 'governance',
+    label: 'NEXO Apex 2027+ (Voice Multi-Agent, AI Pricing, Vision/IoT, EDI/ASN & Zero-Trust Sandbox)',
+    shortLabel: 'Apex AI 2027+',
+    subtitle: '5 đột phá thế hệ mới: Phòng Điều hành Giọng nói & Multi-Agent, Định giá Động FEFO, AI Chấm kệ DMS & IoT Dự báo hỏng máy, Cổng EDI/ASN & Thương thảo HĐ, Zero-Trust ABAC & Sandbox 1 chạm',
     icon: Sparkles,
   },
   {
@@ -1947,6 +1957,8 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
           {effectiveActive === 'nexo_tier1_suite' && <ErpNexoTier1SuitePanel />}
 
           {effectiveActive === 'nexo_frontier_suite' && <ErpNexoFrontierSuitePanel />}
+
+          {effectiveActive === 'nexo_apex_suite' && <ErpNexoApexSuitePanel />}
 
           {(effectiveActive === 'mrp_qc' ||
             effectiveActive === 'accounting_gl' ||

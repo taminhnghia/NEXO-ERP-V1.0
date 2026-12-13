@@ -148,6 +148,15 @@ const LAUNCHER_CATEGORIES: LauncherCategory[] = [
         toggleKey: 'nexo_frontier_suite',
       },
       {
+        id: 'nexo_apex_suite',
+        label: 'NEXO Apex 2027+ (5 Hệ thống Vượt Giới hạn)',
+        subtitle: 'Phòng Giọng nói Multi-Agent, Định giá Động FEFO, AI Chấm kệ DMS & IoT, EDI/ASN & Zero-Trust Sandbox',
+        icon: Sparkles,
+        iconColorClass: 'text-cyan-600 dark:text-cyan-400',
+        target: { tab: 'erp', erpSubModule: 'nexo_apex_suite' },
+        toggleKey: 'nexo_apex_suite',
+      },
+      {
         id: 'power_governance',
         label: 'Nhập Excel, POS Offline & Khóa sổ',
         subtitle: 'Import Excel hàng loạt, Hàng đợi POS Ngoại tuyến, Phân quyền Chi nhánh & Khóa kỳ',
@@ -654,6 +663,7 @@ const ERP_MODULE_LABELS: Record<ErpSubModuleId, string> = {
   enterprise_suite: 'Điều hành Cao cấp Enterprise: Dự báo 13 tuần, Hợp nhất P&L, Rebate, Truy xuất Lô & RBAC',
   nexo_tier1_suite: 'NEXO Tier-1 ERP Pro: 3-Way Match/RFQ, Ngân sách/TSCĐ/FX, No-Code Studio, Xưởng OEE, TMĐT/API & Định kỳ',
   nexo_frontier_suite: 'NEXO Frontier 2026+: AI Action Copilot/OCR, Process Mining, Hợp nhất & What-If, Heat-map Kho, QR ESG, Smart Bank & Fraud Shield',
+  nexo_apex_suite: 'NEXO Apex 2027+: Phòng Giọng nói Multi-Agent, Định giá Động AI, Chấm kệ DMS & IoT, Cổng EDI/ASN & Zero-Trust Sandbox',
   sales_fmcg: 'Bán hàng FMCG & Đơn SO (Tự đẩy Công nợ 131 & Kho)',
   warehouse_wms: 'Kho vận WMS đa chi nhánh, Lô/HSD FEFO & Báo cáo XNT',
   accounting_gl: 'Kế toán Bút toán kép & Công nợ 131 / 331',
