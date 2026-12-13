@@ -2,8 +2,8 @@ import type { Language } from './types';
 
 export const translations = {
   vi: {
-    appName: 'KovaCRM',
-    tagline: 'Tìm kiếm khách hàng đa kênh, tự động chăm sóc & chốt đơn',
+    appName: 'NEXO',
+    tagline: 'CRM Đa kênh Tự động, DMS Thị trường, POS Chuỗi, Kho 3PL & ERP Frontier AI',
     nav: {
       dashboard: 'Tổng quan',
       leads: 'Khách hàng & Quét SĐT',
@@ -21,8 +21,8 @@ export const translations = {
       switchToManager: 'Xem bản đầy đủ',
     },
     auth: {
-      signInTitle: 'Đăng nhập KovaCRM',
-      signInSubtitle: 'Đồng bộ dữ liệu khách hàng, đơn hàng và kịch bản đa thiết bị theo thời gian thực.',
+      signInTitle: 'Đăng nhập NEXO',
+      signInSubtitle: 'Đồng bộ CRM Đa kênh Tự động, DMS Thị trường, POS Chuỗi, Kho 3PL, Tài chính TT200 & Frontier AI 2026+ theo thời gian thực.',
       signInGoogle: 'Đăng nhập bằng Google',
       signOut: 'Đăng xuất',
       twoFaTitle: 'Xác thực hai yếu tố (2FA)',
@@ -187,8 +187,8 @@ export const translations = {
     },
   },
   en: {
-    appName: 'KovaCRM',
-    tagline: 'Omni-channel lead discovery, automated sales follow-up & real-time orders',
+    appName: 'NEXO',
+    tagline: 'Automated Omni-Channel CRM, Field DMS, Chain POS, 3PL WMS & Frontier AI ERP',
     nav: {
       dashboard: 'Overview',
       leads: 'Leads & Phone Lookup',
@@ -206,8 +206,8 @@ export const translations = {
       switchToManager: 'Full Manager View',
     },
     auth: {
-      signInTitle: 'Sign in to KovaCRM',
-      signInSubtitle: 'Sync leads, outreach playbooks, orders, and reminders across desktop, tablet, and mobile in real time.',
+      signInTitle: 'Sign in to NEXO',
+      signInSubtitle: 'Sync Automated CRM, Field DMS, Chain POS, 3PL WMS, TT200 Finance & Frontier AI 2026+ across every device in real time.',
       signInGoogle: 'Continue with Google',
       signOut: 'Sign out',
       twoFaTitle: 'Two-Factor Authentication (2FA)',

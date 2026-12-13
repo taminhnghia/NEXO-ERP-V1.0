@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { motion } from 'motion/react';
 import {
   ArrowRight,
   Briefcase,
@@ -196,15 +197,19 @@ export const NexoTier1ShowcaseSection: React.FC<NexoTier1ShowcaseSectionProps> =
 
           {/* 6 Architectural Bento Cards */}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-            {TIER1_MODULES.map((mod) => {
+            {TIER1_MODULES.map((mod, idx) => {
               const Icon = mod.icon;
               const isSelected = selectedId === mod.id;
               return (
-                <div
+                <motion.div
                   key={mod.id}
+                  initial={{ opacity: 0, y: 18 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  viewport={{ once: true, amount: 0.12 }}
+                  transition={{ duration: 0.42, delay: idx * 0.055, ease: [0.22, 1, 0.36, 1] }}
                   onMouseEnter={() => setSelectedId(mod.id)}
                   onClick={() => setSelectedId(mod.id)}
-                  className={`rounded-2xl border p-6 transition-all cursor-pointer flex flex-col justify-between space-y-5 ${
+                  className={`rounded-2xl border p-6 transition-all duration-300 hover:-translate-y-1 cursor-pointer flex flex-col justify-between space-y-5 ${
                     isSelected
                       ? 'border-blue-500/70 bg-slate-900/95 shadow-[0_0_0_1px_rgba(59,130,246,0.25)]'
                       : 'border-slate-800 bg-slate-900/55 hover:border-slate-700'
@@ -247,7 +252,7 @@ export const NexoTier1ShowcaseSection: React.FC<NexoTier1ShowcaseSectionProps> =
                       {isEn ? mod.metricLabelEn : mod.metricLabelVi}
                     </span>
                   </div>
-                </div>
+                </motion.div>
               );
             })}
           </div>

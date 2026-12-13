@@ -1,7 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { lazy, useEffect, useMemo, useState } from 'react';
+import { motion } from 'motion/react';
 import {
   ArrowRight,
-  Building2,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -9,24 +9,41 @@ import {
   Layers,
   Loader2,
   Mail,
+  MapPin,
   Menu,
+  MessageSquare,
+  Mic,
+  Moon,
+  QrCode,
   ShieldCheck,
-  Sparkles,
+  Sun,
   Users,
   X,
 } from 'lucide-react';
 import flagshipHeroImg from '../assets/images/nexo_flagship_hero_1797142264709.jpg';
-import { KovaSuiteLivePreview, type PreviewSuiteKey } from './KovaSuiteLivePreview';
+import type { PreviewSuiteKey } from './KovaSuiteLivePreview';
+import { LandingTrustStrip } from './LandingGrowthUpgradeSections';
 import {
-  LandingGrowthUpgradeSections,
-  LandingTrustStrip,
-} from './LandingGrowthUpgradeSections';
-import { NexoTier1ShowcaseSection } from './NexoTier1ShowcaseSection';
+  LazyMountSection,
+  RevealBlock,
+  ScrollProgressRail,
+} from './ui/LazyRevealSection';
+import { NexoBrandMark } from './ui/NexoBrandMark';
 import {
   TrialSandboxProvisioningModal,
   type TrialSandboxProvisioningInfo,
 } from './TrialSandboxProvisioningModal';
-import type { Language } from '../types';
+
+const LazyKovaSuiteLivePreview = lazy(() =>
+  import('./KovaSuiteLivePreview').then((m) => ({ default: m.KovaSuiteLivePreview }))
+);
+const LazyNexoTier1ShowcaseSection = lazy(() =>
+  import('./NexoTier1ShowcaseSection').then((m) => ({ default: m.NexoTier1ShowcaseSection }))
+);
+const LazyLandingGrowthUpgradeSections = lazy(() =>
+  import('./LandingGrowthUpgradeSections').then((m) => ({ default: m.LandingGrowthUpgradeSections }))
+);
+import type { Language, ThemeMode } from '../types';
 import {
   CASE_STUDIES_EN,
   FAQ_ITEMS_EN,
@@ -37,7 +54,9 @@ import {
 export interface KovaProductLandingPageProps {
   isAuthenticated: boolean;
   lang?: Language;
+  theme?: ThemeMode;
   onChangeLang?: (next: Language) => void;
+  onToggleTheme?: () => void;
   onOpenLogin: () => void;
   onOpenWiki?: () => void;
   onOpenLegal?: (tab: 'terms' | 'privacy' | 'sla') => void;
@@ -248,7 +267,9 @@ const FAQ_ITEMS_VI = [
 export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
   isAuthenticated,
   lang,
+  theme,
   onChangeLang,
+  onToggleTheme,
   onOpenLogin,
   onOpenWiki,
   onOpenLegal,
@@ -263,6 +284,29 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
       return 'vi';
     }
   });
+  const [internalTheme, setInternalTheme] = useState<ThemeMode>(() => {
+    if (theme) return theme;
+    if (typeof document !== 'undefined' && document.documentElement.classList.contains('dark')) {
+      return 'dark';
+    }
+    return 'light';
+  });
+  const activeTheme: ThemeMode = theme ?? internalTheme;
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.documentElement.classList.toggle('dark', activeTheme === 'dark');
+  }, [activeTheme]);
+
+  const handleToggleLandingTheme = () => {
+    const next: ThemeMode = activeTheme === 'dark' ? 'light' : 'dark';
+    setInternalTheme(next);
+    if (typeof document !== 'undefined') {
+      document.documentElement.classList.toggle('dark', next === 'dark');
+    }
+    onToggleTheme?.();
+  };
+
   const activeLang: Language = lang ?? internalLang;
   const isEn = activeLang === 'en';
   const formatPrice = (amount: number) => formatLandingVnd(amount, activeLang);
@@ -434,8 +478,8 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
       id="top"
       className="min-h-screen bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 antialiased selection:bg-blue-600 selection:text-white"
     >
-      {/* STICKY OBSIDIAN GLASS HEADER */}
-      <header className="sticky top-0 z-40 h-16 bg-[#060B14]/90 backdrop-blur-md border-b border-slate-800/80 text-white">
+      {/* STICKY ADAPTIVE LIGHT / DARK GLASS HEADER */}
+      <header className="sticky top-0 z-40 h-16 bg-white/95 dark:bg-[#060B14]/92 backdrop-blur-md border-b border-slate-200/90 dark:border-slate-800/80 text-slate-900 dark:text-white transition-colors">
         <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
           <a
             href="#top"
@@ -443,26 +487,15 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
               e.preventDefault();
               scrollToSection('top');
             }}
-            className="flex items-center gap-2.5 shrink-0"
+            className="shrink-0"
           >
-            <img
-              src="/nexo-logo.png"
-              alt="NEXO Logo"
-              className="w-8 h-8 rounded-lg object-contain shrink-0"
-            />
-            <div className="flex items-baseline gap-2">
-              <span className="font-display text-lg font-extrabold tracking-tight text-white">
-                NEXO
-              </span>
-              <span className="hidden sm:inline font-mono-num text-[11px] font-medium text-slate-400">
-                nexoerp.asia
-              </span>
-            </div>
+            <NexoBrandMark size="md" tone="auto" />
           </a>
 
-          <nav className="hidden lg:flex items-center gap-7 text-xs font-semibold text-slate-300">
+          <nav className="hidden lg:flex items-center gap-6 text-xs font-semibold text-slate-600 dark:text-slate-300">
             {[
-              ['tier1-erp', isEn ? 'Tier-1 ERP' : 'Tier-1 ERP'],
+              ['crm-dms', isEn ? 'Auto CRM & DMS' : 'CRM & DMS Tự động'],
+              ['tier1-erp', isEn ? 'Tier-1 & Frontier AI' : 'Tier-1 & Frontier AI'],
               ['he-sinh-thai', isEn ? '7 Pillars' : '7 Trụ cột'],
               ['kien-truc-nganh', isEn ? 'Industries' : 'Ngành hàng'],
               ['bang-gia', isEn ? 'Pricing' : 'Bảng giá'],
@@ -472,7 +505,7 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                 key={id}
                 type="button"
                 onClick={() => scrollToSection(id)}
-                className="whitespace-nowrap hover:text-white transition-colors cursor-pointer"
+                className="whitespace-nowrap hover:text-indigo-600 dark:hover:text-white transition-colors cursor-pointer"
               >
                 {label}
               </button>
@@ -480,7 +513,21 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
           </nav>
 
           <div className="flex items-center gap-2">
-            <div className="inline-flex p-0.5 rounded-lg bg-slate-900 border border-slate-800 text-[11px]">
+            {/* Light / Dark Mode Switcher */}
+            <button
+              type="button"
+              onClick={handleToggleLandingTheme}
+              title={activeTheme === 'dark' ? (isEn ? 'Switch to Light Mode' : 'Chuyển chế độ Sáng') : (isEn ? 'Switch to Dark Mode' : 'Chuyển chế độ Tối')}
+              aria-label={activeTheme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              className="h-9 px-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900 hover:bg-slate-200/80 dark:hover:bg-slate-800 text-slate-700 dark:text-amber-300 inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer transition-colors"
+            >
+              {activeTheme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5 text-indigo-600" />}
+              <span className="hidden xl:inline text-[11px] text-slate-700 dark:text-slate-200">
+                {activeTheme === 'dark' ? (isEn ? 'Light' : 'Sáng') : (isEn ? 'Dark' : 'Tối')}
+              </span>
+            </button>
+
+            <div className="inline-flex p-0.5 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-[11px]">
               {(['vi', 'en'] as const).map((code) => (
                 <button
                   key={code}
@@ -488,8 +535,8 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                   onClick={() => handleSwitchLang(code)}
                   className={`px-2 py-1 rounded-md font-bold uppercase cursor-pointer transition-colors ${
                     activeLang === code
-                      ? 'bg-slate-700 text-white'
-                      : 'text-slate-400 hover:text-white'
+                      ? 'bg-slate-900 dark:bg-slate-700 text-white'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
                   {code}
@@ -500,7 +547,7 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
             <button
               type="button"
               onClick={isAuthenticated && onBackToApp ? onBackToApp : onOpenLogin}
-              className="hidden sm:inline-flex h-9 px-3.5 rounded-lg border border-slate-700 hover:border-slate-500 text-xs font-semibold text-slate-200 items-center cursor-pointer transition-colors"
+              className="hidden sm:inline-flex h-9 px-3.5 rounded-lg border border-slate-300 dark:border-slate-700 hover:border-slate-900 dark:hover:border-slate-500 text-xs font-semibold text-slate-800 dark:text-slate-200 items-center cursor-pointer transition-colors"
             >
               {isAuthenticated
                 ? isEn
@@ -524,7 +571,7 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
               type="button"
               onClick={() => setMobileMenuOpen((v) => !v)}
               aria-label="Menu"
-              className="lg:hidden w-9 h-9 rounded-lg border border-slate-800 flex items-center justify-center text-slate-300"
+              className="lg:hidden w-9 h-9 rounded-lg border border-slate-200 dark:border-slate-800 flex items-center justify-center text-slate-700 dark:text-slate-300"
             >
               {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
             </button>
@@ -532,9 +579,10 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
         </div>
 
         {mobileMenuOpen && (
-          <div className="lg:hidden bg-[#060B14] border-b border-slate-800 px-4 py-4 space-y-2 text-sm">
+          <div className="lg:hidden bg-white dark:bg-[#060B14] border-b border-slate-200 dark:border-slate-800 px-4 py-4 space-y-2 text-sm">
             {[
-              ['tier1-erp', isEn ? 'Tier-1 ERP Pro' : '6 Chuẩn Tier-1 ERP'],
+              ['crm-dms', isEn ? 'Automated CRM & DMS' : 'CRM & DMS Tự động'],
+              ['tier1-erp', isEn ? 'Tier-1 & Frontier AI' : '6 Chuẩn Tier-1 & Frontier AI'],
               ['he-sinh-thai', isEn ? '7 Pillars' : '7 Trụ cột NEXO'],
               ['kien-truc-nganh', isEn ? 'Industry Blueprints' : 'Bản thiết kế Ngành'],
               ['bang-gia', isEn ? 'Pricing & ROI' : 'Bảng giá & Ước tính ROI'],
@@ -544,7 +592,7 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                 key={id}
                 type="button"
                 onClick={() => scrollToSection(id)}
-                className="block w-full text-left py-2 text-slate-200 font-semibold"
+                className="block w-full text-left py-2 text-slate-800 dark:text-slate-200 font-semibold"
               >
                 {label}
               </button>
@@ -556,7 +604,7 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                 if (isAuthenticated && onBackToApp) onBackToApp();
                 else onOpenLogin();
               }}
-              className="block w-full text-left py-2 text-blue-400 font-bold"
+              className="block w-full text-left py-2 text-blue-600 dark:text-blue-400 font-bold"
             >
               {isAuthenticated
                 ? isEn
@@ -569,18 +617,19 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
           </div>
         )}
       </header>
+      <ScrollProgressRail />
 
       <main>
-        {/* SECTION 1: FLAGSHIP OBSIDIAN HERO */}
-        <section className="relative bg-[#060B14] text-white overflow-hidden">
+        {/* SECTION 1: FLAGSHIP ADAPTIVE HERO (LIGHT & DARK MODE) */}
+        <section className="relative bg-gradient-to-b from-slate-50 via-white to-slate-100/70 dark:from-[#060B14] dark:via-[#060B14] dark:to-[#060B14] text-slate-950 dark:text-white overflow-hidden border-b border-slate-200 dark:border-slate-800/80 transition-colors">
           {/* Subtle Architectural Grid + Restrained Ambient Glow */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 opacity-[0.16] [background-image:linear-gradient(to_right,#1e293b_1px,transparent_1px),linear-gradient(to_bottom,#1e293b_1px,transparent_1px)] [background-size:72px_72px]"
+            className="pointer-events-none absolute inset-0 opacity-[0.45] dark:opacity-[0.16] [background-image:linear-gradient(to_right,#cbd5e1_1px,transparent_1px),linear-gradient(to_bottom,#cbd5e1_1px,transparent_1px)] dark:[background-image:linear-gradient(to_right,#1e293b_1px,transparent_1px),linear-gradient(to_bottom,#1e293b_1px,transparent_1px)] [background-size:72px_72px]"
           />
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute -top-40 right-0 w-[620px] h-[420px] rounded-full bg-blue-600/18 blur-[120px]"
+            className="pointer-events-none absolute -top-40 right-0 w-[620px] h-[420px] rounded-full bg-blue-500/12 dark:bg-blue-600/18 blur-[120px]"
           />
           <div
             aria-hidden="true"
@@ -591,21 +640,21 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
               {/* Left 6 cols: Editorial Positioning + 1-Tap Trial Bar */}
               <div className="lg:col-span-6 space-y-6">
-                <div className="inline-flex items-center gap-2 text-xs font-mono-num font-semibold uppercase tracking-[0.16em] text-emerald-400">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400" />
-                  <span>NEXO ENTERPRISE SUITE · NEXOERP.ASIA</span>
+                <div className="inline-flex items-center gap-2 text-xs font-mono-num font-bold uppercase tracking-[0.16em] text-indigo-600 dark:text-emerald-400">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 dark:bg-emerald-400" />
+                  <span>NEXO CRM · DMS · ERP FRONTIER · NEXOERP.ASIA</span>
                 </div>
 
-                <h1 className="font-display text-4xl sm:text-5xl lg:text-[54px] font-extrabold tracking-tight text-white leading-[1.06] [text-wrap:balance]">
+                <h1 className="font-display text-4xl sm:text-5xl lg:text-[52px] font-extrabold tracking-tight text-slate-950 dark:text-white leading-[1.06] [text-wrap:balance]">
                   {isEn
-                    ? 'The unified operating backbone for chains, 3PL warehouses, and modern enterprises.'
-                    : 'Hệ điều hành hợp nhất cho Chuỗi Bán lẻ, Kho vận 3PL & Doanh nghiệp Tăng trưởng.'}
+                    ? 'Automated CRM, Field DMS, Chain POS & Enterprise ERP on one operating core.'
+                    : 'CRM Đa kênh Tự động, DMS Thị trường, POS Chuỗi & ERP Hợp nhất.'}
                 </h1>
 
-                <p className="text-base sm:text-lg text-slate-300 leading-relaxed max-w-xl">
+                <p className="text-base sm:text-lg text-slate-600 dark:text-slate-300 leading-relaxed max-w-xl">
                   {isEn
-                    ? 'Run Retail & F&B POS Pro, Multi-Owner 3PL WMS, Field DMS, TT200 Finance, and 6 Tier-1 Enterprise ERP controls on one single architecture—go live in 14 days.'
-                    : 'Hợp nhất POS Chuỗi Bán lẻ & F&B, Kho 3PL Wave FEFO, DMS thị trường, Kế toán TT200/ND123 và 6 chuẩn Tier-1 ERP trên một nền tảng duy nhất — đưa vào vận hành trong 14 ngày.'}
+                    ? 'Capture Zalo/FB/IG leads with automated follow-up playbooks, run Mon–Sat GPS field DMS & B2B portals, plus Retail/F&B POS Pro, 3PL WMS, TT200 Finance & NEXO Frontier AI 2026+.'
+                    : 'Tự động hóa tìm kiếm & chăm sóc khách đa kênh (Zalo/FB/IG), tuyến DMS GPS T2–T7 & đặt sỉ B2B, kết nối liền mạch POS Chuỗi, Kho 3PL FEFO, Kế toán TT200 & 7 hệ thống Frontier AI 2026+.'}
                 </p>
 
                 {/* 1-Tap Instant Sandbox Email Form */}
@@ -626,7 +675,7 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                             ? 'Enter your work email for 14-day sandbox...'
                             : 'Nhập email công việc để dựng bản dùng thử 14 ngày...'
                         }
-                        className="w-full h-12 pl-10 pr-4 rounded-xl border border-slate-700 bg-slate-900/90 text-sm text-white placeholder:text-slate-400 focus:outline-none focus:border-blue-500"
+                        className="w-full h-12 pl-10 pr-4 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900/90 text-sm text-slate-950 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-blue-500 shadow-xs"
                       />
                     </div>
                     <button
@@ -644,18 +693,18 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                       )}
                     </button>
                   </div>
-                  {heroError && <div className="text-xs text-rose-400 font-medium">{heroError}</div>}
-                  <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-slate-400">
+                  {heroError && <div className="text-xs text-rose-500 dark:text-rose-400 font-medium">{heroError}</div>}
+                  <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-slate-600 dark:text-slate-400">
                     <span className="inline-flex items-center gap-1.5">
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                       {isEn ? 'No credit card required' : 'Không cần thẻ tín dụng'}
                     </span>
                     <span className="inline-flex items-center gap-1.5">
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                       {isEn ? 'Pre-loaded sample data' : 'Kèm bộ dữ liệu mẫu thực tế'}
                     </span>
                     <span className="inline-flex items-center gap-1.5">
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                       {isEn ? 'Cloud or Private Server' : 'Cloud hoặc Server riêng'}
                     </span>
                   </div>
@@ -663,8 +712,13 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
               </div>
 
               {/* Right 6 cols: Bespoke Flagship Hero Product Visual */}
-              <div className="lg:col-span-6">
-                <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-2 shadow-2xl shadow-black/60">
+              <motion.div
+                initial={{ opacity: 0, y: 18, scale: 0.985 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
+                className="lg:col-span-6"
+              >
+                <div className="rounded-2xl border border-slate-800 bg-[#0B1220] p-2 shadow-2xl shadow-slate-900/25 dark:shadow-black/60 transition-transform duration-500 hover:-translate-y-1">
                   <div className="flex items-center justify-between px-3 py-2 border-b border-slate-800/90 text-[11px] font-mono-num text-slate-400">
                     <div className="flex items-center gap-1.5">
                       <span className="w-2.5 h-2.5 rounded-full bg-slate-700" />
@@ -672,11 +726,16 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                       <span className="w-2.5 h-2.5 rounded-full bg-slate-700" />
                       <span className="ml-2 text-slate-300 font-semibold">nexoerp.asia · Executive Command</span>
                     </div>
-                    <span className="text-emerald-400 font-bold">LIVE SYNC</span>
+                    <span className="inline-flex items-center gap-1.5 text-emerald-400 font-bold">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                      LIVE SYNC
+                    </span>
                   </div>
                   <div className="overflow-hidden rounded-xl mt-2 bg-[#060B14]">
                     <img
                       src={flagshipHeroImg}
+                      decoding="async"
+                      fetchPriority="high"
                       alt={
                         isEn
                           ? 'NEXO Enterprise Suite Executive Command Center'
@@ -686,30 +745,30 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                     />
                   </div>
                 </div>
-              </div>
+              </motion.div>
             </div>
 
             {/* Crisp Architectural Proof Bar */}
-            <div className="mt-14 pt-10 border-t border-slate-800/90 grid grid-cols-2 lg:grid-cols-4 gap-8">
+            <div className="mt-14 pt-10 border-t border-slate-200 dark:border-slate-800/90 grid grid-cols-2 lg:grid-cols-4 gap-8">
               {(isEn
                 ? [
-                    ['44+ Modules', '7 core pillars + 6 Tier-1 Enterprise controls + 10 public client portals'],
-                    ['6 Tier-1 Suites', '3-Way Match · Budget/FX · No-Code Studio · OEE · Shopee/API · MRR'],
+                    ['Auto CRM & DMS', 'Zalo/FB/IG capture, voice-to-order, automated playbooks & GPS routes'],
+                    ['44+ Modules', '7 core pillars + 6 Tier-1 ERP controls + 7 Frontier 2026+ AI systems'],
                     ['14 Days', 'Structured data migration, ledger verification & role-based rollout'],
                     ['99.95% SLA', 'Multi-region APAC cloud, dedicated clusters or full on-premise'],
                   ]
                 : [
-                    ['44+ Phân hệ', '7 trụ cột lõi + 6 chuẩn Tier-1 ERP + 10 cổng khách hàng trực tuyến'],
-                    ['6 Chuẩn Tier-1', '3-Way Match · Ngân sách/FX · No-Code · OEE · TMĐT/API · Định kỳ'],
+                    ['CRM & DMS Tự động', 'Gom khách Zalo/FB/IG, giọng nói tạo đơn, kịch bản chăm sóc & tuyến GPS'],
+                    ['44+ Phân hệ', '7 trụ cột lõi + 6 chuẩn Tier-1 ERP + 7 hệ thống Frontier AI 2026+'],
                     ['14 Ngày', 'Lộ trình nạp dữ liệu đầu kỳ, kiểm chứng sổ cái & đào tạo theo vai trò'],
                     ['99,95% SLA', 'Hạ tầng Cloud Châu Á, Cụm máy chủ riêng hoặc On-Premise nội bộ'],
                   ]
               ).map(([metric, desc]) => (
                 <div key={metric} className="space-y-1.5">
-                  <div className="font-display font-mono-num tabular-nums text-2xl sm:text-3xl font-extrabold text-white">
+                  <div className="font-display font-mono-num tabular-nums text-2xl sm:text-3xl font-extrabold text-slate-950 dark:text-white">
                     {metric}
                   </div>
-                  <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">{desc}</p>
+                  <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">{desc}</p>
                 </div>
               ))}
             </div>
@@ -719,388 +778,550 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
         {/* TRUST & STANDARDS STRIP */}
         <LandingTrustStrip lang={activeLang} />
 
-        {/* SECTION 2: 6 TIER-1 ENTERPRISE ERP MODULES + 10 PORTALS & UTILITIES */}
-        <NexoTier1ShowcaseSection
-          lang={activeLang}
-          onStartTrial={() => scrollToSection('dang-ky')}
-        />
-
-        {/* SECTION 3: INTERACTIVE 7-PILLAR LIVE WORKSPACE EXPLORER */}
-        <section
-          id="he-sinh-thai"
-          className="py-16 lg:py-24 bg-white dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800"
-        >
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
-            <div className="max-w-3xl space-y-2.5">
-              <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-[0.14em] text-indigo-600 dark:text-indigo-400">
-                <Layers className="w-3.5 h-3.5" />
-                <span>{isEn ? 'Interactive 7-Pillar Platform Preview' : 'Khám phá Trực quan 7 Trụ cột NEXO'}</span>
-              </div>
-              <h2 className="font-display text-2xl sm:text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white [text-wrap:balance]">
-                {isEn
-                  ? 'Inspect real live-modeled NEXO workspaces before you sign up.'
-                  : 'Xem trước giao diện điều hành thực tế từng phân hệ trước khi bắt đầu.'}
-              </h2>
-            </div>
-
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-              {/* Left 4 cols: Crisp Pillar Selector Rail */}
-              <div className="lg:col-span-4 space-y-2">
-                {PILLAR_ITEMS.map((pillar) => {
-                  const active = pillar.id === activeSuite;
-                  return (
-                    <button
-                      key={pillar.id}
-                      type="button"
-                      onClick={() => setActiveSuite(pillar.id)}
-                      className={`w-full text-left rounded-xl border p-3.5 transition-all cursor-pointer ${
-                        active
-                          ? 'border-slate-900 bg-slate-900 text-white dark:border-indigo-500 dark:bg-indigo-600'
-                          : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:border-slate-300 dark:hover:border-slate-700'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-display text-sm font-bold">
-                          {isEn ? pillar.labelEn : pillar.labelVi}
-                        </span>
-                        <span
-                          className={`font-mono-num text-[11px] font-bold ${
-                            active ? 'text-emerald-400 dark:text-indigo-200' : 'text-slate-400'
-                          }`}
-                        >
-                          {pillar.code}
-                        </span>
-                      </div>
-                      {active && (
-                        <p className="mt-1.5 text-xs text-slate-300 dark:text-indigo-100 leading-relaxed">
-                          {isEn ? pillar.summaryEn : pillar.summaryVi}
-                        </p>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Right 8 cols: Framed Live Preview */}
-              <div className="lg:col-span-8 space-y-4">
-                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-950 p-2 sm:p-3 shadow-xl">
-                  <div className="flex items-center justify-between px-3 py-2 text-[11px] font-mono-num text-slate-400 border-b border-slate-800 mb-2">
+        {/* SECTION 1.5: LAZY-LOADED AUTOMATED OMNI-CHANNEL CRM & FIELD DMS SPOTLIGHT */}
+        <LazyMountSection id="crm-dms" tone="light" minHeight={480}>
+          <section className="py-16 lg:py-24 bg-white dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800">
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
+              <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+                <div className="max-w-3xl space-y-2.5">
+                  <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-[0.14em] text-indigo-600 dark:text-indigo-400">
+                    <MessageSquare className="w-3.5 h-3.5" />
                     <span>
-                      nexoerp.asia / {isEn ? activePillar.labelEn : activePillar.labelVi}
+                      {isEn
+                        ? 'AUTOMATED OMNI-CHANNEL CRM & FIELD DMS'
+                        : 'CRM ĐA KÊNH TỰ ĐỘNG & DMS THỊ TRƯỜNG'}
                     </span>
-                    <span className="text-emerald-400 font-bold">INTERACTIVE PREVIEW</span>
                   </div>
-                  <div className="rounded-xl overflow-hidden bg-white dark:bg-slate-900">
-                    <KovaSuiteLivePreview suite={activeSuite} lang={activeLang} />
-                  </div>
+                  <h2 className="font-display text-2xl sm:text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white [text-wrap:balance]">
+                    {isEn
+                      ? 'Close more deals automatically from social inbox to field distribution.'
+                      : 'Tự động tìm khách, bám đuổi kịch bản, đi tuyến GPS và chốt đơn không rơi rớt.'}
+                  </h2>
+                  <p className="text-sm sm:text-base text-slate-600 dark:text-slate-400 leading-relaxed">
+                    {isEn
+                      ? 'Every sales rep, field distributor, and B2B dealer works on one live pipeline connected directly to inventory, VietQR billing, and accounting.'
+                      : 'Toàn bộ đội Sales đa kênh, nhân viên thị trường DMS và đại lý B2B vận hành chung một phễu dữ liệu sống — tự động đồng bộ tồn kho, gạch nợ VietQR và tính hoa hồng thực thu.'}
+                  </p>
                 </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  {(isEn ? activePillar.highlightsEn : activePillar.highlightsVi).map((h) => (
-                    <div
-                      key={h}
-                      className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900 px-3.5 py-2.5 text-xs font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-2"
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                      <span>{h}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* SECTION 4: INDUSTRY BLUEPRINTS, NEXO COMMAND CENTER, 14-DAY ROLLOUT & 3-TIER INFRASTRUCTURE */}
-        <LandingGrowthUpgradeSections
-          lang={activeLang}
-          onSelectPlanAndScroll={handleSelectPlan}
-          onTrialProvisioned={(info) => setProvisioningInfo(info)}
-        />
-
-        {/* SECTION 5: EXECUTIVE ROI ESTIMATOR & PRICING STUDIO */}
-        <section
-          id="bang-gia"
-          className="py-16 lg:py-24 bg-slate-50/80 dark:bg-slate-900/40 border-b border-slate-200 dark:border-slate-800"
-        >
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
-            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
-              <div className="max-w-2xl space-y-2.5">
-                <div className="text-xs font-bold uppercase tracking-[0.14em] text-indigo-600 dark:text-indigo-400">
-                  {isEn ? 'Transparent All-Inclusive Pricing' : 'Bảng giá Minh bạch · Không phí ẩn'}
-                </div>
-                <h2 className="font-display text-2xl sm:text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white [text-wrap:balance]">
-                  {isEn
-                    ? 'Replace 5 disconnected subscriptions with one predictable NEXO plan.'
-                    : 'Thay thế 5 phần mềm rời rạc bằng một gói NEXO trọn gói rõ ràng.'}
-                </h2>
-              </div>
-
-              <div className="inline-flex p-1 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs self-start lg:self-end">
                 <button
                   type="button"
-                  onClick={() => setBillingCycle('monthly')}
-                  className={`px-4 py-2 rounded-lg font-bold cursor-pointer transition-colors ${
-                    billingCycle === 'monthly'
-                      ? 'bg-slate-900 dark:bg-indigo-600 text-white'
-                      : 'text-slate-600 dark:text-slate-400'
-                  }`}
+                  onClick={() => {
+                    setActiveSuite('dms');
+                    scrollToSection('he-sinh-thai');
+                  }}
+                  className="h-10 px-4 rounded-xl border border-slate-300 dark:border-slate-700 hover:border-indigo-500 text-xs font-bold text-slate-900 dark:text-white inline-flex items-center gap-2 cursor-pointer shrink-0 self-start lg:self-end transition-colors"
                 >
-                  {isEn ? 'Monthly' : 'Thanh toán Tháng'}
+                  <span>{isEn ? 'Preview Live DMS & CRM' : 'Xem mô phỏng CRM & DMS'}</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setBillingCycle('annual')}
-                  className={`px-4 py-2 rounded-lg font-bold cursor-pointer transition-colors inline-flex items-center gap-1.5 ${
-                    billingCycle === 'annual'
-                      ? 'bg-slate-900 dark:bg-indigo-600 text-white'
-                      : 'text-slate-600 dark:text-slate-400'
-                  }`}
-                >
-                  <span>{isEn ? 'Annual' : 'Thanh toán Năm'}</span>
-                  <span className="text-emerald-400 font-mono-num">-20%</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Interactive Team-Size ROI Strip */}
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
-              <div className="lg:col-span-6 space-y-2.5">
-                <div className="flex items-center justify-between text-xs font-bold">
-                  <span className="inline-flex items-center gap-1.5 text-slate-700 dark:text-slate-200">
-                    <Users className="w-4 h-4 text-indigo-600" />
-                    {isEn ? 'Your team size' : 'Quy mô nhân sự sử dụng hệ thống'}
-                  </span>
-                  <span className="font-mono-num text-indigo-600 dark:text-indigo-400 text-sm">
-                    {teamSize} {isEn ? 'users' : 'người dùng'}
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={5}
-                  max={100}
-                  step={5}
-                  value={teamSize}
-                  onChange={(e) => setTeamSize(Number(e.target.value))}
-                  aria-label="Team size"
-                  className="w-full accent-indigo-600 cursor-pointer"
-                />
-                <div className="flex justify-between font-mono-num text-[11px] text-slate-400">
-                  <span>5</span>
-                  <span>25</span>
-                  <span>50</span>
-                  <span>100+</span>
-                </div>
-              </div>
-
-              <div className="lg:col-span-6 grid grid-cols-3 gap-3 lg:border-l lg:border-slate-200 dark:lg:border-slate-800 lg:pl-6 text-xs">
-                <div>
-                  <div className="text-slate-500">{isEn ? 'Recommended' : 'Gói tối ưu'}</div>
-                  <div className="font-display font-extrabold text-slate-900 dark:text-white text-sm sm:text-base mt-0.5">
-                    {estimator.tierName}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-slate-500">{isEn ? 'Cost / user' : 'Bình quân / người'}</div>
-                  <div className="font-display font-mono-num font-extrabold text-indigo-600 dark:text-indigo-400 text-sm sm:text-base mt-0.5">
-                    {formatPrice(estimator.perUser)}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-slate-500">{isEn ? 'Est. savings/mo' : 'Tiết kiệm / tháng'}</div>
-                  <div className="font-display font-mono-num font-extrabold text-emerald-600 dark:text-emerald-400 text-sm sm:text-base mt-0.5">
-                    ~{formatPrice(estimator.savings)}
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* 3 Editorial Pricing Cards */}
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
-              {pricingTiers.map((tier) => {
-                const price =
-                  billingCycle === 'annual' ? tier.annualMonthlyPriceVnd : tier.monthlyPriceVnd;
-                const isDark = tier.highlighted;
-                return (
-                  <div
-                    key={tier.id}
-                    className={`rounded-2xl border p-6 sm:p-7 flex flex-col justify-between space-y-6 ${
-                      isDark
-                        ? 'border-slate-900 bg-[#060B14] text-white shadow-2xl'
-                        : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-900 dark:text-white'
-                    }`}
-                  >
-                    <div className="space-y-5">
-                      <div className="flex items-center justify-between gap-2">
-                        <h3 className="font-display text-xl font-extrabold">{tier.name}</h3>
-                        <span
-                          className={`px-2.5 py-0.5 rounded-md text-[11px] font-bold ${
-                            isDark
-                              ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
-                              : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
-                          }`}
-                        >
-                          {'badge' in tier
-                            ? tier.badge
-                            : tier.highlighted
-                            ? 'Most Popular'
-                            : tier.id === 'enterprise'
-                            ? 'Dedicated'
-                            : 'Core Cloud'}
-                        </span>
-                      </div>
-
-                      <p className={`text-xs sm:text-sm leading-relaxed ${isDark ? 'text-slate-400' : 'text-slate-600 dark:text-slate-400'}`}>
-                        {tier.tagline}
-                      </p>
-
-                      <div className="pt-2 border-t border-slate-200/20">
-                        <div className="flex items-baseline gap-1.5">
-                          <span className="font-display font-mono-num tabular-nums text-3xl sm:text-4xl font-extrabold">
-                            {formatPrice(price)}
-                          </span>
-                          <span className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                            /{isEn ? 'month' : 'tháng'}
-                          </span>
-                        </div>
-                        <div className={`text-xs mt-1 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                          {'userRange' in tier ? tier.userRange : `${tier.userLimit} · ${tier.branchLimit}`}
-                        </div>
-                      </div>
-
-                      <ul className="space-y-2.5 pt-1">
-                        {tier.features.map((feat) => (
-                          <li key={feat} className="flex items-start gap-2.5 text-xs sm:text-sm">
-                            <Check
-                              className={`w-4 h-4 shrink-0 mt-0.5 ${
-                                isDark ? 'text-emerald-400' : 'text-indigo-600 dark:text-indigo-400'
-                              }`}
-                            />
-                            <span className={isDark ? 'text-slate-200' : 'text-slate-700 dark:text-slate-300'}>
-                              {feat}
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleSelectPlan(
-                          tier.id as PlanId,
-                          tier.id === 'enterprise' ? 'tailored' : 'saas'
-                        )
-                      }
-                      className={`w-full h-11 rounded-xl text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors ${
-                        isDark
-                          ? 'bg-blue-600 hover:bg-blue-500 text-white'
-                          : 'bg-slate-900 dark:bg-slate-800 hover:opacity-90 text-white'
-                      }`}
-                    >
-                      <span>{'cta' in tier ? tier.cta : tier.ctaLabel}</span>
-                      <ArrowRight className="w-4 h-4" />
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </section>
-
-        {/* SECTION 6: CUSTOMER OUTCOMES & EXECUTIVE FAQ */}
-        <section
-          id="hoi-dap"
-          className="py-16 lg:py-24 bg-white dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800"
-        >
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-16">
-            {/* Case Studies */}
-            <div className="space-y-6">
-              <div className="max-w-2xl space-y-2">
-                <div className="text-xs font-bold uppercase tracking-[0.14em] text-indigo-600 dark:text-indigo-400">
-                  {isEn ? 'Proven Operational Impact' : 'Hiệu quả Thực tế từ Doanh nghiệp'}
-                </div>
-                <h2 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-                  {isEn
-                    ? 'Measurable discipline across stores, warehouses, and finance.'
-                    : 'Kết quả đo lường rõ ràng từ cửa hàng, kho vận đến kế toán.'}
-                </h2>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-                {caseStudies.map((cs, idx) => (
-                  <div
-                    key={idx}
-                    className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900 p-6 flex flex-col justify-between space-y-4"
-                  >
-                    <div className="space-y-3">
-                      <div className="font-display font-mono-num text-lg font-extrabold text-indigo-600 dark:text-indigo-400">
-                        {cs.metric}
-                      </div>
-                      <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
-                        “{'quote' in cs ? cs.quote : cs.summary}”
-                      </p>
-                    </div>
-                    <div className="pt-3 border-t border-slate-200/80 dark:border-slate-800 text-xs">
-                      <div className="font-bold text-slate-900 dark:text-white">
-                        {'company' in cs ? cs.company : cs.segment}
-                      </div>
-                      <div className="text-slate-500 mt-0.5">
-                        {'author' in cs ? cs.author : `${cs.person} — ${cs.role}`}
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Concise FAQ */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-              <div className="lg:col-span-4 space-y-2.5">
-                <div className="text-xs font-bold uppercase tracking-[0.14em] text-indigo-600 dark:text-indigo-400">
-                  FAQ
-                </div>
-                <h3 className="font-display text-2xl font-extrabold text-slate-900 dark:text-white">
-                  {isEn ? 'Common implementation questions' : 'Câu hỏi thường gặp khi triển khai'}
-                </h3>
-                <p className="text-sm text-slate-600 dark:text-slate-400">
-                  {isEn
-                    ? 'Need an architectural briefing for your IT or finance team? Reach us directly at sales@nexoerp.asia.'
-                    : 'Cần tài liệu kiến trúc cho đội IT hoặc Kế toán trưởng? Liên hệ trực tiếp sales@nexoerp.asia.'}
-                </p>
-              </div>
-
-              <div className="lg:col-span-8 divide-y divide-slate-200 dark:divide-slate-800 border-y border-slate-200 dark:border-slate-800">
-                {faqItems.map((item, idx) => {
-                  const isOpen = openFaqIndex === idx;
+                {(isEn
+                  ? [
+                      {
+                        icon: Mic,
+                        tag: 'AUTOMATED CRM',
+                        title: 'Omni-Channel Capture, Voice-to-Order & Playbooks',
+                        desc: 'Collect leads from Zalo, Facebook, Instagram & card scans; dictate orders by voice; trigger timed follow-up & upsell sequences automatically.',
+                        bullets: [
+                          'Auto-lead scoring & SLA overdue alerts',
+                          'AI voice reminder & quick order dictation',
+                          'Automated follow-up & upsell script builder',
+                        ],
+                      },
+                      {
+                        icon: MapPin,
+                        tag: 'AUTOMATED FIELD DMS',
+                        title: 'Mon–Sat GPS Routes, Shelf Audit & B2B 24/7 Portal',
+                        desc: 'Track field sales check-ins with GPS photos, audit shelf display compliance, and let wholesale dealers self-order 24/7 with tiered pricing.',
+                        bullets: [
+                          'GPS store check-in & shelf photo audit',
+                          'Automatic credit-limit lock & overdue alert',
+                          'Auto tiered Rebates & paid-revenue commission',
+                        ],
+                      },
+                      {
+                        icon: QrCode,
+                        tag: 'INSTANT CHECKOUT & PORTALS',
+                        title: 'Dynamic VietQR, NFC e-Cards & Online Approvals',
+                        desc: 'Generate per-order VietQR codes that auto-reconcile payments, share digital NFC business cards, online quotes, e-contracts & CSAT surveys.',
+                        bullets: [
+                          'Dynamic VietQR & international payment links',
+                          'Online quote & e-contract SHA-256 signing',
+                          '10 branded self-service portals for clients',
+                        ],
+                      },
+                    ]
+                  : [
+                      {
+                        icon: Mic,
+                        tag: 'CRM TỰ ĐỘNG ĐA KÊNH',
+                        title: 'Gom khách Zalo/FB/IG, Đọc giọng nói & Kịch bản Bám đuổi',
+                        desc: 'Thu thập khách hàng từ đa kênh mạng xã hội, quét danh thiếp/SĐT tức thì, ra lệnh giọng nói tạo đơn và tự động chạy chuỗi chăm sóc Upsell theo lịch.',
+                        bullets: [
+                          'Chấm điểm khách nóng (Lead Scoring) & cảnh báo trễ SLA',
+                          'Đọc giọng nói tạo đơn & nhắc lịch hẹn tự động',
+                          'Chuỗi kịch bản chăm sóc & upsell bám đuổi tự động',
+                        ],
+                      },
+                      {
+                        icon: MapPin,
+                        tag: 'DMS THỊ TRƯỜNG TỰ ĐỘNG',
+                        title: 'Tuyến GPS T2–T7, Ảnh Trưng bày & Cổng Đại lý Sỉ 24/7',
+                        desc: 'Giám sát nhân viên thị trường check-in GPS, chụp ảnh trưng bày kệ hàng theo điểm bán và mở cổng đặt sỉ B2B riêng cho đại lý đặt hàng mọi lúc.',
+                        bullets: [
+                          'Lộ trình tuyến T2–T7, check-in GPS & chụp ảnh kệ hàng',
+                          'Khóa hạn mức công nợ tự động khi đại lý vượt trần',
+                          'Tự tính chiết khấu Rebate bậc thang & hoa hồng thực thu',
+                        ],
+                      },
+                      {
+                        icon: QrCode,
+                        tag: 'CHỐT ĐƠN & THANH TOÁN TỰ ĐỘNG',
+                        title: 'VietQR Động Gạch nợ, Danh thiếp NFC & Ký duyệt Online',
+                        desc: 'Tự sinh mã chuyển khoản VietQR theo từng đơn hàng, chia sẻ danh thiếp điện tử NFC, gửi báo giá/hợp đồng ký trực tuyến và khảo sát CSAT tự động.',
+                        bullets: [
+                          'Mã VietQR động từng đơn & khớp tiền về tự động',
+                          'Báo giá, hợp đồng điện tử ký online chuẩn SHA-256',
+                          '10 cổng khách hàng tự phục vụ mang thương hiệu riêng',
+                        ],
+                      },
+                    ]
+                ).map((card, idx) => {
+                  const Icon = card.icon;
                   return (
-                    <div key={item.q} className="py-4">
-                      <button
-                        type="button"
-                        onClick={() => setOpenFaqIndex(isOpen ? -1 : idx)}
-                        className="w-full flex items-center justify-between gap-4 text-left cursor-pointer"
-                      >
-                        <span className="font-display text-sm sm:text-base font-bold text-slate-900 dark:text-white">
-                          {item.q}
-                        </span>
-                        <ChevronDown
-                          className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${
-                            isOpen ? 'rotate-180 text-indigo-600' : ''
-                          }`}
-                        />
-                      </button>
-                      {isOpen && (
-                        <p className="mt-2.5 text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed pr-6">
-                          {item.a}
-                        </p>
-                      )}
-                    </div>
+                    <RevealBlock key={card.tag} delay={idx * 0.08} className="flex">
+                      <div className="w-full rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900 p-6 flex flex-col justify-between space-y-5 transition-transform duration-300 hover:-translate-y-1">
+                        <div className="space-y-4">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-mono-num text-[11px] font-bold tracking-wider text-indigo-600 dark:text-emerald-400">
+                              {card.tag}
+                            </span>
+                            <span className="w-9 h-9 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200/70 dark:border-indigo-800/70 flex items-center justify-center text-indigo-600 dark:text-indigo-400">
+                              <Icon className="w-4 h-4" />
+                            </span>
+                          </div>
+                          <div className="space-y-2">
+                            <h3 className="font-display text-lg font-extrabold text-slate-900 dark:text-white leading-snug">
+                              {card.title}
+                            </h3>
+                            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                              {card.desc}
+                            </p>
+                          </div>
+                          <ul className="space-y-2 pt-1">
+                            {card.bullets.map((b) => (
+                              <li key={b} className="flex items-start gap-2 text-xs text-slate-700 dark:text-slate-300">
+                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                                <span>{b}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      </div>
+                    </RevealBlock>
                   );
                 })}
               </div>
             </div>
-          </div>
-        </section>
+          </section>
+        </LazyMountSection>
+
+        {/* SECTION 2: LAZY-LOADED 6 TIER-1 ENTERPRISE + 7 FRONTIER 2026+ + 10 PORTALS */}
+        <LazyMountSection id="tier1-erp" tone="dark" minHeight={680}>
+          <LazyNexoTier1ShowcaseSection
+            lang={activeLang}
+            onStartTrial={() => scrollToSection('dang-ky')}
+          />
+        </LazyMountSection>
+
+        {/* SECTION 3: LAZY-LOADED INTERACTIVE 7-PILLAR LIVE WORKSPACE EXPLORER */}
+        <LazyMountSection id="he-sinh-thai" tone="light" minHeight={560}>
+          <section className="py-16 lg:py-24 bg-white dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800">
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
+              <RevealBlock className="max-w-3xl space-y-2.5">
+                <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-[0.14em] text-indigo-600 dark:text-indigo-400">
+                  <Layers className="w-3.5 h-3.5" />
+                  <span>{isEn ? 'Interactive 7-Pillar Platform Preview' : 'Khám phá Trực quan 7 Trụ cột NEXO'}</span>
+                </div>
+                <h2 className="font-display text-2xl sm:text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white [text-wrap:balance]">
+                  {isEn
+                    ? 'Inspect real live-modeled NEXO workspaces before you sign up.'
+                    : 'Xem trước giao diện điều hành thực tế từng phân hệ trước khi bắt đầu.'}
+                </h2>
+              </RevealBlock>
+
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                {/* Left 4 cols: Crisp Pillar Selector Rail */}
+                <div className="lg:col-span-4 space-y-2">
+                  {PILLAR_ITEMS.map((pillar) => {
+                    const active = pillar.id === activeSuite;
+                    return (
+                      <button
+                        key={pillar.id}
+                        type="button"
+                        onClick={() => setActiveSuite(pillar.id)}
+                        className={`w-full text-left rounded-xl border p-3.5 transition-all duration-200 cursor-pointer ${
+                          active
+                            ? 'border-slate-900 bg-slate-900 text-white dark:border-indigo-500 dark:bg-indigo-600 shadow-md'
+                            : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:border-slate-300 dark:hover:border-slate-700 hover:translate-x-0.5'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-display text-sm font-bold">
+                            {isEn ? pillar.labelEn : pillar.labelVi}
+                          </span>
+                          <span
+                            className={`font-mono-num text-[11px] font-bold ${
+                              active ? 'text-emerald-400 dark:text-indigo-200' : 'text-slate-400'
+                            }`}
+                          >
+                            {pillar.code}
+                          </span>
+                        </div>
+                        {active && (
+                          <p className="mt-1.5 text-xs text-slate-300 dark:text-indigo-100 leading-relaxed">
+                            {isEn ? pillar.summaryEn : pillar.summaryVi}
+                          </p>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Right 8 cols: Framed Live Preview with smooth crossfade */}
+                <div className="lg:col-span-8 space-y-4">
+                  <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-950 p-2 sm:p-3 shadow-xl">
+                    <div className="flex items-center justify-between px-3 py-2 text-[11px] font-mono-num text-slate-400 border-b border-slate-800 mb-2">
+                      <span>
+                        nexoerp.asia / {isEn ? activePillar.labelEn : activePillar.labelVi}
+                      </span>
+                      <span className="text-emerald-400 font-bold">INTERACTIVE PREVIEW</span>
+                    </div>
+                    <motion.div
+                      key={activeSuite}
+                      initial={{ opacity: 0, y: 8 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+                      className="rounded-xl overflow-hidden bg-white dark:bg-slate-900"
+                    >
+                      <LazyKovaSuiteLivePreview suite={activeSuite} lang={activeLang} />
+                    </motion.div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    {(isEn ? activePillar.highlightsEn : activePillar.highlightsVi).map((h) => (
+                      <div
+                        key={h}
+                        className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900 px-3.5 py-2.5 text-xs font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-2"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                        <span>{h}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+        </LazyMountSection>
+
+        {/* SECTION 4: LAZY-LOADED INDUSTRY BLUEPRINTS, NEXO COMMAND CENTER, 14-DAY ROLLOUT & INFRASTRUCTURE */}
+        <LazyMountSection id="kien-truc-nganh" tone="light" minHeight={640}>
+          <LazyLandingGrowthUpgradeSections
+            lang={activeLang}
+            onSelectPlanAndScroll={handleSelectPlan}
+            onTrialProvisioned={(info) => setProvisioningInfo(info)}
+          />
+        </LazyMountSection>
+
+        {/* SECTION 5: LAZY-REVEALED EXECUTIVE ROI ESTIMATOR & PRICING STUDIO */}
+        <LazyMountSection id="bang-gia" tone="light" minHeight={580}>
+          <section className="py-16 lg:py-24 bg-slate-50/80 dark:bg-slate-900/40 border-b border-slate-200 dark:border-slate-800">
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
+              <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+                <div className="max-w-2xl space-y-2.5">
+                  <div className="text-xs font-bold uppercase tracking-[0.14em] text-indigo-600 dark:text-indigo-400">
+                    {isEn ? 'Transparent All-Inclusive Pricing' : 'Bảng giá Minh bạch · Không phí ẩn'}
+                  </div>
+                  <h2 className="font-display text-2xl sm:text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white [text-wrap:balance]">
+                    {isEn
+                      ? 'Replace 5 disconnected subscriptions with one predictable NEXO plan.'
+                      : 'Thay thế 5 phần mềm rời rạc bằng một gói NEXO trọn gói rõ ràng.'}
+                  </h2>
+                </div>
+
+                <div className="inline-flex p-1 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs self-start lg:self-end">
+                  <button
+                    type="button"
+                    onClick={() => setBillingCycle('monthly')}
+                    className={`px-4 py-2 rounded-lg font-bold cursor-pointer transition-colors ${
+                      billingCycle === 'monthly'
+                        ? 'bg-slate-900 dark:bg-indigo-600 text-white'
+                        : 'text-slate-600 dark:text-slate-400'
+                    }`}
+                  >
+                    {isEn ? 'Monthly' : 'Thanh toán Tháng'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBillingCycle('annual')}
+                    className={`px-4 py-2 rounded-lg font-bold cursor-pointer transition-colors inline-flex items-center gap-1.5 ${
+                      billingCycle === 'annual'
+                        ? 'bg-slate-900 dark:bg-indigo-600 text-white'
+                        : 'text-slate-600 dark:text-slate-400'
+                    }`}
+                  >
+                    <span>{isEn ? 'Annual' : 'Thanh toán Năm'}</span>
+                    <span className="text-emerald-400 font-mono-num">-20%</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Interactive Team-Size ROI Strip */}
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+                <div className="lg:col-span-6 space-y-2.5">
+                  <div className="flex items-center justify-between text-xs font-bold">
+                    <span className="inline-flex items-center gap-1.5 text-slate-700 dark:text-slate-200">
+                      <Users className="w-4 h-4 text-indigo-600" />
+                      {isEn ? 'Your team size' : 'Quy mô nhân sự sử dụng hệ thống'}
+                    </span>
+                    <span className="font-mono-num text-indigo-600 dark:text-indigo-400 text-sm">
+                      {teamSize} {isEn ? 'users' : 'người dùng'}
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={5}
+                    max={100}
+                    step={5}
+                    value={teamSize}
+                    onChange={(e) => setTeamSize(Number(e.target.value))}
+                    aria-label="Team size"
+                    className="w-full accent-indigo-600 cursor-pointer"
+                  />
+                  <div className="flex justify-between font-mono-num text-[11px] text-slate-400">
+                    <span>5</span>
+                    <span>25</span>
+                    <span>50</span>
+                    <span>100+</span>
+                  </div>
+                </div>
+
+                <div className="lg:col-span-6 grid grid-cols-3 gap-3 lg:border-l lg:border-slate-200 dark:lg:border-slate-800 lg:pl-6 text-xs">
+                  <div>
+                    <div className="text-slate-500">{isEn ? 'Recommended' : 'Gói tối ưu'}</div>
+                    <div className="font-display font-extrabold text-slate-900 dark:text-white text-sm sm:text-base mt-0.5">
+                      {estimator.tierName}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-slate-500">{isEn ? 'Cost / user' : 'Bình quân / người'}</div>
+                    <div className="font-display font-mono-num font-extrabold text-indigo-600 dark:text-indigo-400 text-sm sm:text-base mt-0.5">
+                      {formatPrice(estimator.perUser)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-slate-500">{isEn ? 'Est. savings/mo' : 'Tiết kiệm / tháng'}</div>
+                    <div className="font-display font-mono-num font-extrabold text-emerald-600 dark:text-emerald-400 text-sm sm:text-base mt-0.5">
+                      ~{formatPrice(estimator.savings)}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* 3 Editorial Pricing Cards */}
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
+                {pricingTiers.map((tier, idx) => {
+                  const price =
+                    billingCycle === 'annual' ? tier.annualMonthlyPriceVnd : tier.monthlyPriceVnd;
+                  const isDark = tier.highlighted;
+                  return (
+                    <RevealBlock key={tier.id} delay={idx * 0.08} className="flex">
+                      <div
+                        className={`w-full rounded-2xl border p-6 sm:p-7 flex flex-col justify-between space-y-6 transition-transform duration-300 hover:-translate-y-1 ${
+                          isDark
+                            ? 'border-slate-900 bg-[#060B14] text-white shadow-2xl'
+                            : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-900 dark:text-white'
+                        }`}
+                      >
+                        <div className="space-y-5">
+                          <div className="flex items-center justify-between gap-2">
+                            <h3 className="font-display text-xl font-extrabold">{tier.name}</h3>
+                            <span
+                              className={`px-2.5 py-0.5 rounded-md text-[11px] font-bold ${
+                                isDark
+                                  ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                              }`}
+                            >
+                              {'badge' in tier
+                                ? tier.badge
+                                : tier.highlighted
+                                ? 'Most Popular'
+                                : tier.id === 'enterprise'
+                                ? 'Dedicated'
+                                : 'Core Cloud'}
+                            </span>
+                          </div>
+
+                          <p className={`text-xs sm:text-sm leading-relaxed ${isDark ? 'text-slate-400' : 'text-slate-600 dark:text-slate-400'}`}>
+                            {tier.tagline}
+                          </p>
+
+                          <div className="pt-2 border-t border-slate-200/20">
+                            <div className="flex items-baseline gap-1.5">
+                              <span className="font-display font-mono-num tabular-nums text-3xl sm:text-4xl font-extrabold">
+                                {formatPrice(price)}
+                              </span>
+                              <span className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                                /{isEn ? 'month' : 'tháng'}
+                              </span>
+                            </div>
+                            <div className={`text-xs mt-1 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                              {'userRange' in tier ? tier.userRange : `${tier.userLimit} · ${tier.branchLimit}`}
+                            </div>
+                          </div>
+
+                          <ul className="space-y-2.5 pt-1">
+                            {tier.features.map((feat) => (
+                              <li key={feat} className="flex items-start gap-2.5 text-xs sm:text-sm">
+                                <Check
+                                  className={`w-4 h-4 shrink-0 mt-0.5 ${
+                                    isDark ? 'text-emerald-400' : 'text-indigo-600 dark:text-indigo-400'
+                                  }`}
+                                />
+                                <span className={isDark ? 'text-slate-200' : 'text-slate-700 dark:text-slate-300'}>
+                                  {feat}
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleSelectPlan(
+                              tier.id as PlanId,
+                              tier.id === 'enterprise' ? 'tailored' : 'saas'
+                            )
+                          }
+                          className={`w-full h-11 rounded-xl text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors ${
+                            isDark
+                              ? 'bg-blue-600 hover:bg-blue-500 text-white'
+                              : 'bg-slate-900 dark:bg-slate-800 hover:opacity-90 text-white'
+                          }`}
+                        >
+                          <span>{'cta' in tier ? tier.cta : tier.ctaLabel}</span>
+                          <ArrowRight className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </RevealBlock>
+                  );
+                })}
+              </div>
+            </div>
+          </section>
+        </LazyMountSection>
+
+        {/* SECTION 6: LAZY-REVEALED CUSTOMER OUTCOMES & EXECUTIVE FAQ */}
+        <LazyMountSection id="hoi-dap" tone="light" minHeight={520}>
+          <section className="py-16 lg:py-24 bg-white dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800">
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-16">
+              {/* Case Studies */}
+              <div className="space-y-6">
+                <div className="max-w-2xl space-y-2">
+                  <div className="text-xs font-bold uppercase tracking-[0.14em] text-indigo-600 dark:text-indigo-400">
+                    {isEn ? 'Proven Operational Impact' : 'Hiệu quả Thực tế từ Doanh nghiệp'}
+                  </div>
+                  <h2 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+                    {isEn
+                      ? 'Measurable discipline across stores, warehouses, and finance.'
+                      : 'Kết quả đo lường rõ ràng từ cửa hàng, kho vận đến kế toán.'}
+                  </h2>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+                  {caseStudies.map((cs, idx) => (
+                    <RevealBlock key={idx} delay={idx * 0.07} className="flex">
+                      <div className="w-full rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900 p-6 flex flex-col justify-between space-y-4 transition-transform duration-300 hover:-translate-y-1">
+                        <div className="space-y-3">
+                          <div className="font-display font-mono-num text-lg font-extrabold text-indigo-600 dark:text-indigo-400">
+                            {cs.metric}
+                          </div>
+                          <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+                            “{'quote' in cs ? cs.quote : cs.summary}”
+                          </p>
+                        </div>
+                        <div className="pt-3 border-t border-slate-200/80 dark:border-slate-800 text-xs">
+                          <div className="font-bold text-slate-900 dark:text-white">
+                            {'company' in cs ? cs.company : cs.segment}
+                          </div>
+                          <div className="text-slate-500 mt-0.5">
+                            {'author' in cs ? cs.author : `${cs.person} — ${cs.role}`}
+                          </div>
+                        </div>
+                      </div>
+                    </RevealBlock>
+                  ))}
+                </div>
+              </div>
+
+              {/* Concise FAQ */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+                <div className="lg:col-span-4 space-y-2.5">
+                  <div className="text-xs font-bold uppercase tracking-[0.14em] text-indigo-600 dark:text-indigo-400">
+                    FAQ
+                  </div>
+                  <h3 className="font-display text-2xl font-extrabold text-slate-900 dark:text-white">
+                    {isEn ? 'Common implementation questions' : 'Câu hỏi thường gặp khi triển khai'}
+                  </h3>
+                  <p className="text-sm text-slate-600 dark:text-slate-400">
+                    {isEn
+                      ? 'Need an architectural briefing for your IT or finance team? Reach us directly at sales@nexoerp.asia.'
+                      : 'Cần tài liệu kiến trúc cho đội IT hoặc Kế toán trưởng? Liên hệ trực tiếp sales@nexoerp.asia.'}
+                  </p>
+                </div>
+
+                <div className="lg:col-span-8 divide-y divide-slate-200 dark:divide-slate-800 border-y border-slate-200 dark:border-slate-800">
+                  {faqItems.map((item, idx) => {
+                    const isOpen = openFaqIndex === idx;
+                    return (
+                      <div key={item.q} className="py-4">
+                        <button
+                          type="button"
+                          onClick={() => setOpenFaqIndex(isOpen ? -1 : idx)}
+                          className="w-full flex items-center justify-between gap-4 text-left cursor-pointer"
+                        >
+                          <span className="font-display text-sm sm:text-base font-bold text-slate-900 dark:text-white">
+                            {item.q}
+                          </span>
+                          <ChevronDown
+                            className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${
+                              isOpen ? 'rotate-180 text-indigo-600' : ''
+                            }`}
+                          />
+                        </button>
+                        {isOpen && (
+                          <motion.p
+                            initial={{ opacity: 0, y: -4 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            transition={{ duration: 0.22 }}
+                            className="mt-2.5 text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed pr-6"
+                          >
+                            {item.a}
+                          </motion.p>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          </section>
+        </LazyMountSection>
 
         {/* SECTION 7: OBSIDIAN CLOSING TRIAL STUDIO */}
         <section id="dang-ky" className="py-16 lg:py-24 bg-[#060B14] text-white">
@@ -1237,16 +1458,7 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
       {/* MINIMAL ENTERPRISE FOOTER */}
       <footer className="bg-[#04070E] text-slate-400 border-t border-slate-900 py-10">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col md:flex-row items-center justify-between gap-4 text-xs">
-          <div className="flex items-center gap-2.5">
-            <img
-              src="/nexo-logo.png"
-              alt="NEXO Logo"
-              className="w-6 h-6 rounded-md object-contain"
-            />
-            <span className="font-display font-extrabold text-white">NEXO</span>
-            <span>·</span>
-            <span className="font-mono-num text-slate-300">nexoerp.asia</span>
-          </div>
+          <NexoBrandMark size="sm" tone="dark" />
 
           <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2">
             {onOpenWiki && (

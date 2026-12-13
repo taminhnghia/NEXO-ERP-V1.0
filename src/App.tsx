@@ -1574,7 +1574,9 @@ function KovaCRMWorkspace() {
         <KovaProductLandingPage
           isAuthenticated={isAuthenticated}
           lang={lang}
+          theme={theme}
           onChangeLang={handleSetLang}
+          onToggleTheme={handleToggleTheme}
           onOpenLogin={() => {
             setLandingMode(false);
             setShowLoginFromLanding(true);
@@ -1619,7 +1621,9 @@ function KovaCRMWorkspace() {
           <KovaProductLandingPage
             isAuthenticated={false}
             lang={lang}
+            theme={theme}
             onChangeLang={handleSetLang}
+            onToggleTheme={handleToggleTheme}
             onOpenLogin={() => setShowLoginFromLanding(true)}
             onOpenWiki={() => {
               setLandingMode(false);
