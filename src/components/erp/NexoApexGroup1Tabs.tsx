@@ -29,6 +29,7 @@ import {
   YAxis,
 } from 'recharts';
 import type { NexoApexState } from '../../types/nexoApex';
+import { speakReminderDetailed } from '../../utils/voiceAndPush';
 
 export type ApexApiCaller = (
   url: string,
@@ -69,16 +70,8 @@ export const ApexVoiceMultiAgentTab: React.FC<ApexTabProps> = ({ state, busyKey,
   const recognitionRef = useRef<{ stop: () => void } | null>(null);
 
   const speakVietnamese = (text: string) => {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window) || !text) return;
-    try {
-      window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(text);
-      utter.lang = 'vi-VN';
-      utter.rate = 1.04;
-      window.speechSynthesis.speak(utter);
-    } catch {
-      // Ignore browser TTS unavailability
-    }
+    if (!text) return;
+    void speakReminderDetailed(text, 'vi');
   };
 
   const toggleMicrophone = () => {

@@ -24,6 +24,8 @@ import {
   MessageSquareText,
   Mic,
   Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
   Search,
   Settings,
   ShoppingBag,
@@ -225,6 +227,11 @@ const GamesArcadeHubView = lazyWithRetry(() =>
     default: m.GamesArcadeHubView,
   }))
 );
+const PublicInvestorRoomPage = lazyWithRetry(() =>
+  import('./components/PublicInvestorRoomPage').then((m) => ({
+    default: m.PublicInvestorRoomPage,
+  }))
+);
 
 const ViewLoadingFallback: React.FC = () => (
   <div className="min-h-[260px] flex items-center justify-center gap-2 text-xs text-slate-500 dark:text-slate-400">
@@ -289,10 +296,29 @@ function KovaCRMWorkspace() {
   });
   const [workspaceMode, setWorkspaceMode] = useState<RoleWorkspaceMode>('all');
   const [staffPreviewMode, setStaffPreviewMode] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('nexo_sidebar_collapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [headerUtilityOpen, setHeaderUtilityOpen] = useState(false);
   const [widgetOpen, setWidgetOpen] = useState(false);
+
+  const toggleSidebarCollapsed = () => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('nexo_sidebar_collapsed', next ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
 
   // Public Legal & Compliance Docs Mode (?legal=terms|privacy|sla | /dieu-khoan | /bao-mat | /sla)
   const [legalTab, setLegalTab] = useState<'terms' | 'privacy' | 'sla' | null>(() => {
@@ -355,6 +381,7 @@ function KovaCRMWorkspace() {
       'checkin',
       'hub',
       'display',
+      'investor',
       'wiki',
       'legal',
     ];
@@ -394,6 +421,13 @@ function KovaCRMWorkspace() {
     const params = new URLSearchParams(window.location.search);
     const p = params.get('portal');
     return p ? p.trim() : null;
+  });
+
+  // Public Password-Protected Investor & Bank Audit Room (?investor=inv_...)
+  const [publicInvestorToken, setPublicInvestorToken] = useState<string | null>(() => {
+    const params = new URLSearchParams(window.location.search);
+    const inv = params.get('investor');
+    return inv ? inv.trim() : null;
   });
 
   // Public Online E-Sign Proposal Mode (?quote=QT-123456)
@@ -1499,6 +1533,26 @@ function KovaCRMWorkspace() {
     );
   }
 
+  if (publicInvestorToken) {
+    return (
+      <Suspense fallback={<ViewLoadingFallback />}>
+        <PublicInvestorRoomPage
+          accessToken={publicInvestorToken}
+          onExitPreview={
+            isAuthenticated
+              ? () => {
+                  setPublicInvestorToken(null);
+                  if (window.location.search.includes('investor=')) {
+                    window.history.replaceState({}, '', window.location.pathname);
+                  }
+                }
+              : undefined
+          }
+        />
+      </Suspense>
+    );
+  }
+
   if (legalTab) {
     return (
       <Suspense fallback={<ViewLoadingFallback />}>
@@ -1709,76 +1763,131 @@ function KovaCRMWorkspace() {
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex">
-      {/* Desktop Sidebar (256px) */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-        <div className="h-16 px-5 flex items-center justify-between border-b border-slate-200 dark:border-slate-800">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <img
-              src="/nexo-logo.png"
-              alt="Logo NEXO"
-              referrerPolicy="no-referrer"
-              className="w-8 h-8 rounded-lg object-contain shrink-0"
-            />
-            <span className="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap">
-              NEXO
-            </span>
-          </div>
-          <span className="rounded-md bg-indigo-50 dark:bg-indigo-950/60 px-2 py-0.5 text-[10px] font-bold text-indigo-700 dark:text-indigo-300 uppercase">
-            {lang === 'vi'
-              ? workspaceMode === 'all'
-                ? 'Tổng thể'
-                : workspaceMode === 'sales'
-                  ? 'Bán hàng'
-                  : workspaceMode === 'warehouse'
-                    ? 'Kho vận'
-                    : 'Kế toán'
-              : workspaceMode === 'all'
-                ? 'ERP'
-                : workspaceMode}
-          </span>
+      {/* Desktop Sidebar (256px expanded / 72px slim rail) */}
+      <aside
+        className={`hidden lg:flex lg:flex-col lg:fixed lg:inset-y-0 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 transition-all duration-200 z-30 ${
+          sidebarCollapsed ? 'lg:w-[72px]' : 'lg:w-64'
+        }`}
+      >
+        <div
+          className={`h-16 flex items-center border-b border-slate-200 dark:border-slate-800 ${
+            sidebarCollapsed ? 'justify-center px-2' : 'justify-between px-4'
+          }`}
+        >
+          {sidebarCollapsed ? (
+            <button
+              type="button"
+              onClick={toggleSidebarCollapsed}
+              className="flex items-center justify-center w-10 h-10 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+              title={lang === 'vi' ? 'Mở rộng thanh menu' : 'Expand sidebar'}
+              aria-label={lang === 'vi' ? 'Mở rộng thanh menu' : 'Expand sidebar'}
+            >
+              <img
+                src="/nexo-logo.png"
+                alt="Logo NEXO"
+                referrerPolicy="no-referrer"
+                className="w-8 h-8 rounded-lg object-contain shrink-0"
+              />
+            </button>
+          ) : (
+            <>
+              <div className="flex items-center gap-2.5 min-w-0">
+                <img
+                  src="/nexo-logo.png"
+                  alt="Logo NEXO"
+                  referrerPolicy="no-referrer"
+                  className="w-8 h-8 rounded-lg object-contain shrink-0"
+                />
+                <span className="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap">
+                  NEXO
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <span className="rounded-md bg-indigo-50 dark:bg-indigo-950/60 px-2 py-0.5 text-[10px] font-bold text-indigo-700 dark:text-indigo-300 uppercase">
+                  {lang === 'vi'
+                    ? workspaceMode === 'all'
+                      ? 'Tổng thể'
+                      : workspaceMode === 'sales'
+                        ? 'Bán hàng'
+                        : workspaceMode === 'warehouse'
+                          ? 'Kho vận'
+                          : 'Kế toán'
+                    : workspaceMode === 'all'
+                      ? 'ERP'
+                      : workspaceMode}
+                </span>
+                <button
+                  type="button"
+                  onClick={toggleSidebarCollapsed}
+                  className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                  title={lang === 'vi' ? 'Thu gọn thanh menu' : 'Collapse sidebar'}
+                  aria-label={lang === 'vi' ? 'Thu gọn thanh menu' : 'Collapse sidebar'}
+                >
+                  <PanelLeftClose className="w-4 h-4" />
+                </button>
+              </div>
+            </>
+          )}
         </div>
 
-        {/* Role Workspace Focus Switcher */}
-        <div className="px-3 pt-3 pb-1">
-          <div className="grid grid-cols-4 gap-1 p-0.5 rounded-lg bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-            {(
-              [
-                { id: 'all', vi: 'Tất cả', en: 'All', activeStyle: 'bg-indigo-600 text-white shadow-xs dark:bg-indigo-500' },
-                { id: 'sales', vi: 'Bán hàng', en: 'Sales', activeStyle: 'bg-blue-600 text-white shadow-xs dark:bg-blue-500' },
-                { id: 'warehouse', vi: 'Kho', en: 'Stock', activeStyle: 'bg-amber-600 text-white shadow-xs dark:bg-amber-500 dark:text-slate-950' },
-                { id: 'accounting', vi: 'Kế toán', en: 'Fin', activeStyle: 'bg-emerald-600 text-white shadow-xs dark:bg-emerald-500' },
-              ] as const
-            ).map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => setWorkspaceMode(m.id)}
-                className={`py-1 rounded-md text-[10px] font-bold transition-colors cursor-pointer ${
-                  workspaceMode === m.id
-                    ? m.activeStyle
-                    : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
-                }`}
-              >
-                {lang === 'vi' ? m.vi : m.en}
-              </button>
-            ))}
+        {/* Role Workspace Focus Switcher (shown when expanded) */}
+        {!sidebarCollapsed && (
+          <div className="px-3 pt-3 pb-1">
+            <div className="grid grid-cols-4 gap-1 p-0.5 rounded-lg bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+              {(
+                [
+                  { id: 'all', vi: 'Tất cả', en: 'All', activeStyle: 'bg-indigo-600 text-white shadow-xs dark:bg-indigo-500' },
+                  { id: 'sales', vi: 'Bán hàng', en: 'Sales', activeStyle: 'bg-blue-600 text-white shadow-xs dark:bg-blue-500' },
+                  { id: 'warehouse', vi: 'Kho', en: 'Stock', activeStyle: 'bg-amber-600 text-white shadow-xs dark:bg-amber-500 dark:text-slate-950' },
+                  { id: 'accounting', vi: 'Kế toán', en: 'Fin', activeStyle: 'bg-emerald-600 text-white shadow-xs dark:bg-emerald-500' },
+                ] as const
+              ).map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setWorkspaceMode(m.id)}
+                  className={`py-1 rounded-md text-[10px] font-bold transition-colors cursor-pointer ${
+                    workspaceMode === m.id
+                      ? m.activeStyle
+                      : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                  }`}
+                >
+                  {lang === 'vi' ? m.vi : m.en}
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
+        )}
 
-        <nav className="flex-1 px-3 py-3 space-y-4 overflow-y-auto no-scrollbar">
+        <nav
+          className={`flex-1 py-3 overflow-y-auto no-scrollbar ${
+            sidebarCollapsed ? 'px-2 space-y-2' : 'px-3 space-y-4'
+          }`}
+        >
           {navSections.map((section) => (
             <div key={section.id} className="space-y-1">
-              <div className={`px-3 text-[10px] font-bold uppercase tracking-wider ${section.titleColor}`}>
-                {section.title}
-              </div>
+              {!sidebarCollapsed ? (
+                <div className={`px-3 text-[10px] font-bold uppercase tracking-wider ${section.titleColor}`}>
+                  {section.title}
+                </div>
+              ) : (
+                <div className="mx-2 my-1.5 border-t border-slate-100 dark:border-slate-800/80" />
+              )}
               {section.items.map((item) => {
                 const Icon = item.icon;
                 const active = activeTab === item.id;
                 return (
                   <button
                     key={item.id}
+                    type="button"
                     onClick={() => setActiveTab(item.id)}
-                    className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                    title={item.label}
+                    aria-label={item.label}
+                    className={`w-full flex items-center rounded-lg text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                      sidebarCollapsed
+                        ? 'justify-center p-2.5'
+                        : 'gap-3 px-3 py-2'
+                    } ${
                       active
                         ? item.activeClass
                         : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100/80 dark:hover:bg-slate-800/60 hover:text-slate-900 dark:hover:text-white'
@@ -1789,7 +1898,7 @@ function KovaCRMWorkspace() {
                         active && item.id === 'erp' ? 'text-white' : item.iconColor
                       }`}
                     />
-                    <span className="truncate">{item.label}</span>
+                    {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
                   </button>
                 );
               })}
@@ -1798,73 +1907,115 @@ function KovaCRMWorkspace() {
         </nav>
 
         {/* Sidebar Footer: Commercial Page, Wiki Guide, Role Switch & Account */}
-        <div className="p-4 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
-          <div className="grid grid-cols-2 gap-1.5">
-            <button
-              type="button"
-              onClick={() => {
-                setLandingMode(true);
-                window.history.replaceState({}, '', '/');
-              }}
-              className="inline-flex items-center justify-center gap-1 rounded-lg border border-indigo-200 dark:border-indigo-800/70 bg-indigo-50/70 dark:bg-indigo-950/40 px-2 py-1.5 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 transition-colors cursor-pointer"
-              title="Mở trang giới thiệu & bảng giá NEXO"
-            >
-              <Globe className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">Giới thiệu</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setWikiInitialSlug(null);
-                setWikiMode(true);
-                window.history.replaceState({}, '', '/?wiki=1');
-              }}
-              className="inline-flex items-center justify-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 px-2 py-1.5 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-              title="Mở tài liệu Hướng dẫn sử dụng (Wiki)"
-            >
-              <BookOpen className="w-3.5 h-3.5 shrink-0 text-indigo-600 dark:text-indigo-400" />
-              <span className="truncate">Wiki HDSD</span>
-            </button>
-          </div>
+        <div
+          className={`border-t border-slate-200 dark:border-slate-800 ${
+            sidebarCollapsed ? 'p-2.5 flex flex-col items-center gap-2' : 'p-4 space-y-2.5'
+          }`}
+        >
+          {sidebarCollapsed ? (
+            <>
+              <button
+                type="button"
+                onClick={toggleSidebarCollapsed}
+                className="w-10 h-9 inline-flex items-center justify-center rounded-lg border border-indigo-200 dark:border-indigo-800/70 bg-indigo-50/70 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 transition-colors cursor-pointer"
+                title={lang === 'vi' ? 'Mở rộng thanh menu' : 'Expand sidebar'}
+                aria-label={lang === 'vi' ? 'Mở rộng thanh menu' : 'Expand sidebar'}
+              >
+                <PanelLeftOpen className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setWikiInitialSlug(null);
+                  setWikiMode(true);
+                  window.history.replaceState({}, '', '/?wiki=1');
+                }}
+                className="w-10 h-9 inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-indigo-600 dark:text-indigo-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                title="Mở tài liệu Hướng dẫn sử dụng (Wiki)"
+                aria-label="Wiki HDSD"
+              >
+                <BookOpen className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={handleSignOutAll}
+                className="w-10 h-9 inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:text-red-400 dark:hover:bg-red-950/40 transition-colors cursor-pointer"
+                title={t.auth.signOut}
+                aria-label={t.auth.signOut}
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
+            </>
+          ) : (
+            <>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLandingMode(true);
+                    window.history.replaceState({}, '', '/');
+                  }}
+                  className="inline-flex items-center justify-center gap-1 rounded-lg border border-indigo-200 dark:border-indigo-800/70 bg-indigo-50/70 dark:bg-indigo-950/40 px-2 py-1.5 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 transition-colors cursor-pointer"
+                  title="Mở trang giới thiệu & bảng giá NEXO"
+                >
+                  <Globe className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">Giới thiệu</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setWikiInitialSlug(null);
+                    setWikiMode(true);
+                    window.history.replaceState({}, '', '/?wiki=1');
+                  }}
+                  className="inline-flex items-center justify-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 px-2 py-1.5 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                  title="Mở tài liệu Hướng dẫn sử dụng (Wiki)"
+                >
+                  <BookOpen className="w-3.5 h-3.5 shrink-0 text-indigo-600 dark:text-indigo-400" />
+                  <span className="truncate">Wiki HDSD</span>
+                </button>
+              </div>
 
-          {profile?.role === 'manager' && (
-            <button
-              onClick={() => {
-                setStaffPreviewMode((prev) => !prev);
-                if (!staffPreviewMode && activeTab === 'reports') {
-                  setActiveTab('dashboard');
-                }
-              }}
-              className="w-full rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-            >
-              {staffPreviewMode ? t.roles.switchToManager : t.roles.switchToStaff}
-            </button>
+              {profile?.role === 'manager' && (
+                <button
+                  onClick={() => {
+                    setStaffPreviewMode((prev) => !prev);
+                    if (!staffPreviewMode && activeTab === 'reports') {
+                      setActiveTab('dashboard');
+                    }
+                  }}
+                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                >
+                  {staffPreviewMode ? t.roles.switchToManager : t.roles.switchToStaff}
+                </button>
+              )}
+
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-xs font-medium text-slate-900 dark:text-white truncate">
+                    {activeDisplayName}
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                    {isSuperAdmin
+                      ? lang === 'vi'
+                        ? 'Quản trị viên (Admin)'
+                        : 'Super Admin'
+                      : effectiveRole === 'manager'
+                        ? t.roles.manager
+                        : t.roles.staff}
+                  </div>
+                </div>
+                <button
+                  onClick={handleSignOutAll}
+                  className="p-1.5 text-slate-400 hover:text-red-600 dark:hover:text-red-400 cursor-pointer"
+                  title={t.auth.signOut}
+                  aria-label={t.auth.signOut}
+                >
+                  <LogOut className="w-4 h-4" />
+                </button>
+              </div>
+            </>
           )}
-
-          <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <div className="text-xs font-medium text-slate-900 dark:text-white truncate">
-                {activeDisplayName}
-              </div>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                {isSuperAdmin
-                  ? lang === 'vi'
-                    ? 'Quản trị viên (Admin)'
-                    : 'Super Admin'
-                  : effectiveRole === 'manager'
-                    ? t.roles.manager
-                    : t.roles.staff}
-              </div>
-            </div>
-            <button
-              onClick={handleSignOutAll}
-              className="p-1.5 text-slate-400 hover:text-red-600 dark:hover:text-red-400 cursor-pointer"
-              title={t.auth.signOut}
-              aria-label={t.auth.signOut}
-            >
-              <LogOut className="w-4 h-4" />
-            </button>
-          </div>
         </div>
       </aside>
 
@@ -2108,7 +2259,11 @@ function KovaCRMWorkspace() {
       )}
 
       {/* Main Content Area */}
-      <div className="flex-1 lg:pl-64 flex flex-col min-w-0">
+      <div
+        className={`flex-1 flex flex-col min-w-0 transition-all duration-200 ${
+          sidebarCollapsed ? 'lg:pl-[72px]' : 'lg:pl-64'
+        }`}
+      >
         {/* Top Workspace Header */}
         <header className="sticky top-0 z-30 h-14 md:h-16 pt-safe bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 px-3 sm:px-4 md:px-6 flex items-center justify-between gap-2 sm:gap-4">
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
@@ -2118,6 +2273,27 @@ function KovaCRMWorkspace() {
               aria-label="Menu"
             >
               <Menu className="w-5 h-5" />
+            </button>
+            <button
+              type="button"
+              onClick={toggleSidebarCollapsed}
+              className="hidden lg:inline-flex items-center justify-center w-8 h-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0 cursor-pointer"
+              title={
+                sidebarCollapsed
+                  ? lang === 'vi'
+                    ? 'Mở rộng thanh menu bên trái'
+                    : 'Expand sidebar'
+                  : lang === 'vi'
+                    ? 'Thu gọn thanh menu để mở rộng màn hình'
+                    : 'Collapse sidebar for wider workspace'
+              }
+              aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            >
+              {sidebarCollapsed ? (
+                <PanelLeftOpen className="w-4 h-4" />
+              ) : (
+                <PanelLeftClose className="w-4 h-4" />
+              )}
             </button>
             <div className="flex items-center gap-1.5 sm:gap-2 text-sm truncate">
               <img
@@ -2559,6 +2735,7 @@ function KovaCRMWorkspace() {
                 isManager={effectiveRole === 'manager' || isSuperAdmin}
                 currentUserName={activeDisplayName}
                 autoJoinMeetRoomId={pendingMeetRoomId}
+                onOpenInvestorRoomPreview={(token) => setPublicInvestorToken(token)}
                 onClearAutoJoinMeet={() => {
                   setPendingMeetRoomId(null);
                   try {

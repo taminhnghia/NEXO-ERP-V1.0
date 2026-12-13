@@ -104,8 +104,13 @@ export function getLastVoicePlaybackResult(): VoicePlaybackResult | null {
   return lastPlaybackResult;
 }
 
-function hasVietnameseDiacritics(text: string): boolean {
-  return /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i.test(text);
+export function detectLikelyVietnamese(text: string): boolean {
+  if (/[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i.test(text)) {
+    return true;
+  }
+  return /\b(chao|ban tin|don hang|khach hang|doanh thu|cong no|ton kho|chi nhanh|lich hen|bao cao|nhan vien|nha cung cap|thanh toan|trieu|ty dong|hom nay|ngay mai|tuan nay|thang nay|san pham)\b/i.test(
+    text
+  );
 }
 
 function getOrCreateAudioContext(): AudioContext | null {
@@ -213,9 +218,9 @@ function pickStrictBrowserVoice(
     matching.find(
       (v) =>
         v.lang.toLowerCase() === exactTag &&
-        /hoaimy|namminh|online|natural|google|enhanced|premium|linh|samantha/i.test(v.name)
+        /hoaimy|namminh|google tiếng việt|google vietnamese|online|natural|enhanced|premium|linh|samantha/i.test(v.name)
     ) ||
-    matching.find((v) => /hoaimy|namminh|online|natural|google/i.test(v.name)) ||
+    matching.find((v) => /hoaimy|namminh|google|online|natural|linh/i.test(v.name)) ||
     matching.find((v) => v.lang.toLowerCase() === exactTag) ||
     matching[0];
   return preferred;
@@ -230,7 +235,8 @@ function speakWithBrowserFallback(text: string, targetLang: Language, token: num
     window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = targetLang === 'vi' ? 'vi-VN' : 'en-US';
-    utterance.rate = 1.0;
+    utterance.rate = targetLang === 'vi' ? 0.98 : 1.0;
+    utterance.pitch = 1.0;
 
     const voices = window.speechSynthesis.getVoices();
     const strictVoice = pickStrictBrowserVoice(voices, targetLang);
@@ -383,8 +389,11 @@ export async function speakReminderDetailed(
     return { engine: 'cancelled' };
   }
 
-  const effectiveLang: Language =
-    lang === 'vi' ? 'vi' : hasVietnameseDiacritics(cleanText) ? 'vi' : 'en';
+  const effectiveLang: Language = detectLikelyVietnamese(cleanText)
+    ? 'vi'
+    : lang === 'en'
+      ? 'en'
+      : 'vi';
   const voiceName = overrideVoice || getPreferredStudioVoice(effectiveLang);
 
   // Unlock AudioContext synchronously while still inside user click gesture

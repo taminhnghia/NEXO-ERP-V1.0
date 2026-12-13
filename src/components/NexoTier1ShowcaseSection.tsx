@@ -366,6 +366,56 @@ export const NexoTier1ShowcaseSection: React.FC<NexoTier1ShowcaseSectionProps> =
               ))}
             </div>
           </div>
+
+          {/* 4 NEXO Horizon 2028+ Scale & Capital Capabilities Strip */}
+          <div className="rounded-2xl border border-amber-500/25 bg-gradient-to-br from-slate-900/95 via-slate-900/80 to-amber-950/25 p-6 sm:p-7 space-y-5">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <div className="text-[11px] font-mono-num font-bold uppercase tracking-[0.16em] text-amber-400">
+                  {isEn ? 'NEW · NEXO HORIZON 2028+ · SCALE & CAPITAL SUITE' : 'MỚI · NEXO HORIZON 2028+ · MỞ RỘNG CHUỖI & VỐN'}
+                </div>
+                <h3 className="font-display text-xl sm:text-2xl font-extrabold text-white">
+                  {isEn
+                    ? 'Automated Franchise Split, AI VRP Fleet Routing, Reverse Auctions & Live Investor Audit Room.'
+                    : 'Chia Doanh thu Nhượng quyền, AI Định tuyến Đội xe VRP, Đấu giá Ngược NCC & Cổng Cổ đông.'}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={onStartTrial}
+                className="h-10 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0 transition-colors"
+              >
+                <span>{isEn ? 'Explore Horizon 2028+' : 'Khám phá Horizon 2028+'}</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {(isEn
+                ? [
+                    { code: 'H1', name: 'Smart Franchise Split', desc: 'Auto daily royalty & marketing fee split with instant VietQR settlement' },
+                    { code: 'H2', name: 'AI Fleet VRP Routing', desc: 'Multi-stop route consolidation reducing fleet fuel & idle capacity' },
+                    { code: 'H3', name: 'Supplier Reverse Auction', desc: 'Live downward bidding room with 1-click PO award to winning vendor' },
+                    { code: 'H4', name: 'Investor & Bank Audit Room', desc: 'Passcode-protected real-time P&L portal, CFO memo & SHA-256 trail' },
+                  ]
+                : [
+                    { code: 'H1', name: 'Chia Doanh thu Nhượng quyền', desc: 'Tự động tách phí Royalty & quỹ Marketing cuối ngày kèm VietQR tức thì' },
+                    { code: 'H2', name: 'AI Định tuyến Đội xe VRP', desc: 'Ghép chuyến & tối ưu lộ trình đa điểm giảm chi phí xăng dầu đội xe' },
+                    { code: 'H3', name: 'Sàn Đấu giá Ngược NCC', desc: 'Phòng đấu giá giảm dần thời gian thực & chốt đơn PO chỉ với 1 chạm' },
+                    { code: 'H4', name: 'Cổng Cổ đông & Kiểm toán', desc: 'Cổng chỉ đọc có mật khẩu xem P&L trực tiếp, AI CFO Memo & mã SHA-256' },
+                  ]
+              ).map((item) => (
+                <div
+                  key={item.code}
+                  className="rounded-xl border border-slate-800 bg-slate-950/65 p-3.5 space-y-1"
+                >
+                  <div className="font-mono-num text-[10px] font-bold text-amber-400">{item.code}</div>
+                  <div className="text-xs font-bold text-white">{item.name}</div>
+                  <div className="text-[11px] text-slate-400 leading-relaxed">{item.desc}</div>
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
       </section>
 

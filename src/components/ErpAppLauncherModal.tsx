@@ -157,6 +157,15 @@ const LAUNCHER_CATEGORIES: LauncherCategory[] = [
         toggleKey: 'nexo_apex_suite',
       },
       {
+        id: 'nexo_horizon_suite',
+        label: 'NEXO Horizon 2028+ (4 Hệ thống Chuỗi & Vốn)',
+        subtitle: 'Chia Doanh thu Nhượng quyền VietQR, AI Định tuyến VRP, Sàn Đấu giá Ngược NCC & Cổng Cổ đông/Kiểm toán',
+        icon: Award,
+        iconColorClass: 'text-amber-600 dark:text-amber-400',
+        target: { tab: 'erp', erpSubModule: 'nexo_horizon_suite' },
+        toggleKey: 'nexo_horizon_suite',
+      },
+      {
         id: 'power_governance',
         label: 'Nhập Excel, POS Offline & Khóa sổ',
         subtitle: 'Import Excel hàng loạt, Hàng đợi POS Ngoại tuyến, Phân quyền Chi nhánh & Khóa kỳ',
@@ -664,6 +673,7 @@ const ERP_MODULE_LABELS: Record<ErpSubModuleId, string> = {
   nexo_tier1_suite: 'NEXO Tier-1 ERP Pro: 3-Way Match/RFQ, Ngân sách/TSCĐ/FX, No-Code Studio, Xưởng OEE, TMĐT/API & Định kỳ',
   nexo_frontier_suite: 'NEXO Frontier 2026+: AI Action Copilot/OCR, Process Mining, Hợp nhất & What-If, Heat-map Kho, QR ESG, Smart Bank & Fraud Shield',
   nexo_apex_suite: 'NEXO Apex 2027+: Phòng Giọng nói Multi-Agent, Định giá Động AI, Chấm kệ DMS & IoT, Cổng EDI/ASN & Zero-Trust Sandbox',
+  nexo_horizon_suite: 'NEXO Horizon 2028+: Chia Doanh thu Nhượng quyền, AI VRP Đội xe, Đấu giá Ngược NCC & Cổng Cổ đông / Kiểm toán',
   sales_fmcg: 'Bán hàng FMCG & Đơn SO (Tự đẩy Công nợ 131 & Kho)',
   warehouse_wms: 'Kho vận WMS đa chi nhánh, Lô/HSD FEFO & Báo cáo XNT',
   accounting_gl: 'Kế toán Bút toán kép & Công nợ 131 / 331',

@@ -22,6 +22,7 @@ import { registerWms3plRoutes } from './serverWms3plRoutes.js';
 import { registerNexoTier1Routes } from './serverNexoTier1Routes.js';
 import { registerNexoFrontierRoutes } from './serverNexoFrontierRoutes.js';
 import { registerNexoApexRoutes } from './serverNexoApexRoutes.js';
+import { registerNexoHorizonRoutes } from './serverNexoHorizonRoutes.js';
 import {
   attachMeetWebSocketServer,
   registerMeetHttpRoutes,
@@ -1948,22 +1949,60 @@ app.get('/api/ai/tts/status', (_req, res) => {
   });
 });
 
+function detectVietnameseSpeechText(text: string): boolean {
+  if (/[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i.test(text)) {
+    return true;
+  }
+  return /\b(chao|ban tin|don hang|khach hang|doanh thu|cong no|ton kho|chi nhanh|lich hen|bao cao|nhan vien|nha cung cap|thanh toan|trieu|ty dong|hom nay|ngay mai|tuan nay|thang nay|san pham)\b/i.test(
+    text
+  );
+}
+
+function normalizeVietnameseSpeechText(text: string): string {
+  return text
+    .replace(/\bKovaCRM\b/gi, 'NEXO')
+    .replace(/\bKOVA\b/g, 'NEXO')
+    .replace(/(\d[\d.,]*)\s*đ\b/gi, '$1 đồng')
+    .replace(/\bVND\b/gi, 'việt nam đồng')
+    .replace(/(\d[\d.,]*)\s*%/g, '$1 phần trăm')
+    .replace(/\bSLA\b/g, 'cam kết xử lý')
+    .replace(/\bSKU\b/g, 'mã hàng')
+    .replace(/\bKH\b/g, 'khách hàng')
+    .replace(/\bNV\b/g, 'nhân viên')
+    .replace(/\bNCC\b/g, 'nhà cung cấp')
+    .replace(/\bCN\b/g, 'chi nhánh')
+    .replace(/\bQ(\d{1,2})\b/g, 'Quận $1')
+    .replace(/\b(\d{1,2})h(\d{2})?\b/gi, (_m, h, min) => (min ? `${h} giờ ${min} phút` : `${h} giờ`))
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 app.post('/api/ai/tts', async (req, res) => {
   try {
-    const { text = '', language = 'vi', voiceName: requestedVoice = '' } = req.body || {};
-    const cleanText = String(text || '').trim().slice(0, 700);
-    if (!cleanText) {
+    const { text = '', language = 'auto', voiceName: requestedVoice = '' } = req.body || {};
+    const rawCleanText = String(text || '').trim().slice(0, 700);
+    if (!rawCleanText) {
       res.status(400).json({ error: 'Text is required for TTS.', code: 'empty_text' });
       return;
     }
-    const lang: 'vi' | 'en' = language === 'en' ? 'en' : 'vi';
+    const isViDetected = detectVietnameseSpeechText(rawCleanText);
+    const lang: 'vi' | 'en' = isViDetected
+      ? 'vi'
+      : language === 'en'
+        ? 'en'
+        : 'vi';
+    const cleanText =
+      lang === 'vi'
+        ? normalizeVietnameseSpeechText(rawCleanText).slice(0, 750)
+        : rawCleanText.replace(/\bKovaCRM\b/gi, 'NEXO');
+
     const voiceName = ALLOWED_TTS_VOICES.has(String(requestedVoice))
       ? String(requestedVoice)
       : lang === 'vi'
         ? 'Kore'
         : 'Zephyr';
 
-    const cacheKey = `${lang}::${voiceName}::${cleanText}`;
+    const cacheKey = `v2::${lang}::${voiceName}::${cleanText}`;
     const cached = ttsCache.get(cacheKey);
     if (cached) {
       res.json({
@@ -1971,6 +2010,7 @@ app.post('/api/ai/tts', async (req, res) => {
         mimeType: cached.mimeType,
         model: cached.model,
         voiceName: cached.voiceName,
+        detectedLanguage: lang,
         cached: true,
       });
       return;
@@ -1997,6 +2037,11 @@ app.post('/api/ai/tts', async (req, res) => {
       )
     );
 
+    const speechStyle =
+      lang === 'vi'
+        ? 'Phát thanh viên tiếng Việt chuẩn giọng phổ thông Hà Nội, phát âm rõ ràng tròn vành rõ chữ, nhịp điệu tự nhiên, ấm áp và chuyên nghiệp như bản tin điều hành doanh nghiệp.'
+        : 'Clear, articulate professional executive news anchor in natural English, warm and steady pace.';
+
     let rawAudioData = '';
     let rawAudioMime = 'audio/wav';
     let usedModel = candidateModels[0];
@@ -2004,12 +2049,25 @@ app.post('/api/ai/tts', async (req, res) => {
 
     for (const modelName of candidateModels) {
       try {
+        const isV38Tts = modelName.includes('3.8');
+        const userPart = isV38Tts
+          ? ({
+              text: cleanText,
+              speechMetadata: { style: speechStyle },
+            } as unknown as { text: string })
+          : {
+              text:
+                lang === 'vi'
+                  ? `Hãy đọc bản tin sau bằng giọng tiếng Việt chuẩn, rõ ràng, tự nhiên và chuyên nghiệp: ${cleanText}`
+                  : cleanText,
+            };
+
         const response = await ttsAi.models.generateContent({
           model: modelName,
           contents: [
             {
               role: 'user',
-              parts: [{ text: cleanText }],
+              parts: [userPart],
             },
           ],
           config: {
@@ -2078,6 +2136,7 @@ app.post('/api/ai/tts', async (req, res) => {
 
     res.json({
       audioBase64: playable.audioBase64,
+      detectedLanguage: lang,
       mimeType: playable.mimeType,
       model: usedModel,
       voiceName,
@@ -20172,6 +20231,13 @@ registerNexoFrontierRoutes(app, {
 
 registerNexoApexRoutes(app, {
   stateFile: path.join(UPLOADS_DIR, 'nexo-apex-state.json'),
+  readJsonFile,
+  writeJsonFile,
+  requireMemberSession,
+});
+
+registerNexoHorizonRoutes(app, {
+  stateFile: path.join(UPLOADS_DIR, 'nexo-horizon-state.json'),
   readJsonFile,
   writeJsonFile,
   requireMemberSession,

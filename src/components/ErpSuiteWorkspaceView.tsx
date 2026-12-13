@@ -70,6 +70,7 @@ import { ErpEnterpriseSuitePanel } from './erp/ErpEnterpriseSuitePanel';
 import { ErpNexoTier1SuitePanel } from './erp/ErpNexoTier1SuitePanel';
 import { ErpNexoFrontierSuitePanel } from './erp/ErpNexoFrontierSuitePanel';
 import { ErpNexoApexSuitePanel } from './erp/ErpNexoApexSuitePanel';
+import { ErpNexoHorizonSuitePanel } from './erp/ErpNexoHorizonSuitePanel';
 import { ERP_QUICK_CREATE_LABEL, ErpQuickCreateModal } from './erp/ErpQuickCreateModal';
 import { ErpCommandPalette } from './erp/ErpCommandPalette';
 import { ErpRecordDetailDrawer, type ErpDetailTarget } from './erp/ErpRecordDetailDrawer';
@@ -228,6 +229,7 @@ const ERP_MODULE_ACCENT: Record<ErpSubModuleId, ToolbarAccentKey> = {
   nexo_tier1_suite: 'violet',
   nexo_frontier_suite: 'emerald',
   nexo_apex_suite: 'sky',
+  nexo_horizon_suite: 'amber',
   approvals: 'amber',
   esign: 'sky',
   planning_referrals: 'teal',
@@ -289,6 +291,14 @@ const ERP_MODULES: ErpModuleTabDef[] = [
     shortLabel: 'Apex AI 2027+',
     subtitle: '5 đột phá thế hệ mới: Phòng Điều hành Giọng nói & Multi-Agent, Định giá Động FEFO, AI Chấm kệ DMS & IoT Dự báo hỏng máy, Cổng EDI/ASN & Thương thảo HĐ, Zero-Trust ABAC & Sandbox 1 chạm',
     icon: Sparkles,
+  },
+  {
+    id: 'nexo_horizon_suite',
+    group: 'governance',
+    label: 'NEXO Horizon 2028+ (Nhượng quyền Tự động, AI VRP Đội xe, Đấu giá Ngược & Cổng Cổ đông)',
+    shortLabel: 'Horizon 2028+',
+    subtitle: '4 hệ thống mở rộng chuỗi & vốn: Chia Doanh thu Nhượng quyền & VietQR tự động, AI Định tuyến VRP & Ghép chuyến đội xe, Sàn Đấu giá Ngược NCC & Cổng Cổ đông / Kiểm toán thời gian thực',
+    icon: Crown,
   },
   {
     id: 'approvals',
@@ -517,6 +527,7 @@ interface ErpSuiteWorkspaceViewProps {
   currentUserName?: string;
   autoJoinMeetRoomId?: string | null;
   onClearAutoJoinMeet?: () => void;
+  onOpenInvestorRoomPreview?: (accessToken: string) => void;
 }
 
 export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
@@ -528,6 +539,7 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
   currentUserName = 'Thành viên NEXO',
   autoJoinMeetRoomId,
   onClearAutoJoinMeet,
+  onOpenInvestorRoomPreview,
 }) => {
   const [state, setState] = useState<ErpSuiteState | null>(null);
   const [loading, setLoading] = useState(true);
@@ -1959,6 +1971,10 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
           {effectiveActive === 'nexo_frontier_suite' && <ErpNexoFrontierSuitePanel />}
 
           {effectiveActive === 'nexo_apex_suite' && <ErpNexoApexSuitePanel />}
+
+          {effectiveActive === 'nexo_horizon_suite' && (
+            <ErpNexoHorizonSuitePanel onPreviewInvestorRoom={onOpenInvestorRoomPreview} />
+          )}
 
           {(effectiveActive === 'mrp_qc' ||
             effectiveActive === 'accounting_gl' ||

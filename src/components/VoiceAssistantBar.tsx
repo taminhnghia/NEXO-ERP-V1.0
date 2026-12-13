@@ -10,7 +10,15 @@ import type {
   TaskReminder,
 } from '../types';
 import { createTask } from '../services/crmService';
-import { speakReminder, stopSpeaking } from '../utils/voiceAndPush';
+import {
+  detectLikelyVietnamese,
+  getPreferredStudioVoice,
+  setPreferredStudioVoice,
+  speakReminderDetailed,
+  stopSpeaking,
+  STUDIO_VOICE_OPTIONS,
+  type StudioVoiceName,
+} from '../utils/voiceAndPush';
 import { loadSlaConfig, scanSlaWatchdog } from '../utils/automationEngine';
 
 interface VoiceAssistantBarProps {
@@ -39,11 +47,16 @@ export const VoiceAssistantBar: React.FC<VoiceAssistantBarProps> = ({
   const [commandText, setCommandText] = useState('');
   const [listening, setListening] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [speakingLoading, setSpeakingLoading] = useState(false);
+  const [voiceEngineBadge, setVoiceEngineBadge] = useState('');
+  const [selectedVoice, setSelectedVoice] = useState<StudioVoiceName>(() =>
+    getPreferredStudioVoice('vi')
+  );
   const [statusMsg, setStatusMsg] = useState('');
   const [briefingText, setBriefingText] = useState('');
   const recognitionRef = useRef<{ stop: () => void } | null>(null);
 
-  const buildMorningBriefing = () => {
+  const buildMorningBriefing = (speechLang: Language) => {
     const hotLeads = leads.filter(
       (l) => (l.segment === 'hot' || l.segment === 'vip') && l.outreachStatus !== 'closed'
     ).length;
@@ -67,37 +80,50 @@ export const VoiceAssistantBar: React.FC<VoiceAssistantBarProps> = ({
         ? Math.min(999, Math.round((paidVnd / targetConfig.teamTargetVnd) * 100))
         : 0;
 
-    if (lang === 'vi') {
+    if (speechLang === 'vi') {
       const unpaidText = `${unpaidVnd.toLocaleString('vi-VN')} đồng`;
       const paidText = `${paidVnd.toLocaleString('vi-VN')} đồng`;
-      return `Chào buổi sáng! Bản tin điều hành KovaCRM hôm nay: Hiện có ${hotLeads} khách nóng và VIP đang chờ chốt, ${pendingTasks} lịch hẹn cần xử lý và ${unpaidOrders.length} đơn chưa thanh toán tổng ${unpaidText}. Doanh thu thực thu đã đạt ${pctTarget} phần trăm mục tiêu tháng, tương đương ${paidText}. ${overdueCount > 0 ? `Lưu ý có ${overdueCount} mục quá hạn SLA cần hâm nóng ngay. ` : ''}${lowStock > 0 ? `Kho có ${lowStock} sản phẩm sắp hết hàng.` : 'Tồn kho đang ổn định.'}`;
+      return `Chào buổi sáng! Bản tin điều hành NEXO hôm nay: Hiện có ${hotLeads} khách nóng và khách VIP đang chờ chốt, ${pendingTasks} lịch hẹn cần xử lý và ${unpaidOrders.length} đơn chưa thanh toán tổng ${unpaidText}. Doanh thu thực thu đã đạt ${pctTarget} phần trăm mục tiêu tháng, tương đương ${paidText}. ${overdueCount > 0 ? `Lưu ý có ${overdueCount} mục quá hạn cần xử lý ngay. ` : ''}${lowStock > 0 ? `Kho có ${lowStock} sản phẩm sắp hết hàng.` : 'Tồn kho đang ổn định.'}`;
     }
     const unpaidEn = `${unpaidVnd.toLocaleString('en-US')} VND`;
-    return `Good morning! KovaCRM executive briefing: ${hotLeads} hot and VIP leads open, ${pendingTasks} pending tasks, and ${unpaidOrders.length} unpaid orders totaling ${unpaidEn}. Paid revenue is at ${pctTarget} percent of your monthly target. ${overdueCount > 0 ? `${overdueCount} SLA items need attention. ` : ''}${lowStock > 0 ? `${lowStock} SKUs are low on stock.` : 'Inventory levels look healthy.'}`;
+    return `Good morning! NEXO executive briefing: ${hotLeads} hot and VIP leads open, ${pendingTasks} pending tasks, and ${unpaidOrders.length} unpaid orders totaling ${unpaidEn}. Paid revenue is at ${pctTarget} percent of your monthly target. ${overdueCount > 0 ? `${overdueCount} SLA items need attention. ` : ''}${lowStock > 0 ? `${lowStock} SKUs are low on stock.` : 'Inventory levels look healthy.'}`;
   };
 
-  const handlePlayMorningBriefing = () => {
-    const text = buildMorningBriefing();
+  const handlePlayMorningBriefing = async () => {
+    const preferredLang: Language = lang === 'en' ? 'en' : 'vi';
+    const text = buildMorningBriefing(preferredLang);
     setBriefingText(text);
-    speakReminder(text, lang);
+    setSpeakingLoading(true);
+    setVoiceEngineBadge('');
+    try {
+      const res = await speakReminderDetailed(text, preferredLang, selectedVoice);
+      if (res.engine === 'studio') {
+        setVoiceEngineBadge(`Giọng Studio AI · ${res.voiceName || selectedVoice} (${preferredLang === 'vi' ? 'Tiếng Việt chuẩn' : 'English'})`);
+      } else if (res.engine === 'browser_fallback') {
+        setVoiceEngineBadge(res.reason || 'Đang phát qua giọng đọc trình duyệt');
+      }
+    } finally {
+      setSpeakingLoading(false);
+    }
   };
 
   const executeVoiceCommand = async (rawText: string) => {
     const clean = rawText.trim();
     if (!clean) return;
+    const effectiveLang: Language = detectLikelyVietnamese(clean) ? 'vi' : lang;
     setBusy(true);
     setStatusMsg('');
     try {
       const res = await fetch('/api/ai/voice-command', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ transcript: clean, language: lang }),
+        body: JSON.stringify({ transcript: clean, language: effectiveLang }),
       });
       const data = (await res.json()) as ParsedVoiceCommand & { error?: string };
       if (!res.ok) throw new Error(data.error || 'Command failed');
 
       if (data.intent === 'morning_briefing') {
-        handlePlayMorningBriefing();
+        void handlePlayMorningBriefing();
         setStatusMsg(data.summary);
       } else if (data.intent === 'create_task' && data.taskTitle) {
         const hrs = Number(data.taskHoursFromNow) > 0 ? Number(data.taskHoursFromNow) : 2;
@@ -112,7 +138,7 @@ export const VoiceAssistantBar: React.FC<VoiceAssistantBarProps> = ({
           notes: `Tạo từ lệnh giọng nói: "${clean}"`,
         });
         setStatusMsg(data.summary);
-        speakReminder(data.summary, lang);
+        void speakReminderDetailed(data.summary, effectiveLang, selectedVoice);
       } else if (data.intent === 'search_lead' && data.searchQuery) {
         setStatusMsg(data.summary);
         onSearchLead(data.searchQuery);
@@ -122,7 +148,7 @@ export const VoiceAssistantBar: React.FC<VoiceAssistantBarProps> = ({
       } else {
         setStatusMsg(
           data.summary ||
-            (lang === 'vi'
+            (effectiveLang === 'vi'
               ? 'Thử nói: "Tạo lịch gọi anh Minh ngày mai", "Tìm khách 0909", hoặc "Mở kho hàng".'
               : 'Try: "Schedule call with Minh tomorrow", "Find 0909", or "Open inventory".')
         );
@@ -165,14 +191,14 @@ export const VoiceAssistantBar: React.FC<VoiceAssistantBarProps> = ({
       start: () => void;
       stop: () => void;
     };
-    rec.lang = lang === 'vi' ? 'vi-VN' : 'en-US';
+    rec.lang = lang === 'en' ? 'en-US' : 'vi-VN';
     rec.interimResults = false;
     rec.maxAlternatives = 1;
     rec.onresult = (event) => {
       const spoken = event.results[0]?.[0]?.transcript || '';
       if (spoken) {
         setCommandText(spoken);
-        executeVoiceCommand(spoken);
+        void executeVoiceCommand(spoken);
       }
     };
     rec.onerror = () => setListening(false);
@@ -185,21 +211,39 @@ export const VoiceAssistantBar: React.FC<VoiceAssistantBarProps> = ({
   return (
     <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
       <div className="flex flex-col lg:flex-row lg:items-center gap-3">
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
           <button
             type="button"
-            onClick={handlePlayMorningBriefing}
-            className="inline-flex items-center justify-center gap-2 rounded-lg bg-slate-900 dark:bg-white px-4 py-2 text-xs font-semibold text-white dark:text-slate-900 hover:opacity-90 whitespace-nowrap cursor-pointer"
+            disabled={speakingLoading}
+            onClick={() => void handlePlayMorningBriefing()}
+            className="inline-flex items-center justify-center gap-2 rounded-lg bg-slate-900 dark:bg-white px-4 py-2 text-xs font-semibold text-white dark:text-slate-900 hover:opacity-90 disabled:opacity-60 whitespace-nowrap cursor-pointer"
           >
-            <Volume2 className="w-4 h-4" />
+            {speakingLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Volume2 className="w-4 h-4" />}
             <span>{lang === 'vi' ? 'Nghe Bản Tin Sáng (30s)' : 'Play Morning Briefing (30s)'}</span>
           </button>
+          <select
+            aria-label="Chọn giọng đọc Studio AI"
+            value={selectedVoice}
+            onChange={(e) => {
+              const v = e.target.value as StudioVoiceName;
+              setSelectedVoice(v);
+              setPreferredStudioVoice('vi', v);
+            }}
+            className="h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 text-[11px] font-medium text-slate-700 dark:text-slate-200 focus:outline-none cursor-pointer"
+          >
+            {STUDIO_VOICE_OPTIONS.map((opt) => (
+              <option key={opt.id} value={opt.id}>
+                {lang === 'vi' ? opt.labelVi : opt.labelEn}
+              </option>
+            ))}
+          </select>
           {briefingText && (
             <button
               type="button"
               onClick={() => {
                 stopSpeaking();
                 setBriefingText('');
+                setVoiceEngineBadge('');
               }}
               className="inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 p-2 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               title={lang === 'vi' ? 'Tắt giọng đọc' : 'Stop voice'}
@@ -213,7 +257,7 @@ export const VoiceAssistantBar: React.FC<VoiceAssistantBarProps> = ({
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            executeVoiceCommand(commandText);
+            void executeVoiceCommand(commandText);
           }}
           className="flex-1 flex items-center gap-2"
         >
@@ -260,8 +304,15 @@ export const VoiceAssistantBar: React.FC<VoiceAssistantBarProps> = ({
       )}
 
       {briefingText && (
-        <div className="text-xs text-slate-700 dark:text-slate-300 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg px-3.5 py-2.5 leading-relaxed">
-          {briefingText}
+        <div className="space-y-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-3.5 py-2.5">
+          {voiceEngineBadge && (
+            <div className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+              {voiceEngineBadge}
+            </div>
+          )}
+          <div className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+            {briefingText}
+          </div>
         </div>
       )}
     </div>
