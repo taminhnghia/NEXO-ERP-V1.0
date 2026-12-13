@@ -1,4 +1,5 @@
 import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { Analytics } from '@vercel/analytics/react';
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import { doc, onSnapshot } from 'firebase/firestore';
 import {
@@ -3033,6 +3034,7 @@ export default function App() {
   return (
     <ErrorBoundary>
       <KovaCRMWorkspace />
+      <Analytics />
     </ErrorBoundary>
   );
 }
