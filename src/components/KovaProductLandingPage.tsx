@@ -5,7 +5,10 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
+  ChevronRight,
+  CreditCard,
   Globe,
+  Home,
   Layers,
   Loader2,
   Mail,
@@ -16,7 +19,9 @@ import {
   Moon,
   QrCode,
   ShieldCheck,
+  Sparkles,
   Sun,
+  User,
   Users,
   X,
 } from 'lucide-react';
@@ -326,6 +331,7 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
   const [teamSize, setTeamSize] = useState<number>(25);
   const [openFaqIndex, setOpenFaqIndex] = useState<number>(0);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [activeMobileNav, setActiveMobileNav] = useState<'home' | 'features' | 'trial' | 'pricing'>('home');
 
   // Hero 1-Tap Email Trial
   const [heroEmail, setHeroEmail] = useState('');
@@ -570,50 +576,130 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
             <button
               type="button"
               onClick={() => setMobileMenuOpen((v) => !v)}
-              aria-label="Menu"
-              className="lg:hidden w-9 h-9 rounded-lg border border-slate-200 dark:border-slate-800 flex items-center justify-center text-slate-700 dark:text-slate-300"
+              aria-label={isEn ? 'Open navigation menu' : 'Mở menu điều hướng'}
+              className="lg:hidden min-w-[44px] min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-center text-slate-700 dark:text-slate-200 active:scale-95 transition-transform cursor-pointer"
             >
-              {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+              {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
           </div>
         </div>
 
         {mobileMenuOpen && (
-          <div className="lg:hidden bg-white dark:bg-[#060B14] border-b border-slate-200 dark:border-slate-800 px-4 py-4 space-y-2 text-sm">
-            {[
-              ['crm-dms', isEn ? 'Automated CRM & DMS' : 'CRM & DMS Tự động'],
-              ['tier1-erp', isEn ? 'Tier-1 & Frontier AI' : '6 Chuẩn Tier-1 & Frontier AI'],
-              ['he-sinh-thai', isEn ? '7 Pillars' : '7 Trụ cột NEXO'],
-              ['kien-truc-nganh', isEn ? 'Industry Blueprints' : 'Bản thiết kế Ngành'],
-              ['bang-gia', isEn ? 'Pricing & ROI' : 'Bảng giá & Ước tính ROI'],
-              ['hoi-dap', isEn ? 'FAQ' : 'Hỏi đáp'],
-            ].map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => scrollToSection(id)}
-                className="block w-full text-left py-2 text-slate-800 dark:text-slate-200 font-semibold"
-              >
-                {label}
-              </button>
-            ))}
-            <button
-              type="button"
-              onClick={() => {
-                setMobileMenuOpen(false);
-                if (isAuthenticated && onBackToApp) onBackToApp();
-                else onOpenLogin();
-              }}
-              className="block w-full text-left py-2 text-blue-600 dark:text-blue-400 font-bold"
+          <div className="lg:hidden fixed inset-0 top-16 z-50 flex flex-col">
+            <div
+              className="fixed inset-0 top-16 bg-slate-950/50 backdrop-blur-xs"
+              onClick={() => setMobileMenuOpen(false)}
+            />
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label={isEn ? 'Mobile navigation menu' : 'Menu điều hướng di động'}
+              className="relative z-10 max-h-[calc(100dvh-4rem)] flex flex-col bg-white dark:bg-[#060B14] border-b border-slate-200 dark:border-slate-800 rounded-b-3xl shadow-2xl overflow-hidden pb-safe"
             >
-              {isAuthenticated
-                ? isEn
-                  ? 'Open NEXO Workspace'
-                  : 'Vào hệ thống NEXO'
-                : isEn
-                ? 'Sign In'
-                : 'Đăng nhập hệ thống'}
-            </button>
+              <nav className="flex-1 overflow-y-auto px-4 py-3 divide-y divide-slate-100 dark:divide-slate-800/80">
+                {[
+                  {
+                    id: 'crm-dms',
+                    label: isEn ? 'Automated CRM & DMS' : 'CRM & DMS Tự động',
+                    desc: isEn ? 'Omnichannel leads, field sales & check-in' : 'Bán hàng đa kênh, tuyến thị trường & chăm sóc',
+                  },
+                  {
+                    id: 'tier1-erp',
+                    label: isEn ? 'Tier-1 & Frontier AI' : '6 Chuẩn Tier-1 & Frontier AI',
+                    desc: isEn ? '3-Way Match, AI Copilot, Process Mining' : 'Đối chiếu 3 chiều, AI điều hành & kiểm soát',
+                  },
+                  {
+                    id: 'he-sinh-thai',
+                    label: isEn ? '7 Pillars of NEXO' : '7 Trụ cột NEXO',
+                    desc: isEn ? 'POS, WMS, Finance, HRM & Chain Ops' : 'POS, Kho WMS, Kế toán, Nhân sự & Chuỗi',
+                  },
+                  {
+                    id: 'kien-truc-nganh',
+                    label: isEn ? 'Industry Blueprints' : 'Bản thiết kế Ngành',
+                    desc: isEn ? 'Retail, F&B, FMCG distribution & 3PL' : 'Bán lẻ, F&B, Phân phối FMCG & Kho 3PL',
+                  },
+                  {
+                    id: 'bang-gia',
+                    label: isEn ? 'Pricing & ROI Calculator' : 'Bảng giá & Ước tính ROI',
+                    desc: isEn ? 'Transparent plans by team size' : 'Gói triển khai theo quy mô đội ngũ',
+                  },
+                  {
+                    id: 'hoi-dap',
+                    label: isEn ? 'FAQ' : 'Hỏi đáp triển khai',
+                    desc: isEn ? 'Onboarding timeline, offline PWA & API' : 'Lộ trình 14 ngày, POS ngoại tuyến & API',
+                  },
+                ].map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => scrollToSection(item.id)}
+                    className="w-full min-h-[54px] flex items-center justify-between gap-3 py-2.5 text-left active:bg-slate-50 dark:active:bg-slate-900 cursor-pointer"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                        {item.label}
+                      </div>
+                      <div className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                        {item.desc}
+                      </div>
+                    </div>
+                    <ChevronRight className="w-4 h-4 shrink-0 text-slate-400" />
+                  </button>
+                ))}
+
+                {onOpenWiki && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      onOpenWiki();
+                    }}
+                    className="w-full min-h-[54px] flex items-center justify-between gap-3 py-2.5 text-left active:bg-slate-50 dark:active:bg-slate-900 cursor-pointer"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-indigo-700 dark:text-indigo-300 truncate">
+                        {isEn ? 'NEXO Wiki & User Guide' : 'Wiki HDSD & Tài liệu'}
+                      </div>
+                      <div className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                        {isEn ? 'Step-by-step operations manual' : 'Hướng dẫn chi tiết theo từng phân hệ'}
+                      </div>
+                    </div>
+                    <ChevronRight className="w-4 h-4 shrink-0 text-indigo-500" />
+                  </button>
+                )}
+              </nav>
+
+              {/* Sticky Bottom Actions inside Landing Mobile Menu */}
+              <div className="px-4 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/80 space-y-2.5 shrink-0">
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      if (isAuthenticated && onBackToApp) onBackToApp();
+                      else onOpenLogin();
+                    }}
+                    className="min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-semibold text-slate-800 dark:text-slate-100 cursor-pointer"
+                  >
+                    {isAuthenticated
+                      ? isEn
+                        ? 'Open Workspace'
+                        : 'Vào hệ thống'
+                      : isEn
+                        ? 'Sign In'
+                        : 'Đăng nhập'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => scrollToSection('dang-ky')}
+                    className="min-h-[44px] rounded-xl bg-blue-600 hover:bg-blue-500 px-3 text-xs font-bold text-white inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <span>{isEn ? 'Free 14-Day Trial' : 'Dùng thử 14 ngày'}</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            </div>
           </div>
         )}
       </header>
@@ -1456,7 +1542,7 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
       </main>
 
       {/* MINIMAL ENTERPRISE FOOTER */}
-      <footer className="bg-[#04070E] text-slate-400 border-t border-slate-900 py-10">
+      <footer className="bg-[#04070E] text-slate-400 border-t border-slate-900 pt-10 pb-24 lg:pb-10">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col md:flex-row items-center justify-between gap-4 text-xs">
           <NexoBrandMark size="sm" tone="dark" />
 
@@ -1494,6 +1580,116 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
           </div>
         </div>
       </footer>
+
+      {/* NEXO SIGNATURE FLOATING-ORB MOBILE BOTTOM NAVIGATION BAR */}
+      <nav
+        aria-label={isEn ? 'Mobile navigation bar' : 'Thanh điều hướng di động NEXO'}
+        className="lg:hidden fixed bottom-0 inset-x-0 z-40 pb-safe bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200/90 dark:border-slate-800 shadow-[0_-6px_24px_-6px_rgba(15,23,42,0.12)] dark:shadow-[0_-6px_24px_-6px_rgba(0,0,0,0.45)]"
+      >
+        <div className="grid grid-cols-5 h-[62px] items-end pb-1.5 px-1">
+          <button
+            type="button"
+            onClick={() => {
+              setActiveMobileNav('home');
+              setMobileMenuOpen(false);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            className={`relative flex flex-col items-center justify-end gap-1 h-full pt-2 min-h-[48px] text-[11px] transition-colors active:scale-95 cursor-pointer ${
+              activeMobileNav === 'home'
+                ? 'text-indigo-700 dark:text-indigo-400 font-semibold'
+                : 'text-slate-500 dark:text-slate-400 font-medium'
+            }`}
+          >
+            {activeMobileNav === 'home' && (
+              <span className="absolute top-0 w-7 h-[3px] rounded-full bg-indigo-600 dark:bg-indigo-400" />
+            )}
+            <Home className="w-[21px] h-[21px] stroke-[1.9]" />
+            <span className="truncate max-w-[68px] leading-none">
+              {isEn ? 'Home' : 'Trang chủ'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveMobileNav('features');
+              scrollToSection('he-sinh-thai');
+            }}
+            className={`relative flex flex-col items-center justify-end gap-1 h-full pt-2 min-h-[48px] text-[11px] transition-colors active:scale-95 cursor-pointer ${
+              activeMobileNav === 'features'
+                ? 'text-indigo-700 dark:text-indigo-400 font-semibold'
+                : 'text-slate-500 dark:text-slate-400 font-medium'
+            }`}
+          >
+            {activeMobileNav === 'features' && (
+              <span className="absolute top-0 w-7 h-[3px] rounded-full bg-indigo-600 dark:bg-indigo-400" />
+            )}
+            <Layers className="w-[21px] h-[21px] stroke-[1.9]" />
+            <span className="truncate max-w-[68px] leading-none">
+              {isEn ? 'Modules' : 'Phân hệ'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveMobileNav('trial');
+              scrollToSection('dang-ky');
+            }}
+            aria-label={isEn ? 'Free 14-day trial' : 'Dùng thử miễn phí 14 ngày'}
+            className="relative flex flex-col items-center justify-end h-full min-h-[48px] active:scale-95 transition-transform cursor-pointer"
+          >
+            <span className="relative -mt-6 mb-1 flex h-[50px] w-[50px] items-center justify-center rounded-full bg-gradient-to-br from-indigo-600 via-blue-600 to-indigo-700 text-white ring-[3px] ring-white dark:ring-slate-900 shadow-[0_8px_20px_-4px_rgba(79,70,229,0.5)]">
+              <Sparkles className="w-[22px] h-[22px] stroke-[2]" />
+            </span>
+            <span className="text-[11px] font-bold text-indigo-700 dark:text-indigo-300 leading-none truncate max-w-[70px]">
+              {isEn ? 'Free Trial' : 'Dùng thử'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveMobileNav('pricing');
+              scrollToSection('bang-gia');
+            }}
+            className={`relative flex flex-col items-center justify-end gap-1 h-full pt-2 min-h-[48px] text-[11px] transition-colors active:scale-95 cursor-pointer ${
+              activeMobileNav === 'pricing'
+                ? 'text-indigo-700 dark:text-indigo-400 font-semibold'
+                : 'text-slate-500 dark:text-slate-400 font-medium'
+            }`}
+          >
+            {activeMobileNav === 'pricing' && (
+              <span className="absolute top-0 w-7 h-[3px] rounded-full bg-indigo-600 dark:bg-indigo-400" />
+            )}
+            <CreditCard className="w-[21px] h-[21px] stroke-[1.9]" />
+            <span className="truncate max-w-[68px] leading-none">
+              {isEn ? 'Pricing' : 'Bảng giá'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setMobileMenuOpen(false);
+              if (isAuthenticated && onBackToApp) onBackToApp();
+              else onOpenLogin();
+            }}
+            className="relative flex flex-col items-center justify-end gap-1 h-full pt-2 min-h-[48px] text-[11px] font-medium text-slate-500 dark:text-slate-400 active:scale-95 transition-transform cursor-pointer"
+          >
+            <User className="w-[21px] h-[21px] stroke-[1.9]" />
+            <span className="truncate max-w-[68px] leading-none">
+              {isAuthenticated
+                ? isEn
+                  ? 'Workspace'
+                  : 'Hệ thống'
+                : isEn
+                  ? 'Account'
+                  : 'Tài khoản'}
+            </span>
+          </button>
+        </div>
+      </nav>
 
       <TrialSandboxProvisioningModal
         info={provisioningInfo}

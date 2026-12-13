@@ -80,6 +80,7 @@ import { OfflineIndicator, PWAInstallButton } from './components/PWAControls';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { PrivacyAndLockOverlay } from './components/PrivacyAndLockOverlay';
 import { MobileBottomNavBar } from './components/MobileBottomNavBar';
+import { MobileNavigationDrawer } from './components/MobileNavigationDrawer';
 import { speakReminder } from './utils/voiceAndPush';
 import { buildCustomerPortalProfiles } from './utils/operationsHelpers';
 import {
@@ -2098,244 +2099,64 @@ function KovaCRMWorkspace() {
         </div>
       </aside>
 
-      {/* Mobile Drawer */}
-      {mobileMenuOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden flex">
-          <div
-            className="fixed inset-0 bg-slate-950/55 backdrop-blur-xs"
-            onClick={() => setMobileMenuOpen(false)}
-          />
-          <aside className="relative w-72 max-w-[85vw] bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 rounded-r-2xl flex flex-col z-10 shadow-2xl pt-safe pb-safe">
-            <div className="h-14 px-4 flex items-center justify-between border-b border-slate-200 dark:border-slate-800 shrink-0">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <img
-                  src="/nexo-logo.png"
-                  alt="Logo NEXO"
-                  referrerPolicy="no-referrer"
-                  className="w-8 h-8 rounded-lg object-contain shrink-0"
-                />
-                <div className="min-w-0">
-                  <div className="font-display text-base font-bold text-slate-900 dark:text-white leading-tight">
-                    NEXO
-                  </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                    {activeDisplayName} ·{' '}
-                    {isSuperAdmin
-                      ? lang === 'vi'
-                        ? 'Quản trị viên (Admin)'
-                        : 'Super Admin'
-                      : effectiveRole === 'manager'
-                        ? t.roles.manager
-                        : t.roles.staff}
-                  </div>
-                </div>
-              </div>
-              <button
-                onClick={() => setMobileMenuOpen(false)}
-                className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
-                aria-label="Đóng trình đơn"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="px-3 pt-2.5 pb-1 shrink-0">
-              <div className="grid grid-cols-4 gap-1 p-0.5 rounded-lg bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                {(
-                  [
-                    { id: 'all', vi: 'Tất cả', en: 'All', activeStyle: 'bg-indigo-600 text-white shadow-xs dark:bg-indigo-500' },
-                    { id: 'sales', vi: 'Bán hàng', en: 'Sales', activeStyle: 'bg-blue-600 text-white shadow-xs dark:bg-blue-500' },
-                    { id: 'warehouse', vi: 'Kho', en: 'Stock', activeStyle: 'bg-amber-600 text-white shadow-xs dark:bg-amber-500 dark:text-slate-950' },
-                    { id: 'accounting', vi: 'Kế toán', en: 'Fin', activeStyle: 'bg-emerald-600 text-white shadow-xs dark:bg-emerald-500' },
-                  ] as const
-                ).map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={() => setWorkspaceMode(m.id)}
-                    className={`py-1.5 rounded-md text-[10px] font-bold transition-colors cursor-pointer ${
-                      workspaceMode === m.id ? m.activeStyle : 'text-slate-500'
-                    }`}
-                  >
-                    {lang === 'vi' ? m.vi : m.en}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <nav className="flex-1 p-3 space-y-3.5 overflow-y-auto no-scrollbar">
-              {navSections.map((section) => (
-                <div key={section.id} className="space-y-1">
-                  <div className={`px-3 text-[10px] font-bold uppercase tracking-wider ${section.titleColor}`}>
-                    {section.title}
-                  </div>
-                  {section.items.map((item) => {
-                    const Icon = item.icon;
-                    const active = activeTab === item.id;
-                    return (
-                      <button
-                        key={item.id}
-                        onClick={() => {
-                          setActiveTab(item.id);
-                          setMobileMenuOpen(false);
-                        }}
-                        className={`w-full min-h-[42px] flex items-center gap-3 px-3.5 py-2 rounded-xl text-sm font-medium transition-colors active:scale-[0.98] cursor-pointer ${
-                          active
-                            ? item.activeClass
-                            : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70'
-                        }`}
-                      >
-                        <Icon
-                          className={`w-4 h-4 shrink-0 ${
-                            active && item.id === 'erp' ? 'text-white' : item.iconColor
-                          }`}
-                        />
-                        <span className="truncate">{item.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              ))}
-            </nav>
-
-            <div className="p-3.5 border-t border-slate-200 dark:border-slate-800 space-y-2.5 shrink-0">
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMobileMenuOpen(false);
-                    setLandingMode(true);
-                    window.history.replaceState({}, '', '/');
-                  }}
-                  className="min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl border border-indigo-200 dark:border-indigo-800/80 bg-indigo-50/70 dark:bg-indigo-950/40 text-xs font-semibold text-indigo-700 dark:text-indigo-300 cursor-pointer"
-                >
-                  <Globe className="w-3.5 h-3.5 shrink-0" />
-                  <span>Giới thiệu</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMobileMenuOpen(false);
-                    setWikiInitialSlug(null);
-                    setWikiMode(true);
-                    window.history.replaceState({}, '', '/?wiki=1');
-                  }}
-                  className="min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
-                >
-                  <BookOpen className="w-3.5 h-3.5 shrink-0 text-indigo-600 dark:text-indigo-400" />
-                  <span>Wiki HDSD</span>
-                </button>
-              </div>
-
-              {/* Mobile Quick Utilities Grid (declutters top header on narrow phones) */}
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setWidgetOpen((v) => !v);
-                    setMobileMenuOpen(false);
-                  }}
-                  className="min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer"
-                >
-                  <CheckSquare className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                  <span>{t.common.quickTasks}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDailyBriefOpen(true);
-                    setMobileMenuOpen(false);
-                  }}
-                  className="min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 text-xs font-medium text-emerald-700 dark:text-emerald-300 cursor-pointer"
-                >
-                  <FileBarChart2 className="w-3.5 h-3.5" />
-                  <span>{lang === 'vi' ? 'Chốt ngày' : 'Daily Brief'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPrivacyBlur((v) => !v);
-                    setMobileMenuOpen(false);
-                  }}
-                  className={`min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl border text-xs font-medium cursor-pointer ${
-                    privacyBlur
-                      ? 'border-amber-400 bg-amber-50 text-amber-700 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-300'
-                      : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-200'
-                  }`}
-                >
-                  {privacyBlur ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                  <span>{lang === 'vi' ? 'Ẩn số liệu' : 'Privacy'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setScreenLocked(true);
-                    setMobileMenuOpen(false);
-                  }}
-                  className="min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer"
-                >
-                  <Lock className="w-3.5 h-3.5" />
-                  <span>{lang === 'vi' ? 'Khóa màn hình' : 'Lock Screen'}</span>
-                </button>
-              </div>
-
-              {/* Quick Preferences Row (Language + Theme) */}
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={handleToggleLang}
-                  className="min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer"
-                >
-                  <Globe className="w-3.5 h-3.5" />
-                  <span>{lang === 'vi' ? 'Tiếng Việt' : 'English'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleToggleTheme}
-                  className="min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer"
-                >
-                  {theme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
-                  <span>
-                    {theme === 'dark'
-                      ? lang === 'vi'
-                        ? 'Giao diện sáng'
-                        : 'Light Mode'
-                      : lang === 'vi'
-                        ? 'Giao diện tối'
-                        : 'Dark Mode'}
-                  </span>
-                </button>
-              </div>
-
-              {profile?.role === 'manager' && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setStaffPreviewMode((prev) => !prev);
-                    if (!staffPreviewMode && activeTab === 'reports') {
-                      setActiveTab('dashboard');
-                    }
-                    setMobileMenuOpen(false);
-                  }}
-                  className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 px-3 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  {staffPreviewMode ? t.roles.switchToManager : t.roles.switchToStaff}
-                </button>
-              )}
-
-              <PWAInstallButton lang={lang} />
-
-              <button
-                onClick={handleSignOutAll}
-                className="w-full min-h-[40px] flex items-center justify-center gap-2 rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50/70 dark:bg-red-950/30 text-xs font-medium text-red-600 dark:text-red-400 cursor-pointer"
-              >
-                <LogOut className="w-4 h-4" />
-                <span>{t.auth.signOut}</span>
-              </button>
-            </div>
-          </aside>
-        </div>
-      )}
+      {/* Upgraded Mobile Navigation Drawer */}
+      <MobileNavigationDrawer
+        open={mobileMenuOpen}
+        onClose={() => setMobileMenuOpen(false)}
+        lang={lang}
+        theme={theme}
+        activeTab={activeTab}
+        erpSubModule={erpSubModule}
+        activeDisplayName={activeDisplayName}
+        roleLabel={
+          isSuperAdmin
+            ? lang === 'vi'
+              ? 'Quản trị viên (Admin)'
+              : 'Super Admin'
+            : effectiveRole === 'manager'
+              ? t.roles.manager
+              : t.roles.staff
+        }
+        workspaceMode={workspaceMode}
+        onChangeWorkspaceMode={setWorkspaceMode}
+        navSections={navSections}
+        canViewReports={canViewReportsTab}
+        isManagerRole={profile?.role === 'manager'}
+        staffPreviewMode={staffPreviewMode}
+        privacyBlur={privacyBlur}
+        quickTasksLabel={t.common.quickTasks}
+        signOutLabel={t.auth.signOut}
+        switchToManagerLabel={t.roles.switchToManager}
+        switchToStaffLabel={t.roles.switchToStaff}
+        onSelectTab={(tabId) => setActiveTab(tabId as NavTab)}
+        onSelectErpModule={(sub) => {
+          setErpSubModule(sub);
+          setActiveTab('erp');
+        }}
+        onOpenErpLauncher={() => setErpLauncherOpen(true)}
+        onOpenLanding={() => {
+          setLandingMode(true);
+          window.history.replaceState({}, '', '/');
+        }}
+        onOpenWiki={() => {
+          setWikiInitialSlug(null);
+          setWikiMode(true);
+          window.history.replaceState({}, '', '/?wiki=1');
+        }}
+        onToggleQuickWidget={() => setWidgetOpen((v) => !v)}
+        onOpenDailyBrief={() => setDailyBriefOpen(true)}
+        onTogglePrivacyBlur={() => setPrivacyBlur((v) => !v)}
+        onLockScreen={() => setScreenLocked(true)}
+        onToggleLang={handleToggleLang}
+        onToggleTheme={handleToggleTheme}
+        onToggleStaffPreview={() => {
+          setStaffPreviewMode((prev) => !prev);
+          if (!staffPreviewMode && activeTab === 'reports') {
+            setActiveTab('dashboard');
+          }
+        }}
+        onSignOut={handleSignOutAll}
+      />
 
       {/* Main Content Area */}
       <div
@@ -2909,6 +2730,10 @@ function KovaCRMWorkspace() {
         lang={lang}
         mobileMenuOpen={mobileMenuOpen}
         erpInterlinkSheetOpen={mobileErpInterlinkOpen}
+        pendingOrdersCount={
+          orders.filter((o) => o.orderStatus === 'pending' || o.paymentStatus === 'unpaid').length
+        }
+        unreadNotifCount={notifications.filter((n) => !n.read).length}
         onSelectWorkspaceTab={(tab) => {
           setMobileErpInterlinkOpen(false);
           setActiveTab(tab as NavTab);
