@@ -17,6 +17,7 @@ export type ErpSubModuleId =
   | 'dms_franchise'
   | 'power_governance'
   | 'enterprise_suite'
+  | 'nexo_tier1_suite'
   | 'mrp_qc'
   | 'accounting_gl'
   | 'procurement_rfq'

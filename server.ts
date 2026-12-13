@@ -19,6 +19,7 @@ import { registerErpCatalogPricingRoutes } from './serverErpCatalogPricingRoutes
 import { registerErpEnterpriseRoutes } from './serverErpEnterpriseRoutes.js';
 import { registerPosChainProRoutes } from './serverPosChainProRoutes.js';
 import { registerWms3plRoutes } from './serverWms3plRoutes.js';
+import { registerNexoTier1Routes } from './serverNexoTier1Routes.js';
 import {
   attachMeetWebSocketServer,
   registerMeetHttpRoutes,
@@ -20129,6 +20130,13 @@ registerPosChainProRoutes(app, {
 
 registerWms3plRoutes(app, {
   wms3plFile: WMS_3PL_FILE,
+  readJsonFile,
+  writeJsonFile,
+  requireMemberSession,
+});
+
+registerNexoTier1Routes(app, {
+  stateFile: path.join(UPLOADS_DIR, 'nexo-tier1-state.json'),
   readJsonFile,
   writeJsonFile,
   requireMemberSession,

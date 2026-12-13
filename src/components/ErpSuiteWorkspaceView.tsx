@@ -66,6 +66,7 @@ import { ErpOmnichannelTaxPanel } from './erp/ErpOmnichannelTaxPanel';
 import { ErpDmsFranchisePanel } from './erp/ErpDmsFranchisePanel';
 import { ErpPowerGovernancePanel } from './erp/ErpPowerGovernancePanel';
 import { ErpEnterpriseSuitePanel } from './erp/ErpEnterpriseSuitePanel';
+import { ErpNexoTier1SuitePanel } from './erp/ErpNexoTier1SuitePanel';
 import { ERP_QUICK_CREATE_LABEL, ErpQuickCreateModal } from './erp/ErpQuickCreateModal';
 import { ErpCommandPalette } from './erp/ErpCommandPalette';
 import { ErpRecordDetailDrawer, type ErpDetailTarget } from './erp/ErpRecordDetailDrawer';
@@ -221,6 +222,7 @@ const ERP_GROUP_ACCENT: Record<ErpGroupKey, ToolbarAccentKey> = {
 
 const ERP_MODULE_ACCENT: Record<ErpSubModuleId, ToolbarAccentKey> = {
   enterprise_suite: 'indigo',
+  nexo_tier1_suite: 'violet',
   approvals: 'amber',
   esign: 'sky',
   planning_referrals: 'teal',
@@ -258,6 +260,14 @@ const ERP_MODULES: ErpModuleTabDef[] = [
     shortLabel: 'Kiểm soát 360°',
     subtitle: 'Kiểm soát chéo 8 đầu mối, Dự báo What-If 90 ngày, 4 Lưu đồ sống, Hợp nhất P&L, Rebate & RBAC',
     icon: Crown,
+  },
+  {
+    id: 'nexo_tier1_suite',
+    group: 'governance',
+    label: 'NEXO Tier-1 ERP (3-Way, Ngân sách, No-Code, Xưởng, TMĐT & API)',
+    shortLabel: 'Tier-1 ERP Pro',
+    subtitle: '6 phân hệ chuẩn Enterprise: 3-Way Match/RFQ/OTIF, Ngân sách/TSCĐ/FX, No-Code Studio, Xưởng OEE, Đối soát TMĐT/API & Hợp đồng Định kỳ/Dự án',
+    icon: ShieldCheck,
   },
   {
     id: 'approvals',
@@ -1922,6 +1932,8 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
               onOpenDetail={setDetailTarget}
             />
           )}
+
+          {effectiveActive === 'nexo_tier1_suite' && <ErpNexoTier1SuitePanel />}
 
           {(effectiveActive === 'mrp_qc' ||
             effectiveActive === 'accounting_gl' ||
