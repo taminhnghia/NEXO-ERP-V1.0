@@ -71,6 +71,7 @@ export const db = createFirestoreInstance();
 export const WORKSPACE_SCOPES = [
   'https://www.googleapis.com/auth/calendar.events',
   'https://www.googleapis.com/auth/gmail.send',
+  'https://www.googleapis.com/auth/drive.file',
 ] as const;
 
 export const auth = getAuth(app);
@@ -79,7 +80,7 @@ export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
-// Dedicated Workspace provider (requests Calendar & Gmail scopes on-demand)
+// Dedicated Workspace provider (requests Calendar, Gmail & Drive backup scopes on-demand)
 export const workspaceProvider = new GoogleAuthProvider();
 WORKSPACE_SCOPES.forEach((scope) => workspaceProvider.addScope(scope));
 workspaceProvider.setCustomParameters({ prompt: 'consent select_account' });

@@ -825,6 +825,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             lang={lang}
             effectiveRole={profile.role}
             isSuperAdmin={isSuperAdmin}
+            userEmail={security.email || ''}
           />
         </div>
       )}

@@ -74,6 +74,16 @@ import { ErpNexoHorizonSuitePanel } from './erp/ErpNexoHorizonSuitePanel';
 import { ERP_QUICK_CREATE_LABEL, ErpQuickCreateModal } from './erp/ErpQuickCreateModal';
 import { ErpCommandPalette } from './erp/ErpCommandPalette';
 import { ErpRecordDetailDrawer, type ErpDetailTarget } from './erp/ErpRecordDetailDrawer';
+import {
+  ErpInterlinkFooterPanel,
+  ErpInternalNavStrip,
+  ErpMobileInterlinkSheet,
+} from './erp/ErpNavigationAndInterlinkBar';
+import {
+  pushRecentErpModule,
+  readRecentErpModules,
+  type WorkspaceNavTarget,
+} from './erp/erpInterlinkConfig';
 
 type ErpGroupKey = 'governance' | 'core' | 'industry' | 'collab';
 
@@ -528,6 +538,9 @@ interface ErpSuiteWorkspaceViewProps {
   autoJoinMeetRoomId?: string | null;
   onClearAutoJoinMeet?: () => void;
   onOpenInvestorRoomPreview?: (accessToken: string) => void;
+  onNavigateWorkspaceTab?: (tab: WorkspaceNavTarget) => void;
+  mobileInterlinkOpen?: boolean;
+  onMobileInterlinkOpenChange?: (open: boolean) => void;
 }
 
 export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
@@ -540,6 +553,9 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
   autoJoinMeetRoomId,
   onClearAutoJoinMeet,
   onOpenInvestorRoomPreview,
+  onNavigateWorkspaceTab,
+  mobileInterlinkOpen,
+  onMobileInterlinkOpenChange,
 }) => {
   const [state, setState] = useState<ErpSuiteState | null>(null);
   const [loading, setLoading] = useState(true);
@@ -555,9 +571,29 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
   const [quickCreateOpen, setQuickCreateOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
   const [detailTarget, setDetailTarget] = useState<ErpDetailTarget | null>(null);
+  const [localInterlinkSheetOpen, setLocalInterlinkSheetOpen] = useState(false);
+  const [recentModules, setRecentModules] = useState<ErpSubModuleId[]>(() => readRecentErpModules());
+  const [navHistory, setNavHistory] = useState<{ stack: ErpSubModuleId[]; index: number }>({
+    stack: [activeSubModule],
+    index: 0,
+  });
+  const skipHistoryPushRef = useRef(false);
   const desktopMenuRef = useRef<HTMLDivElement | null>(null);
   const cloudHydratedRef = useRef(false);
   const cloudSaveTimerRef = useRef<number | null>(null);
+
+  const isInterlinkSheetOpen =
+    typeof mobileInterlinkOpen === 'boolean' ? mobileInterlinkOpen : localInterlinkSheetOpen;
+  const setInterlinkSheetOpen = useCallback(
+    (open: boolean) => {
+      if (onMobileInterlinkOpenChange) {
+        onMobileInterlinkOpenChange(open);
+      } else {
+        setLocalInterlinkSheetOpen(open);
+      }
+    },
+    [onMobileInterlinkOpenChange]
+  );
 
   const scheduleCloudBackup = useCallback(
     (snapshot: ErpSuiteState) => {
@@ -1207,6 +1243,44 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
 
   const activityLogs = state?.activityLogs || [];
 
+  useEffect(() => {
+    setRecentModules(pushRecentErpModule(effectiveActive));
+    if (skipHistoryPushRef.current) {
+      skipHistoryPushRef.current = false;
+      return;
+    }
+    setNavHistory((prev) => {
+      const currentHead = prev.stack[prev.index];
+      if (currentHead === effectiveActive) return prev;
+      const truncated = prev.stack.slice(0, prev.index + 1);
+      const nextStack = [...truncated, effectiveActive].slice(-20);
+      return { stack: nextStack, index: nextStack.length - 1 };
+    });
+  }, [effectiveActive]);
+
+  const canGoBack = navHistory.index > 0;
+  const canGoForward = navHistory.index < navHistory.stack.length - 1;
+
+  const handleGoBack = useCallback(() => {
+    if (navHistory.index <= 0) return;
+    const nextIdx = navHistory.index - 1;
+    const target = navHistory.stack[nextIdx];
+    if (!target) return;
+    skipHistoryPushRef.current = true;
+    setNavHistory((prev) => ({ ...prev, index: nextIdx }));
+    onSelectSubModule(target);
+  }, [navHistory, onSelectSubModule]);
+
+  const handleGoForward = useCallback(() => {
+    if (navHistory.index >= navHistory.stack.length - 1) return;
+    const nextIdx = navHistory.index + 1;
+    const target = navHistory.stack[nextIdx];
+    if (!target) return;
+    skipHistoryPushRef.current = true;
+    setNavHistory((prev) => ({ ...prev, index: nextIdx }));
+    onSelectSubModule(target);
+  }, [navHistory, onSelectSubModule]);
+
   const activeAccent = TOOLBAR_ACCENT_STYLES[ERP_MODULE_ACCENT[effectiveActive] || 'blue'];
   const activeGroupAccent = TOOLBAR_ACCENT_STYLES[ERP_GROUP_ACCENT[activeDef.group]];
 
@@ -1719,6 +1793,24 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
         )}
       </div>
 
+      {/* Internal ERP Navigation Bar & Cross-Module Workflow Interlink Strip */}
+      <ErpInternalNavStrip
+        activeModule={activeDef}
+        activeGroup={activeGroupDef}
+        groups={ERP_GROUPS}
+        visibleModules={visibleModules}
+        pendingCounts={pendingCounts}
+        recentModules={recentModules}
+        canGoBack={canGoBack}
+        canGoForward={canGoForward}
+        onGoBack={handleGoBack}
+        onGoForward={handleGoForward}
+        onSelectModule={onSelectSubModule}
+        onOpenLauncher={onOpenAppLauncher}
+        onNavigateWorkspace={onNavigateWorkspaceTab}
+        onOpenMobileInterlinks={() => setInterlinkSheetOpen(true)}
+      />
+
       {/* Collapsible Smart Automated Alerts Center */}
       {showAlerts && state && (
         <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
@@ -2047,6 +2139,15 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
             />
           )}
 
+          {/* Contextual Cross-Module ERP & Workspace Interlink Footer */}
+          <ErpInterlinkFooterPanel
+            activeModule={activeDef}
+            visibleModules={visibleModules}
+            pendingCounts={pendingCounts}
+            onSelectModule={onSelectSubModule}
+            onNavigateWorkspace={onNavigateWorkspaceTab}
+          />
+
           <ErpQuickCreateModal
             open={quickCreateOpen}
             onClose={() => setQuickCreateOpen(false)}
@@ -2087,6 +2188,18 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
           onSelectSubModule(sub);
           setDetailTarget(target);
         }}
+      />
+
+      <ErpMobileInterlinkSheet
+        open={isInterlinkSheetOpen}
+        onClose={() => setInterlinkSheetOpen(false)}
+        activeModule={activeDef}
+        groups={ERP_GROUPS}
+        visibleModules={visibleModules}
+        pendingCounts={pendingCounts}
+        recentModules={recentModules}
+        onSelectModule={onSelectSubModule}
+        onNavigateWorkspace={onNavigateWorkspaceTab}
       />
     </div>
   );

@@ -9422,6 +9422,12 @@ function buildFullWorkspaceSnapshot() {
       customerInteractionLogs: readJsonFile(CUSTOMER_INTERACTION_LOGS_FILE, []),
       erpSuiteState: readJsonFile(ERP_SUITE_STATE_FILE, {}),
       erpModulesConfig: readJsonFile(ERP_MODULES_CONFIG_FILE, {}),
+      posChainPro: readJsonFile(POS_CHAIN_PRO_FILE, {}),
+      wms3pl: readJsonFile(WMS_3PL_FILE, {}),
+      nexoTier1: readJsonFile(path.join(UPLOADS_DIR, 'nexo-tier1-state.json'), {}),
+      nexoFrontier: readJsonFile(path.join(UPLOADS_DIR, 'nexo-frontier-state.json'), {}),
+      nexoApex: readJsonFile(path.join(UPLOADS_DIR, 'nexo-apex-state.json'), {}),
+      nexoHorizon: readJsonFile(path.join(UPLOADS_DIR, 'nexo-horizon-state.json'), {}),
     },
   };
 }
@@ -9574,6 +9580,12 @@ function restoreWorkspaceFromSnapshot(body: Record<string, unknown>): string[] {
     ['alertRules', ALERT_RULES_FILE],
     ['erpSuiteState', ERP_SUITE_STATE_FILE],
     ['erpModulesConfig', ERP_MODULES_CONFIG_FILE],
+    ['posChainPro', POS_CHAIN_PRO_FILE],
+    ['wms3pl', WMS_3PL_FILE],
+    ['nexoTier1', path.join(UPLOADS_DIR, 'nexo-tier1-state.json')],
+    ['nexoFrontier', path.join(UPLOADS_DIR, 'nexo-frontier-state.json')],
+    ['nexoApex', path.join(UPLOADS_DIR, 'nexo-apex-state.json')],
+    ['nexoHorizon', path.join(UPLOADS_DIR, 'nexo-horizon-state.json')],
   ];
 
   for (const [key, filePath] of objectStoreMap) {

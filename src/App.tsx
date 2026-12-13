@@ -79,6 +79,7 @@ import { ForcedPasswordChangeModal } from './components/ForcedPasswordChangeModa
 import { OfflineIndicator, PWAInstallButton } from './components/PWAControls';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { PrivacyAndLockOverlay } from './components/PrivacyAndLockOverlay';
+import { MobileBottomNavBar } from './components/MobileBottomNavBar';
 import { speakReminder } from './utils/voiceAndPush';
 import { buildCustomerPortalProfiles } from './utils/operationsHelpers';
 import {
@@ -91,6 +92,7 @@ import {
 import type { ErpModulesConfig, ErpSubModuleId } from './types/erpTypes';
 import { useAdminPolicy } from './utils/staffPermissions';
 import { emitSubTabJump } from './utils/quickJump';
+import { applyPageSeo } from './utils/seoMeta';
 
 import { DashboardView } from './components/DashboardView';
 import { lazyWithRetry } from './utils/lazyWithRetry';
@@ -304,6 +306,7 @@ function KovaCRMWorkspace() {
     }
   });
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [mobileErpInterlinkOpen, setMobileErpInterlinkOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [headerUtilityOpen, setHeaderUtilityOpen] = useState(false);
   const [widgetOpen, setWidgetOpen] = useState(false);
@@ -401,6 +404,82 @@ function KovaCRMWorkspace() {
       setErpSubModule('discuss');
     }
   }, [isAuthenticated, pendingMeetRoomId]);
+
+  useEffect(() => {
+    if (legalTab) {
+      const legalSeo = {
+        terms: {
+          title: 'Điều khoản Dịch vụ — NEXO ERP',
+          description:
+            'Điều khoản sử dụng nền tảng quản lý bán hàng POS, kho vận WMS và hệ thống ERP doanh nghiệp NEXO tại nexoerp.asia.',
+          path: '/dieu-khoan',
+        },
+        privacy: {
+          title: 'Chính sách Bảo mật Dữ liệu — NEXO ERP',
+          description:
+            'Cam kết bảo vệ quyền riêng tư, mã hóa dữ liệu doanh nghiệp, chứng từ ký điện tử SHA-256 và sao lưu đám mây trên NEXO.',
+          path: '/bao-mat',
+        },
+        sla: {
+          title: 'Cam kết Chất lượng Dịch vụ (SLA) — NEXO ERP',
+          description:
+            'Cam kết độ sẵn sàng hệ thống 99.9%, thời gian phản hồi hỗ trợ kỹ thuật và sao lưu dữ liệu an toàn trên nền tảng NEXO.',
+          path: '/sla',
+        },
+      }[legalTab];
+      applyPageSeo({
+        title: legalSeo.title,
+        description: legalSeo.description,
+        canonicalPath: legalSeo.path,
+        lang,
+        noindex: false,
+      });
+      return;
+    }
+
+    if (wikiMode) {
+      applyPageSeo({
+        title:
+          lang === 'en'
+            ? 'NEXO Help Center & ERP Documentation'
+            : 'Trung tâm Hướng dẫn Sử dụng (Wiki) — NEXO ERP',
+        description:
+          lang === 'en'
+            ? 'Step-by-step guides for NEXO POS, WMS 3PL, CRM, DMS, accounting, e-signature, and AI automation.'
+            : 'Tài liệu hướng dẫn từng bước sử dụng NEXO POS, kho vận WMS 3PL, CRM, DMS, kế toán, ký điện tử và tự động hóa AI.',
+        canonicalPath: '/huong-dan',
+        lang,
+        noindex: false,
+      });
+      return;
+    }
+
+    if (landingMode && !showLoginFromLanding) {
+      applyPageSeo({
+        title:
+          lang === 'en'
+            ? 'NEXO — All-in-One POS, WMS, CRM & Enterprise ERP'
+            : 'NEXO — Nền tảng Quản lý Bán hàng & ERP Toàn diện',
+        description:
+          lang === 'en'
+            ? 'Unify multi-branch POS, WMS 3PL, CRM, DMS, double-entry accounting, e-signature, and AI operations on NEXO. Start your free trial today.'
+            : 'NEXO ERP — Quản lý bán hàng POS, kho vận WMS, CRM, DMS, kế toán và vận hành chuỗi trên một nền tảng duy nhất. Dùng thử miễn phí ngay hôm nay.',
+        canonicalPath: lang === 'en' ? '/?lang=en' : '/',
+        lang,
+        noindex: false,
+      });
+      return;
+    }
+
+    // Authenticated workspace, login screen, and private tokenized portals must never be indexed
+    applyPageSeo({
+      title: 'NEXO Workspace — Hệ điều hành Doanh nghiệp',
+      description: 'Không gian làm việc nội bộ NEXO ERP, POS, WMS và CRM.',
+      canonicalPath: '/',
+      lang,
+      noindex: true,
+    });
+  }, [legalTab, wikiMode, landingMode, showLoginFromLanding, lang, isAuthenticated]);
 
   // Public Shareable Mini-Order / Lead Form Mode (?public=order&src=...)
   const [publicMode, setPublicMode] = useState<boolean>(() => {
@@ -2736,6 +2815,9 @@ function KovaCRMWorkspace() {
                 currentUserName={activeDisplayName}
                 autoJoinMeetRoomId={pendingMeetRoomId}
                 onOpenInvestorRoomPreview={(token) => setPublicInvestorToken(token)}
+                onNavigateWorkspaceTab={(tab) => setActiveTab(tab as NavTab)}
+                mobileInterlinkOpen={mobileErpInterlinkOpen}
+                onMobileInterlinkOpenChange={setMobileErpInterlinkOpen}
                 onClearAutoJoinMeet={() => {
                   setPendingMeetRoomId(null);
                   try {
@@ -2820,70 +2902,24 @@ function KovaCRMWorkspace() {
         </main>
       </div>
 
-      {/* Thumb-Zone Mobile Bottom Navigation Bar */}
-      <nav
-        aria-label="Mobile Navigation"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-30 pb-safe bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800"
-      >
-        <div className="grid grid-cols-5 h-14">
-          {(
-            [
-              { id: 'dashboard' as NavTab, shortVi: 'Tổng quan', shortEn: 'Home' },
-              { id: 'leads' as NavTab, shortVi: 'Khách hàng', shortEn: 'Leads' },
-              { id: 'inbox' as NavTab, shortVi: 'Hộp thư', shortEn: 'Inbox' },
-              { id: 'orders' as NavTab, shortVi: 'Đơn hàng', shortEn: 'Orders' },
-            ] as const
-          ).map((slot) => {
-            const item = navItems.find((n) => n.id === slot.id);
-            if (!item) return null;
-            const Icon = item.icon;
-            const active = activeTab === slot.id;
-            return (
-              <button
-                key={slot.id}
-                type="button"
-                onClick={() => setActiveTab(slot.id)}
-                className={`relative flex flex-col items-center justify-center gap-1 min-h-[48px] text-[10px] font-medium transition-colors active:scale-95 cursor-pointer ${
-                  active
-                    ? 'text-blue-600 dark:text-blue-400'
-                    : 'text-slate-500 dark:text-slate-400'
-                }`}
-              >
-                {active && (
-                  <span className="absolute top-0 inset-x-1/4 h-0.5 rounded-full bg-blue-600 dark:bg-blue-400" />
-                )}
-                <Icon className="w-5 h-5" />
-                <span className="truncate max-w-[68px] tracking-tight">
-                  {lang === 'vi' ? slot.shortVi : slot.shortEn}
-                </span>
-              </button>
-            );
-          })}
-
-          {(() => {
-            const inMore = !['dashboard', 'leads', 'inbox', 'orders'].includes(activeTab);
-            return (
-              <button
-                type="button"
-                onClick={() => setMobileMenuOpen(true)}
-                className={`relative flex flex-col items-center justify-center gap-1 min-h-[48px] text-[10px] font-medium transition-colors active:scale-95 cursor-pointer ${
-                  inMore || mobileMenuOpen
-                    ? 'text-blue-600 dark:text-blue-400'
-                    : 'text-slate-500 dark:text-slate-400'
-                }`}
-              >
-                {inMore && (
-                  <span className="absolute top-0 inset-x-1/4 h-0.5 rounded-full bg-blue-600 dark:bg-blue-400" />
-                )}
-                <LayoutGrid className="w-5 h-5" />
-                <span className="truncate max-w-[68px] tracking-tight">
-                  {lang === 'vi' ? 'Thêm' : 'More'}
-                </span>
-              </button>
-            );
-          })()}
-        </div>
-      </nav>
+      {/* Adaptive Thumb-Zone Mobile Bottom Navigation Bar (Workspace + Dedicated ERP Mode) */}
+      <MobileBottomNavBar
+        activeTab={activeTab}
+        erpSubModule={erpSubModule}
+        lang={lang}
+        mobileMenuOpen={mobileMenuOpen}
+        erpInterlinkSheetOpen={mobileErpInterlinkOpen}
+        onSelectWorkspaceTab={(tab) => {
+          setMobileErpInterlinkOpen(false);
+          setActiveTab(tab as NavTab);
+        }}
+        onSelectErpSubModule={(sub) => {
+          setErpSubModule(sub);
+          setActiveTab('erp');
+        }}
+        onOpenMobileMenu={() => setMobileMenuOpen(true)}
+        onOpenErpInterlinkSheet={() => setMobileErpInterlinkOpen(true)}
+      />
 
       {/* Global Ctrl+K Command Palette */}
       <CommandPaletteModal
