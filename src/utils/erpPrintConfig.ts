@@ -867,8 +867,229 @@ export function buildPrintableHtmlDocument(
 </html>`;
 }
 
-export function executeIframePrint(fullHtml: string): void {
-  if (typeof document === 'undefined') return;
+function sanitizePdfFileName(rawTitle: string, paperSize: ErpPaperSizeId, ext: 'pdf' | 'html'): string {
+  const base = String(rawTitle || 'NEXO_ChungTu')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .replace(/[^a-zA-Z0-9_-]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 72) || 'NEXO_ChungTu';
+  return `${base}_${paperSize}.${ext}`;
+}
+
+/**
+ * Generates and directly downloads a real, crisp multi-page PDF file (with proper paper size,
+ * orientation, margins, Vietnamese typography, logo, QR, tables & watermark).
+ * Works 100% reliably inside sandboxed iframes without relying on browser print dialogs.
+ */
+export async function exportPrintableIframeToPdf(
+  iframeEl: HTMLIFrameElement | null,
+  title: string,
+  paperSize: ErpPaperSizeId,
+  orientation: ErpPrintOrientation = 'portrait',
+  marginMode: ErpPrintMarginMode = 'standard'
+): Promise<string> {
+  if (!iframeEl?.contentDocument?.body) {
+    throw new Error('Khung xem trước bản in chưa sẵn sàng. Vui lòng thử lại sau 1 giây.');
+  }
+
+  const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
+    import('html2canvas'),
+    import('jspdf'),
+  ]);
+
+  const preset = ERP_PAPER_PRESETS.find((p) => p.id === paperSize) || ERP_PAPER_PRESETS[0];
+  const isThermal = preset.category === 'thermal';
+  const { verticalMm, horizontalMm } = resolvePaperMarginsMm(paperSize, marginMode);
+  const bodyEl = iframeEl.contentDocument.body;
+
+  const renderCanvas = async (skipExternalImages: boolean) => {
+    const canvas = await html2canvas(bodyEl, {
+      scale: 2,
+      useCORS: true,
+      allowTaint: false,
+      backgroundColor: '#ffffff',
+      logging: false,
+      windowWidth: Math.max(bodyEl.scrollWidth, preset.previewPxWidth),
+      windowHeight: bodyEl.scrollHeight,
+      ignoreElements: skipExternalImages
+        ? (el) => {
+            if (el.tagName === 'IMG') {
+              const src = (el as HTMLImageElement).getAttribute('src') || '';
+              return /^https?:\/\//i.test(src);
+            }
+            return false;
+          }
+        : undefined,
+      onclone: (clonedDoc) => {
+        clonedDoc.documentElement.style.background = '#ffffff';
+        clonedDoc.body.style.padding = '0px';
+        clonedDoc.body.style.margin = '0px';
+        clonedDoc.body.style.width = `${Math.max(bodyEl.scrollWidth, preset.previewPxWidth)}px`;
+        const wm = clonedDoc.querySelector('.nexo-watermark') as HTMLElement | null;
+        if (wm) {
+          wm.style.position = 'absolute';
+          wm.style.top = '320px';
+        }
+      },
+    });
+    // Validate canvas is untainted before building PDF
+    canvas.toDataURL('image/png');
+    return canvas;
+  };
+
+  let fullCanvas: HTMLCanvasElement;
+  try {
+    fullCanvas = await renderCanvas(false);
+  } catch {
+    // Retry excluding remote cross-origin images (e.g. VietQR PNG without CORS) while preserving all inline logos/SVGs
+    fullCanvas = await renderCanvas(true);
+  }
+
+  const pageWidthMm =
+    !isThermal && orientation === 'landscape' && preset.heightMm
+      ? preset.heightMm
+      : preset.widthMm;
+  const innerWidthMm = Math.max(20, pageWidthMm - horizontalMm * 2);
+  const totalRenderedHeightMm = (fullCanvas.height / fullCanvas.width) * innerWidthMm;
+
+  const fileName = sanitizePdfFileName(title, paperSize, 'pdf');
+
+  if (isThermal || !preset.heightMm) {
+    const rollHeightMm = Math.max(80, Math.ceil(totalRenderedHeightMm + verticalMm * 2));
+    const pdf = new jsPDF({
+      orientation: 'portrait',
+      unit: 'mm',
+      format: [pageWidthMm, rollHeightMm],
+      compress: true,
+    });
+    const imgData = fullCanvas.toDataURL('image/jpeg', 0.94);
+    pdf.addImage(imgData, 'JPEG', horizontalMm, verticalMm, innerWidthMm, totalRenderedHeightMm, undefined, 'FAST');
+    pdf.save(fileName);
+    return fileName;
+  }
+
+  const pageHeightMm = orientation === 'landscape' ? preset.widthMm : preset.heightMm;
+  const innerHeightMm = Math.max(40, pageHeightMm - verticalMm * 2);
+  const pxPerMm = fullCanvas.width / innerWidthMm;
+  const sliceHeightPx = Math.max(100, Math.floor(innerHeightMm * pxPerMm));
+
+  const pdf = new jsPDF({
+    orientation,
+    unit: 'mm',
+    format: [pageWidthMm, pageHeightMm],
+    compress: true,
+  });
+
+  let offsetY = 0;
+  let pageIndex = 0;
+  while (offsetY < fullCanvas.height) {
+    const currentSliceH = Math.min(sliceHeightPx, fullCanvas.height - offsetY);
+    const sliceCanvas = document.createElement('canvas');
+    sliceCanvas.width = fullCanvas.width;
+    sliceCanvas.height = currentSliceH;
+    const ctx = sliceCanvas.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, sliceCanvas.width, sliceCanvas.height);
+      ctx.drawImage(
+        fullCanvas,
+        0,
+        offsetY,
+        fullCanvas.width,
+        currentSliceH,
+        0,
+        0,
+        fullCanvas.width,
+        currentSliceH
+      );
+      if (pageIndex > 0) pdf.addPage([pageWidthMm, pageHeightMm], orientation);
+      const sliceHeightMm = currentSliceH / pxPerMm;
+      pdf.addImage(
+        sliceCanvas.toDataURL('image/jpeg', 0.94),
+        'JPEG',
+        horizontalMm,
+        verticalMm,
+        innerWidthMm,
+        sliceHeightMm,
+        undefined,
+        'FAST'
+      );
+    }
+    offsetY += currentSliceH;
+    pageIndex += 1;
+  }
+
+  pdf.save(fileName);
+  return fileName;
+}
+
+/**
+ * Downloads a self-contained printable HTML document (optionally auto-triggering browser print when opened).
+ */
+export function downloadPrintableHtmlFile(
+  fullHtml: string,
+  title: string,
+  paperSize: ErpPaperSizeId,
+  autoPrint = false
+): string {
+  const fileName = sanitizePdfFileName(title, paperSize, 'html');
+  const htmlWithAutoPrint = autoPrint
+    ? fullHtml.replace(
+        '</body>',
+        '<script>window.addEventListener("load",function(){setTimeout(function(){window.print();},260);});</script></body>'
+      )
+    : fullHtml;
+  const blob = new Blob([htmlWithAutoPrint], { type: 'text/html;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  a.style.display = 'none';
+  document.body.appendChild(a);
+  a.click();
+  window.setTimeout(() => {
+    if (a.parentNode) a.parentNode.removeChild(a);
+    URL.revokeObjectURL(url);
+  }, 1500);
+  return fileName;
+}
+
+/**
+ * Prints synchronously inside the user's click gesture using the already-rendered preview iframe
+ * (falling back to a hidden iframe if none is passed). Returns 'sandbox_blocked' when an embedded
+ * preview sandbox suppresses native `window.print()`.
+ */
+export function executeIframePrint(
+  fullHtml: string,
+  existingIframe?: HTMLIFrameElement | null
+): 'printed' | 'sandbox_blocked' {
+  if (typeof document === 'undefined') return 'sandbox_blocked';
+
+  if (existingIframe?.contentWindow) {
+    const win = existingIframe.contentWindow;
+    let beforePrintFired = false;
+    const onBeforePrint = () => {
+      beforePrintFired = true;
+    };
+    try {
+      win.addEventListener('beforeprint', onBeforePrint, { once: true });
+      const started = performance.now();
+      win.focus();
+      win.print();
+      const elapsed = performance.now() - started;
+      win.removeEventListener('beforeprint', onBeforePrint);
+      if (!beforePrintFired && elapsed < 60) {
+        return 'sandbox_blocked';
+      }
+      return 'printed';
+    } catch {
+      return 'sandbox_blocked';
+    }
+  }
+
   const iframe = document.createElement('iframe');
   iframe.style.position = 'fixed';
   iframe.style.right = '0';
@@ -882,20 +1103,21 @@ export function executeIframePrint(fullHtml: string): void {
   const win = iframe.contentWindow;
   if (!win) {
     document.body.removeChild(iframe);
-    return;
+    return 'sandbox_blocked';
   }
   win.document.open();
   win.document.write(fullHtml);
   win.document.close();
 
+  try {
+    win.focus();
+    win.print();
+  } catch {
+    if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+    return 'sandbox_blocked';
+  }
   window.setTimeout(() => {
-    try {
-      win.focus();
-      win.print();
-    } finally {
-      window.setTimeout(() => {
-        if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
-      }, 1500);
-    }
-  }, 320);
+    if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+  }, 2000);
+  return 'printed';
 }

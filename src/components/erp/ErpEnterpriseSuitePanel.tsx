@@ -83,6 +83,14 @@ export const ErpEnterpriseSuitePanel: React.FC<ErpEnterpriseSuitePanelProps> = (
             tone: 'emerald',
           },
           {
+            id: 'rbac_audit',
+            label: '34 Tài khoản & Phân quyền',
+            shortLabel: '34 TK / RBAC',
+            icon: ShieldCheck,
+            count: 34,
+            tone: 'rose',
+          },
+          {
             id: 'control_analytics',
             label: 'Kiểm soát, Dự báo & Biểu đồ',
             shortLabel: 'Biểu đồ/KS',
@@ -149,14 +157,6 @@ export const ErpEnterpriseSuitePanel: React.FC<ErpEnterpriseSuitePanelProps> = (
             icon: Landmark,
             count: counts.budgets > 0 ? counts.budgets : undefined,
             tone: 'teal',
-          },
-          {
-            id: 'rbac_audit',
-            label: 'Phân quyền & Kiểm toán',
-            shortLabel: 'RBAC/Audit',
-            icon: ShieldCheck,
-            count: counts.audits > 0 ? counts.audits : undefined,
-            tone: 'rose',
           },
         ]}
         rightSlot={

@@ -18,11 +18,13 @@ import {
 import {
   buildPrintableHtmlDocument,
   DEFAULT_NEXO_PRINT_BRAND,
+  downloadPrintableHtmlFile,
   ERP_PAPER_PRESETS,
   ERP_PRINT_DOC_TYPE_LABELS,
   ERP_PRINT_MARGIN_OPTIONS,
   ERP_PRINT_PREVIEW_EVENT,
   executeIframePrint,
+  exportPrintableIframeToPdf,
   isValidImageDataUrl,
   loadPrintBrandConfig,
   resolvePaperMarginsMm,
@@ -70,7 +72,15 @@ export const ErpPrintPreviewModal: React.FC = () => {
     link?: string;
   } | null>(null);
 
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const [printNotice, setPrintNotice] = useState<{
+    type: 'ok' | 'info' | 'err';
+    text: string;
+    showHtmlFallback?: boolean;
+  } | null>(null);
+
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const previewIframeRef = useRef<HTMLIFrameElement | null>(null);
 
   useEffect(() => {
     const handler = (ev: Event) => {
@@ -92,6 +102,7 @@ export const ErpPrintPreviewModal: React.FC = () => {
       setDocDefaultNotice(false);
       setConfirmDriveUpload(false);
       setDriveResult(null);
+      setPrintNotice(null);
       setPayload(detail);
     };
     window.addEventListener(ERP_PRINT_PREVIEW_EVENT, handler as EventListener);
@@ -229,12 +240,58 @@ export const ErpPrintPreviewModal: React.FC = () => {
     e.target.value = '';
   };
 
-  const handlePrintNow = () => {
-    executeIframePrint(fullHtml);
+  const handleExportPdf = async (fromSandboxPrintFallback = false) => {
+    if (!payload || pdfBusy) return;
+    setPdfBusy(true);
+    if (!fromSandboxPrintFallback) {
+      setPrintNotice(null);
+    }
+    try {
+      const fileName = await exportPrintableIframeToPdf(
+        previewIframeRef.current,
+        payload.title,
+        paperSize,
+        activePreset.category === 'sheet' ? orientation : 'portrait',
+        marginMode
+      );
+      setPrintNotice({
+        type: 'ok',
+        text: fromSandboxPrintFallback
+          ? `Khung xem trước nhúng chặn lệnh in trực tiếp — đã tự động xuất file PDF "${fileName}" (Khổ ${activePreset.shortLabel} · Lề ${activeMargins.verticalMm}×${activeMargins.horizontalMm}mm) để bạn mở và in ngay.`
+          : `Đã xuất và tải xuống file PDF: ${fileName} (Khổ ${activePreset.shortLabel} · Lề ${activeMargins.verticalMm}×${activeMargins.horizontalMm}mm).`,
+        showHtmlFallback: fromSandboxPrintFallback,
+      });
+    } catch (err) {
+      setPrintNotice({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Không thể tạo file PDF trực tiếp. Hãy dùng nút Tải tệp HTML tự bật In bên cạnh.',
+        showHtmlFallback: true,
+      });
+    } finally {
+      setPdfBusy(false);
+    }
   };
 
-  const handleDownloadHtmlPdfReady = () => {
-    executeIframePrint(fullHtml);
+  const handleDownloadPrintableHtml = (autoPrint = true) => {
+    if (!payload) return;
+    const fileName = downloadPrintableHtmlFile(fullHtml, payload.title, paperSize, autoPrint);
+    setPrintNotice({
+      type: 'ok',
+      text: `Đã tải tệp in trực tiếp ${fileName}. Mở tệp này trên máy để hộp thoại in bật tự động với đúng khổ ${activePreset.shortLabel}.`,
+    });
+  };
+
+  const handlePrintNow = () => {
+    setPrintNotice(null);
+    const result = executeIframePrint(fullHtml, previewIframeRef.current);
+    if (result === 'sandbox_blocked') {
+      setPrintNotice({
+        type: 'info',
+        text: 'Khung xem trước nhúng đang chặn hộp thoại in trực tiếp — đang tự động tạo file PDF để bạn mở và in ngay...',
+        showHtmlFallback: true,
+      });
+      void handleExportPdf(true);
+    }
   };
 
   const previewWidthPx =
@@ -314,16 +371,22 @@ export const ErpPrintPreviewModal: React.FC = () => {
             </button>
             <button
               type="button"
-              onClick={handleDownloadHtmlPdfReady}
-              className="inline-flex h-8.5 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-800 hover:bg-slate-50 whitespace-nowrap cursor-pointer dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800"
+              disabled={pdfBusy}
+              onClick={() => void handleExportPdf()}
+              className="inline-flex h-8.5 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-60 whitespace-nowrap cursor-pointer dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800"
             >
-              <FileDown className="h-3.5 w-3.5" />
-              Xuất PDF
+              {pdfBusy ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <FileDown className="h-3.5 w-3.5" />
+              )}
+              {pdfBusy ? 'Đang xuất PDF...' : 'Xuất PDF'}
             </button>
             <button
               type="button"
+              disabled={pdfBusy}
               onClick={handlePrintNow}
-              className="inline-flex h-8.5 items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 text-xs font-semibold text-white hover:bg-slate-800 whitespace-nowrap cursor-pointer dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white"
+              className="inline-flex h-8.5 items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-60 whitespace-nowrap cursor-pointer dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white"
             >
               <Printer className="h-3.5 w-3.5" />
               In ngay ({activePreset.shortLabel})
@@ -396,6 +459,38 @@ export const ErpPrintPreviewModal: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setDriveResult(null)}
+                className="opacity-70 hover:opacity-100 cursor-pointer"
+              >
+                Đóng
+              </button>
+            </div>
+          </div>
+        )}
+
+        {printNotice && (
+          <div
+            className={`flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2 text-xs ${
+              printNotice.type === 'ok'
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-200'
+                : printNotice.type === 'info'
+                  ? 'border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950/50 dark:text-amber-200'
+                  : 'border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-200'
+            }`}
+          >
+            <span className="min-w-0 flex-1">{printNotice.text}</span>
+            <div className="flex items-center gap-2 shrink-0">
+              {printNotice.showHtmlFallback && (
+                <button
+                  type="button"
+                  onClick={() => handleDownloadPrintableHtml(true)}
+                  className="rounded-md border border-current/25 bg-white/80 px-2.5 py-1 text-[11px] font-semibold text-slate-900 hover:bg-white cursor-pointer dark:bg-slate-900 dark:text-white"
+                >
+                  Tải tệp HTML tự bật In
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setPrintNotice(null)}
                 className="opacity-70 hover:opacity-100 cursor-pointer"
               >
                 Đóng
@@ -800,8 +895,9 @@ export const ErpPrintPreviewModal: React.FC = () => {
           <div className="flex-1 overflow-auto bg-slate-100/90 p-4 sm:p-6 dark:bg-slate-950">
             <div className="mx-auto flex flex-col items-center">
               <div className="mb-2 text-[11px] text-slate-500 dark:text-slate-400">
-                Xem trước khổ {activePreset.label} ({activePreset.dimensionsLabel}) — khi xuất PDF hãy chọn{' '}
-                <strong className="text-slate-700 dark:text-slate-200">Lưu dưới dạng PDF</strong> trong hộp thoại in
+                Xem trước khổ {activePreset.label} ({activePreset.dimensionsLabel}) — bấm{' '}
+                <strong className="text-slate-700 dark:text-slate-200">Xuất PDF</strong> để tải file PDF trực tiếp hoặc{' '}
+                <strong className="text-slate-700 dark:text-slate-200">In ngay</strong> để gửi ra máy in
               </div>
               <div
                 style={{ width: `${previewWidthPx}px`, maxWidth: '100%' }}
@@ -812,6 +908,7 @@ export const ErpPrintPreviewModal: React.FC = () => {
                 }`}
               >
                 <iframe
+                  ref={previewIframeRef}
                   title={`Xem trước bản in ${payload.title}`}
                   srcDoc={fullHtml}
                   className="w-full border-0 bg-white"

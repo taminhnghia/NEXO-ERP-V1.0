@@ -34,12 +34,16 @@ const SHARD_KEYS: Record<ShardName, Array<keyof ErpSuiteState>> = {
     'salesOrders',
     'debtEntries',
     'fnbRecipes',
+    'deliveryTrips',
   ],
   cash_treasury: [
     'cashVaults',
     'cashTransactions',
     'cashShifts',
     'storeRemittances',
+    'adminCodRemittances',
+    'debtReminders',
+    'branchCashAudits',
   ],
   chain_retail: [
     'kdsTickets',
@@ -115,6 +119,7 @@ const SHARD_KEYS: Record<ShardName, Array<keyof ErpSuiteState>> = {
   industry: [
     'leaveRequests',
     'employeeContracts',
+    'employeeProfiles',
     'candidates',
     'appraisals',
     'restaurantTables',
@@ -143,10 +148,12 @@ function sanitizeId(raw: string): string {
 }
 
 /**
- * Strips undefined values and large base64 data URLs (e.g. canvas signature PNG blobs)
- * so every Firestore shard stays strictly native, compact, and well under 1MB.
+ * Strips undefined values, large base64 data URLs, and encodes nested arrays
+ * (which Firestore strictly forbids, e.g. `spreadsheets[].rows: string[][]`)
+ * as plain map wrappers `{ __nexoNestedArray: true, items: [...] }` so every
+ * shard stays strictly Firestore-valid and compact.
  */
-function sanitizeForFirestore(value: unknown, depth = 0): unknown {
+function sanitizeForFirestore(value: unknown, depth = 0, insideArray = false): unknown {
   if (depth > 8 || value === null || value === undefined) return null;
   if (typeof value === 'string') {
     if (value.startsWith('data:image/')) {
@@ -161,7 +168,11 @@ function sanitizeForFirestore(value: unknown, depth = 0): unknown {
     return value;
   }
   if (Array.isArray(value)) {
-    return value.slice(0, 200).map((item) => sanitizeForFirestore(item, depth + 1));
+    const items = value.slice(0, 200).map((item) => sanitizeForFirestore(item, depth + 1, true));
+    if (insideArray) {
+      return { __nexoNestedArray: true, items };
+    }
+    return items;
   }
   if (typeof value === 'object') {
     const out: Record<string, unknown> = {};
@@ -170,11 +181,34 @@ function sanitizeForFirestore(value: unknown, depth = 0): unknown {
       if (k === 'signatureDataUrl' && typeof v === 'string' && v.length > 512) {
         continue;
       }
-      out[k] = sanitizeForFirestore(v, depth + 1);
+      out[k] = sanitizeForFirestore(v, depth + 1, false);
     }
     return out;
   }
   return null;
+}
+
+/**
+ * Restores `{ __nexoNestedArray: true, items: [...] }` wrappers back to native JS arrays
+ * when hydrating ERP shards from Firestore.
+ */
+function restoreFromFirestore(value: unknown, depth = 0): unknown {
+  if (depth > 10 || value === null || value === undefined) return value;
+  if (Array.isArray(value)) {
+    return value.map((item) => restoreFromFirestore(item, depth + 1));
+  }
+  if (typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    if (record.__nexoNestedArray === true && Array.isArray(record.items)) {
+      return record.items.map((item) => restoreFromFirestore(item, depth + 1));
+    }
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(record)) {
+      out[k] = restoreFromFirestore(v, depth + 1);
+    }
+    return out;
+  }
+  return value;
 }
 
 function getShardDocId(uid: string, shard: ShardName): string {
@@ -196,7 +230,8 @@ export async function fetchErpCloudSnapshot(): Promise<Partial<ErpSuiteState> | 
       if (snap.exists()) {
         const data = snap.data();
         if (data?.payload && typeof data.payload === 'object') {
-          Object.assign(merged, data.payload as Partial<ErpSuiteState>);
+          const restored = restoreFromFirestore(data.payload) as Partial<ErpSuiteState>;
+          Object.assign(merged, restored);
           foundAny = true;
         }
       }
