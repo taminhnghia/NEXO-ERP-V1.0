@@ -1,5 +1,6 @@
 import type { MemberSessionUser } from '../types';
 import { auth } from '../firebase';
+import { getActiveDemoRoleId } from './erpRbacContext';
 
 // Session tokens are held strictly in JavaScript memory (never in localStorage/sessionStorage).
 let memberToken: string | null = null;
@@ -105,6 +106,10 @@ export async function memberAuthFetch(input: string, init: RequestInit = {}): Pr
     const headers = new Headers(init.headers || {});
     if (token) {
       headers.set('Authorization', `Bearer ${token}`);
+    }
+    const demoRole = getActiveDemoRoleId();
+    if (demoRole && !headers.has('X-Erp-Active-Role')) {
+      headers.set('X-Erp-Active-Role', demoRole);
     }
     if (init.body && !headers.has('Content-Type')) {
       headers.set('Content-Type', 'application/json');

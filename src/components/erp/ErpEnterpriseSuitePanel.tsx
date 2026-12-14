@@ -10,6 +10,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Truck,
+  Zap,
 } from 'lucide-react';
 import type { ErpSubModuleId, ErpSuiteState } from '../../types/erpTypes';
 import { CompactTabBar } from '../ui/CompactTabBar';
@@ -17,15 +18,19 @@ import { ErpAnalyticsFlowchartTab } from './ErpAnalyticsFlowchartTab';
 import { ErpEnterpriseCockpitTab } from './ErpEnterpriseCockpitTab';
 import { ErpEnterpriseControlTab } from './ErpEnterpriseControlTab';
 import { ErpEnterpriseOpsFinanceTab } from './ErpEnterpriseOpsFinanceTab';
+import { ErpWorkflowAutomationTab } from './ErpWorkflowAutomationTab';
+import { ErpDeliveryRouteCodHub } from './ErpDeliveryRouteCodHub';
 import type { ErpDetailTarget } from './ErpRecordDetailDrawer';
 
 type EnterpriseTab =
+  | 'delivery_cod_ops'
   | 'control_analytics'
   | 'process_flowcharts'
   | 'executive'
   | 'forecast'
   | 'close_consolidation'
   | 'rebate_guardrails'
+  | 'workflows'
   | 'trace_wave'
   | 'budget_bank'
   | 'rbac_audit';
@@ -52,12 +57,14 @@ export const ErpEnterpriseSuitePanel: React.FC<ErpEnterpriseSuitePanelProps> = (
     const budgets = (state.budgetControlPlans || []).length;
     const audits = (state.auditDiffLogs || []).length;
     const openPeriods = (state.accountingPeriods || []).filter((p) => p.status !== 'locked').length;
+    const activeWorkflows = (state.automationRules || []).filter((r) => r.active).length;
     return {
       rebateGuard: activeRebates + activeGuardrails,
       openRecalls,
       budgets,
       audits,
       openPeriods,
+      activeWorkflows,
     };
   }, [state]);
 
@@ -67,6 +74,14 @@ export const ErpEnterpriseSuitePanel: React.FC<ErpEnterpriseSuitePanelProps> = (
         activeId={tab}
         onChange={setTab}
         items={[
+          {
+            id: 'delivery_cod_ops',
+            label: 'Giao hàng, Cự ly, COD & Két Chuỗi',
+            shortLabel: 'Giao hàng/COD/Két',
+            icon: Truck,
+            count: (state.deliveryTrips || []).length || undefined,
+            tone: 'emerald',
+          },
           {
             id: 'control_analytics',
             label: 'Kiểm soát, Dự báo & Biểu đồ',
@@ -112,6 +127,14 @@ export const ErpEnterpriseSuitePanel: React.FC<ErpEnterpriseSuitePanelProps> = (
             tone: 'amber',
           },
           {
+            id: 'workflows',
+            label: 'Tự động hóa (No-Code Workflow)',
+            shortLabel: 'Workflow',
+            icon: Zap,
+            count: counts.activeWorkflows > 0 ? counts.activeWorkflows : undefined,
+            tone: 'violet',
+          },
+          {
             id: 'trace_wave',
             label: 'Truy xuất Lô & Wave Pick',
             shortLabel: 'Truy xuất Lô',
@@ -144,6 +167,14 @@ export const ErpEnterpriseSuitePanel: React.FC<ErpEnterpriseSuitePanelProps> = (
         }
       />
 
+      {tab === 'delivery_cod_ops' && (
+        <ErpDeliveryRouteCodHub
+          state={state}
+          onStateChange={onStateChange}
+          onNavigateModule={onNavigateModule}
+        />
+      )}
+
       {(tab === 'control_analytics' || tab === 'process_flowcharts') && (
         <ErpAnalyticsFlowchartTab
           mode={tab}
@@ -170,6 +201,14 @@ export const ErpEnterpriseSuitePanel: React.FC<ErpEnterpriseSuitePanelProps> = (
           onStateChange={onStateChange}
           onNavigateModule={onNavigateModule}
           onOpenDetail={onOpenDetail}
+        />
+      )}
+
+      {tab === 'workflows' && (
+        <ErpWorkflowAutomationTab
+          state={state}
+          onStateChange={onStateChange}
+          onNavigateModule={onNavigateModule}
         />
       )}
 

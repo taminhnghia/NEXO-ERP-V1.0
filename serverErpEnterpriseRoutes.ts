@@ -4,6 +4,9 @@ import type {
   ErpActivityLog,
   ErpApprovalRecord,
   ErpAuditDiffEntry,
+  ErpAutomationActionType,
+  ErpAutomationRule,
+  ErpAutomationTriggerType,
   ErpBankReconLine,
   ErpBudgetControlPlan,
   ErpGuardrailMetric,
@@ -15,6 +18,7 @@ import type {
   ErpRebateProgram,
   ErpRfqRecord,
   ErpRolePermissionMatrix,
+  ErpScheduledActivity,
   ErpSubModuleId,
   ErpSuiteState,
   ErpWavePick,
@@ -25,7 +29,9 @@ import { hydrateSupplyChainState } from './serverErpSupplyChainRoutes.js';
 import { hydrateProcSalesProState } from './serverErpProcSalesProRoutes.js';
 import { hydrateWmsAcctProState } from './serverErpWmsAcctProRoutes.js';
 import { hydrateCatalogPricingState } from './serverErpCatalogPricingRoutes.js';
+import { enforceErpRoleFlag } from './serverErpRbacDemoRoutes.js';
 import { recordCashMovementFromExternal } from './serverErpCashRoutes.js';
+import { isAccountingPeriodLocked } from './serverErpStoreOmniRoutes.js';
 
 function uid(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`;
@@ -398,6 +404,7 @@ export function registerErpEnterpriseRoutes(app: express.Express, deps: ErpRoute
   };
 
   const saveFullState = (next: ErpSuiteState) => {
+    next.stateVersion = (next.stateVersion || 1) + 1;
     deps.writeJsonFile(deps.erpSuiteStateFile, next);
   };
 
@@ -537,6 +544,7 @@ export function registerErpEnterpriseRoutes(app: express.Express, deps: ErpRoute
     }
 
     const state = readFullState();
+    if (!enforceErpRoleFlag(req, res, session, state, 'canClosePeriod', 'Khóa sổ kỳ kế toán')) return;
     const actor = session.payload.fullName || 'Kế toán trưởng';
     const existingClose = (state.periodClosings || []).find((p) => p.period === period);
     if (existingClose && existingClose.lockedPeriod) {
@@ -988,6 +996,7 @@ export function registerErpEnterpriseRoutes(app: express.Express, deps: ErpRoute
     }
 
     const state = readFullState();
+    if (!enforceErpRoleFlag(req, res, session, state, 'canRecallLots', 'Khóa & Thu hồi lô hàng')) return;
     const actor = session.payload.fullName || 'Trưởng bộ phận QC';
     const matchingLots = (state.stockLots || []).filter((l) => l.lotNumber.toUpperCase() === lotNumber);
     const matchingMoves = (state.stockMoves || []).filter((m) => m.lotNumber.toUpperCase() === lotNumber);
@@ -1236,6 +1245,61 @@ export function registerErpEnterpriseRoutes(app: express.Express, deps: ErpRoute
     res.status(201).json({ ok: true, budget: rec, state });
   });
 
+  app.post('/api/erp/enterprise/period-close/reopen', (req, res) => {
+    const session = deps.requireManagerSession(req, res);
+    if (!session) return;
+    const period = clampStr(req.body?.period, 7);
+    const reason = clampStr(req.body?.reason, 220);
+    if (!/^\d{4}-\d{2}$/.test(period)) {
+      res.status(400).json({ error: 'Định dạng kỳ kế toán không hợp lệ (YYYY-MM).' });
+      return;
+    }
+    if (reason.length < 5) {
+      res.status(400).json({ error: 'Bắt buộc nhập lý do mở khóa kỳ kế toán (tối thiểu 5 ký tự) để lưu vết Kiểm toán.' });
+      return;
+    }
+    const state = readFullState();
+    if (!enforceErpRoleFlag(req, res, session, state, 'canClosePeriod', 'Mở khóa kỳ kế toán')) return;
+    const actor = session.payload.fullName || 'Giám đốc Tài chính';
+    let changed = false;
+    for (const p of state.periodClosings || []) {
+      if (p.period === period && p.lockedPeriod) {
+        p.lockedPeriod = false;
+        changed = true;
+      }
+    }
+    for (const ap of state.accountingPeriods || []) {
+      if (ap.period === period && ap.status === 'locked') {
+        ap.status = 'open';
+        ap.note = `Mở khóa lại bởi ${actor}: ${reason}`;
+        changed = true;
+      }
+    }
+    if (!changed) {
+      res.status(400).json({ error: `Kỳ ${period} hiện đang ở trạng thái mở.` });
+      return;
+    }
+    appendLog(
+      state,
+      'accounting_gl',
+      `UNLOCK-${period}`,
+      actor,
+      `Mở khóa lại kỳ kế toán ${period} — Lý do: ${reason}`
+    );
+    appendAuditDiff(state, {
+      actorName: actor,
+      module: 'enterprise_suite',
+      recordCode: `KY-${period}`,
+      action: 'Mở khóa Kỳ Kế toán (Manager Override)',
+      field: 'accountingPeriod.status',
+      oldValue: 'locked',
+      newValue: `open · Lý do: ${reason}`,
+      severity: 'critical',
+    });
+    saveFullState(state);
+    res.json({ ok: true, period, state });
+  });
+
   app.post('/api/erp/enterprise/bank/import-match', (req, res) => {
     const session = deps.requireMemberSession(req, res);
     if (!session) return;
@@ -1251,31 +1315,59 @@ export function registerErpEnterpriseRoutes(app: express.Express, deps: ErpRoute
     const today = todayStr();
     const openDebts = (state.debtEntries || []).filter((d) => d.status !== 'paid' && d.remainingAmountVnd > 0);
     const recons = state.bankReconciliations || [];
+    const existingRefs = new Set(recons.map((r) => r.code.trim().toUpperCase()));
     let matchedCount = 0;
+    let skippedDuplicateCount = 0;
+    let skippedLockedCount = 0;
     let totalMatchedVnd = 0;
 
-    for (const raw of rawLines.slice(0, 50)) {
+    for (const raw of rawLines.slice(0, 80)) {
       const date = clampStr(raw.date, 20) || today;
       const bankRef = clampStr(raw.bankRef, 60) || `FT${Date.now().toString().slice(-6)}`;
+      const normRef = bankRef.trim().toUpperCase();
+      if (existingRefs.has(normRef)) {
+        skippedDuplicateCount += 1;
+        continue;
+      }
+      if (isAccountingPeriodLocked(state, date)) {
+        skippedLockedCount += 1;
+        continue;
+      }
+      existingRefs.add(normRef);
+
       const description = clampStr(raw.description, 220);
       const direction: 'in' | 'out' = raw.direction === 'out' ? 'out' : 'in';
       const amountVnd = Math.round(clampNum(raw.amountVnd, 0));
       if (amountVnd <= 0) continue;
 
+      const explicitDebtId = clampStr(raw.matchedDebtId, 60);
       const upperDesc = description.toUpperCase();
-      // Auto-match against open AR 131 (direction === 'in') or AP 331 (direction === 'out')
-      const debtMatch = openDebts.find((d) => {
-        if (d.status === 'paid' || d.remainingAmountVnd <= 0) return false;
-        if (direction === 'in' && d.type !== 'receivable') return false;
-        if (direction === 'out' && d.type !== 'payable') return false;
-        const codeHit =
-          upperDesc.includes(d.code.toUpperCase()) ||
-          (d.sourceDocCode && upperDesc.includes(d.sourceDocCode.toUpperCase()));
-        const nameHit =
-          d.partnerName.length >= 4 && upperDesc.includes(d.partnerName.toUpperCase().slice(0, 12));
-        const amountClose = Math.abs(d.remainingAmountVnd - amountVnd) <= 5000;
-        return codeHit || (nameHit && amountClose) || amountClose;
-      });
+      // Honor explicit manual override from preview first; otherwise auto-match VietQR/code/name/amount
+      let debtMatch = explicitDebtId
+        ? openDebts.find(
+            (d) =>
+              d.id === explicitDebtId &&
+              d.status !== 'paid' &&
+              d.remainingAmountVnd > 0 &&
+              ((direction === 'in' && d.type === 'receivable') ||
+                (direction === 'out' && d.type === 'payable'))
+          )
+        : undefined;
+
+      if (!debtMatch && explicitDebtId !== '__NONE__') {
+        debtMatch = openDebts.find((d) => {
+          if (d.status === 'paid' || d.remainingAmountVnd <= 0) return false;
+          if (direction === 'in' && d.type !== 'receivable') return false;
+          if (direction === 'out' && d.type !== 'payable') return false;
+          const codeHit =
+            upperDesc.includes(d.code.toUpperCase()) ||
+            (d.sourceDocCode && upperDesc.includes(d.sourceDocCode.toUpperCase()));
+          const nameHit =
+            d.partnerName.length >= 4 && upperDesc.includes(d.partnerName.toUpperCase().slice(0, 12));
+          const amountClose = Math.abs(d.remainingAmountVnd - amountVnd) <= 5000;
+          return codeHit || (nameHit && amountClose) || amountClose;
+        });
+      }
 
       let jeCode: string | undefined;
       if (debtMatch) {
@@ -1376,7 +1468,7 @@ export function registerErpEnterpriseRoutes(app: express.Express, deps: ErpRoute
       'accounting_gl',
       `SK-${today.slice(5)}`,
       actor,
-      `Import & Auto-Match sao kê ngân hàng: Khớp tự động ${matchedCount}/${rawLines.length} dòng (${totalMatchedVnd.toLocaleString('vi-VN')} đ).`
+      `Import & Auto-Match sao kê ngân hàng: Khớp ${matchedCount}/${rawLines.length} dòng (${totalMatchedVnd.toLocaleString('vi-VN')} đ)${skippedDuplicateCount > 0 ? ` · Bỏ qua ${skippedDuplicateCount} mã trùng` : ''}${skippedLockedCount > 0 ? ` · Chặn ${skippedLockedCount} dòng kỳ đã khóa` : ''}.`
     );
     appendAuditDiff(state, {
       actorName: actor,
@@ -1385,12 +1477,461 @@ export function registerErpEnterpriseRoutes(app: express.Express, deps: ErpRoute
       action: 'Đối soát sao kê Ngân hàng tự động',
       field: 'bankReconciliations',
       oldValue: `${rawLines.length} dòng import`,
-      newValue: `Khớp ${matchedCount} dòng (${totalMatchedVnd.toLocaleString('vi-VN')} đ)`,
+      newValue: `Khớp ${matchedCount} dòng (${totalMatchedVnd.toLocaleString('vi-VN')} đ) · Trùng: ${skippedDuplicateCount}`,
       severity: 'info',
     });
 
     saveFullState(state);
-    res.status(201).json({ ok: true, matchedCount, totalMatchedVnd, state });
+    res.status(201).json({
+      ok: true,
+      matchedCount,
+      skippedDuplicateCount,
+      skippedLockedCount,
+      totalMatchedVnd,
+      state,
+    });
+  });
+
+  // =========================================================================
+  // PILLAR 7: NO-CODE WORKFLOW AUTOMATION STUDIO (WHEN -> IF -> THEN ENGINE)
+  // =========================================================================
+  app.post('/api/erp/enterprise/workflows/rules', (req, res) => {
+    const session = deps.requireManagerSession(req, res);
+    if (!session) return;
+    const body = req.body ?? {};
+    const name = clampStr(body.name, 140);
+    if (!name) {
+      res.status(400).json({ error: 'Vui lòng nhập tên quy tắc tự động hóa.' });
+      return;
+    }
+    const validTriggers: ErpAutomationTriggerType[] = [
+      'so_amount_over',
+      'so_discount_over',
+      'overdue_ar_days',
+      'near_expiry_days',
+      'low_stock_minmax',
+      'cash_over_float',
+      'high_food_cost',
+    ];
+    const validActions: ErpAutomationActionType[] = [
+      'create_l2_approval',
+      'create_followup_task',
+      'create_clearance_approval',
+      'create_draft_rfq',
+      'notify_remit',
+      'flag_reorder',
+      'alert_manager',
+    ];
+    const triggerType: ErpAutomationTriggerType = validTriggers.includes(body.triggerType)
+      ? body.triggerType
+      : 'so_amount_over';
+    const actionType: ErpAutomationActionType = validActions.includes(body.actionType)
+      ? body.actionType
+      : 'create_l2_approval';
+
+    const state = readFullState();
+    const actor = session.payload.fullName || 'Quản trị Hệ thống';
+    const newRule: ErpAutomationRule = {
+      id: uid('wf'),
+      name,
+      triggerType,
+      thresholdValue: clampNum(body.thresholdValue, 1, 5_000_000_000),
+      actionType,
+      description: clampStr(body.description, 220) || undefined,
+      active: true,
+      triggerCount: 0,
+    };
+    state.automationRules = [newRule, ...(state.automationRules || [])].slice(0, 60);
+    appendAuditDiff(state, {
+      actorName: actor,
+      module: 'enterprise_suite',
+      recordCode: newRule.id.toUpperCase(),
+      action: 'Tạo quy tắc Tự động hóa No-Code',
+      field: 'automationRules',
+      oldValue: '—',
+      newValue: `${newRule.name} (${triggerType} ≥ ${newRule.thresholdValue} → ${actionType})`,
+      severity: 'info',
+    });
+    saveFullState(state);
+    res.status(201).json({ ok: true, rule: newRule, state });
+  });
+
+  app.patch('/api/erp/enterprise/workflows/rules/:id/toggle', (req, res) => {
+    const session = deps.requireManagerSession(req, res);
+    if (!session) return;
+    const state = readFullState();
+    const rule = (state.automationRules || []).find((r) => r.id === req.params.id);
+    if (!rule) {
+      res.status(404).json({ error: 'Không tìm thấy quy tắc tự động hóa.' });
+      return;
+    }
+    const prev = rule.active;
+    rule.active = typeof req.body?.active === 'boolean' ? req.body.active : !rule.active;
+    appendAuditDiff(state, {
+      actorName: session.payload.fullName || 'Quản trị',
+      module: 'enterprise_suite',
+      recordCode: rule.id.toUpperCase(),
+      action: `Chuyển trạng thái Luật "${rule.name}"`,
+      field: 'active',
+      oldValue: prev ? 'Bật' : 'Tắt',
+      newValue: rule.active ? 'Bật' : 'Tắt',
+      severity: 'info',
+    });
+    saveFullState(state);
+    res.json({ ok: true, rule, state });
+  });
+
+  app.delete('/api/erp/enterprise/workflows/rules/:id', (req, res) => {
+    const session = deps.requireManagerSession(req, res);
+    if (!session) return;
+    const state = readFullState();
+    const existing = (state.automationRules || []).find((r) => r.id === req.params.id);
+    if (!existing) {
+      res.status(404).json({ error: 'Không tìm thấy quy tắc cần xóa.' });
+      return;
+    }
+    state.automationRules = (state.automationRules || []).filter((r) => r.id !== req.params.id);
+    appendAuditDiff(state, {
+      actorName: session.payload.fullName || 'Quản trị',
+      module: 'enterprise_suite',
+      recordCode: existing.id.toUpperCase(),
+      action: 'Xóa quy tắc Tự động hóa',
+      field: 'automationRules',
+      oldValue: existing.name,
+      newValue: 'Đã xóa',
+      severity: 'warning',
+    });
+    saveFullState(state);
+    res.json({ ok: true, state });
+  });
+
+  app.post('/api/erp/enterprise/workflows/evaluate', (req, res) => {
+    const session = deps.requireMemberSession(req, res);
+    if (!session) return;
+    const dryRun = Boolean(req.body?.dryRun);
+    const ruleIdFilter = clampStr(req.body?.ruleId, 60);
+    const state = readFullState();
+    const actor = session.payload.fullName || 'Workflow Engine';
+    const nowIso = new Date().toISOString();
+    const today = todayStr();
+    const todayMs = new Date(`${today}T00:00:00`).getTime();
+
+    const activeRules = (state.automationRules || []).filter(
+      (r) => r.active && (!ruleIdFilter || r.id === ruleIdFilter)
+    );
+
+    const evaluations: Array<{
+      ruleId: string;
+      ruleName: string;
+      triggerType: ErpAutomationTriggerType;
+      actionType: ErpAutomationActionType;
+      matchedCount: number;
+      createdActions: string[];
+      samples: Array<{ refCode: string; label: string; metricText: string }>;
+    }> = [];
+
+    let totalActionsCreated = 0;
+
+    for (const rule of activeRules) {
+      const samples: Array<{ refCode: string; label: string; metricText: string }> = [];
+      const createdActions: string[] = [];
+
+      if (rule.triggerType === 'so_amount_over') {
+        const hits = (state.salesOrders || []).filter(
+          (so) => so.status !== 'cancelled' && so.totalVnd >= rule.thresholdValue
+        );
+        for (const so of hits.slice(0, 8)) {
+          samples.push({
+            refCode: so.code,
+            label: `${so.code} · ${so.customerName}`,
+            metricText: `${so.totalVnd.toLocaleString('vi-VN')} đ`,
+          });
+          if (!dryRun) {
+            if (rule.actionType === 'create_l2_approval' || rule.actionType === 'create_clearance_approval') {
+              const dup = (state.approvals || []).some(
+                (a) => a.title.includes(so.code) && a.status.startsWith('pending')
+              );
+              if (!dup) {
+                const code = `PD-WF-${String((state.approvals || []).length + 1).padStart(3, '0')}`;
+                const apr: ErpApprovalRecord = {
+                  id: uid('apr'),
+                  code,
+                  category: 'contract',
+                  title: `[Workflow] Phê duyệt cấp 2 đơn ${so.code} (${so.customerName})`,
+                  requesterName: actor,
+                  department: 'Kinh doanh & Kiểm soát Rủi ro',
+                  amountVnd: so.totalVnd,
+                  neededByDate: today,
+                  description: `Kích hoạt bởi luật "${rule.name}": Giá trị đơn ${so.totalVnd.toLocaleString('vi-VN')} đ ≥ ngưỡng ${rule.thresholdValue.toLocaleString('vi-VN')} đ.`,
+                  approverLevel1: 'Trưởng phòng Kinh doanh',
+                  approverLevel2: 'Giám đốc Tài chính / CEO',
+                  status: 'pending_l1',
+                  decisionNotes: [],
+                  createdAt: nowIso,
+                };
+                state.approvals = [apr, ...(state.approvals || [])].slice(0, 300);
+                createdActions.push(`Tạo phiếu duyệt ${code} cho ${so.code}`);
+                totalActionsCreated += 1;
+              }
+            } else if (rule.actionType === 'create_followup_task' || rule.actionType === 'alert_manager') {
+              const dup = (state.scheduledActivities || []).some(
+                (t) => t.recordCode === so.code && t.status === 'open' && t.summary.includes('[Workflow]')
+              );
+              if (!dup) {
+                const act: ErpScheduledActivity = {
+                  id: uid('act'),
+                  module: 'sales_fmcg',
+                  recordId: so.id,
+                  recordCode: so.code,
+                  activityType: 'todo',
+                  summary: `[Workflow] Kiểm tra & xác nhận đơn giá trị cao ${so.code} (${so.totalVnd.toLocaleString('vi-VN')} đ)`,
+                  dueDate: today,
+                  assigneeName: actor,
+                  status: 'open',
+                  createdBy: actor,
+                  createdAt: nowIso,
+                };
+                state.scheduledActivities = [act, ...(state.scheduledActivities || [])].slice(0, 300);
+                createdActions.push(`Tạo việc theo dõi cho ${so.code}`);
+                totalActionsCreated += 1;
+              }
+            }
+          }
+        }
+      } else if (rule.triggerType === 'so_discount_over') {
+        const hits = (state.salesOrders || []).filter(
+          (so) =>
+            so.status !== 'cancelled' &&
+            so.lines.some((ln) => (ln.discountPct || 0) > rule.thresholdValue)
+        );
+        for (const so of hits.slice(0, 8)) {
+          const maxDisc = Math.max(...so.lines.map((l) => l.discountPct || 0));
+          samples.push({
+            refCode: so.code,
+            label: `${so.code} · ${so.customerName}`,
+            metricText: `Chiết khấu ${maxDisc}% > ${rule.thresholdValue}%`,
+          });
+          if (!dryRun) {
+            const dup = (state.approvals || []).some(
+              (a) => a.title.includes(so.code) && a.title.includes('chiết khấu')
+            );
+            if (!dup) {
+              const code = `PD-CK-${String((state.approvals || []).length + 1).padStart(3, '0')}`;
+              const apr: ErpApprovalRecord = {
+                id: uid('apr'),
+                code,
+                category: 'expense',
+                title: `[Workflow] Trình duyệt ngoại lệ chiết khấu ${maxDisc}% — ${so.code}`,
+                requesterName: actor,
+                department: 'Kinh doanh',
+                amountVnd: so.discountVnd || so.totalVnd,
+                neededByDate: today,
+                description: `Đơn ${so.code} (${so.customerName}) có dòng chiết khấu ${maxDisc}% vượt trần ${rule.thresholdValue}%.`,
+                approverLevel1: 'Giám đốc Kinh doanh',
+                status: 'pending_l1',
+                decisionNotes: [],
+                createdAt: nowIso,
+              };
+              state.approvals = [apr, ...(state.approvals || [])].slice(0, 300);
+              createdActions.push(`Tạo phiếu duyệt CK ${code} (${so.code})`);
+              totalActionsCreated += 1;
+            }
+          }
+        }
+      } else if (rule.triggerType === 'overdue_ar_days') {
+        const hits = (state.debtEntries || []).filter((d) => {
+          if (d.type !== 'receivable' || d.status === 'paid' || d.remainingAmountVnd <= 0) return false;
+          const od = Math.floor((todayMs - new Date(`${d.dueDate}T00:00:00`).getTime()) / 86400_000);
+          return od >= rule.thresholdValue;
+        });
+        for (const d of hits.slice(0, 8)) {
+          const od = Math.floor((todayMs - new Date(`${d.dueDate}T00:00:00`).getTime()) / 86400_000);
+          samples.push({
+            refCode: d.code,
+            label: `${d.code} · ${d.partnerName}`,
+            metricText: `Quá hạn ${od} ngày · ${d.remainingAmountVnd.toLocaleString('vi-VN')} đ`,
+          });
+          if (!dryRun) {
+            const dup = (state.scheduledActivities || []).some(
+              (t) => t.recordCode === d.code && t.status === 'open' && t.summary.includes('Đòi nợ')
+            );
+            if (!dup) {
+              const act: ErpScheduledActivity = {
+                id: uid('act'),
+                module: 'accounting_gl',
+                recordId: d.id,
+                recordCode: d.code,
+                activityType: 'call',
+                summary: `[Workflow] Đòi nợ quá hạn ${od}d — ${d.partnerName} (${d.remainingAmountVnd.toLocaleString('vi-VN')} đ)`,
+                dueDate: today,
+                assigneeName: actor,
+                status: 'open',
+                createdBy: actor,
+                createdAt: nowIso,
+              };
+              state.scheduledActivities = [act, ...(state.scheduledActivities || [])].slice(0, 300);
+              createdActions.push(`Tạo lịch gọi đòi nợ ${d.code}`);
+              totalActionsCreated += 1;
+            }
+          }
+        }
+      } else if (rule.triggerType === 'near_expiry_days') {
+        const cutoffMs = todayMs + rule.thresholdValue * 86400_000;
+        const hits = (state.stockLots || []).filter(
+          (l) => l.qtyOnHand > 0 && l.expiryDate && new Date(`${l.expiryDate}T00:00:00`).getTime() <= cutoffMs
+        );
+        for (const l of hits.slice(0, 8)) {
+          samples.push({
+            refCode: l.lotNumber,
+            label: `${l.lotNumber} · ${l.productName}`,
+            metricText: `HSD ${l.expiryDate} · Tồn ${l.qtyOnHand} ${l.unit}`,
+          });
+          if (!dryRun && (rule.actionType === 'create_clearance_approval' || rule.actionType === 'create_l2_approval')) {
+            const dup = (state.approvals || []).some((a) => a.title.includes(l.lotNumber));
+            if (!dup) {
+              const code = `PD-HSD-${String((state.approvals || []).length + 1).padStart(3, '0')}`;
+              const apr: ErpApprovalRecord = {
+                id: uid('apr'),
+                code,
+                category: 'expense',
+                title: `[Workflow] Xả hàng KM Lô cận date ${l.lotNumber} (${l.productName})`.slice(0, 160),
+                requesterName: actor,
+                department: 'Kho vận WMS',
+                amountVnd: Math.round(l.qtyOnHand * l.unitCostVnd),
+                neededByDate: today,
+                description: `Tự động tạo từ luật "${rule.name}": Tồn ${l.qtyOnHand} ${l.unit}, HSD ${l.expiryDate}.`,
+                approverLevel1: 'Quản lý Vận hành',
+                status: 'pending_l1',
+                decisionNotes: [],
+                createdAt: nowIso,
+              };
+              state.approvals = [apr, ...(state.approvals || [])].slice(0, 300);
+              createdActions.push(`Tạo phiếu duyệt xả lô ${code}`);
+              totalActionsCreated += 1;
+            }
+          }
+        }
+      } else if (rule.triggerType === 'low_stock_minmax') {
+        const bySku = new Map<string, number>();
+        for (const l of state.stockLots || []) {
+          if (l.qtyOnHand <= 0) continue;
+          if (l.expiryDate && l.expiryDate < today) continue;
+          bySku.set(l.sku, (bySku.get(l.sku) || 0) + l.qtyOnHand);
+        }
+        const hits = (state.productCatalog || []).filter(
+          (p) => p.productType !== 'service' && (bySku.get(p.sku) || 0) < Math.max(p.minStockQty, rule.thresholdValue)
+        );
+        for (const p of hits.slice(0, 6)) {
+          const curQty = bySku.get(p.sku) || 0;
+          samples.push({
+            refCode: p.sku,
+            label: `${p.sku} · ${p.name}`,
+            metricText: `Tồn ${curQty} < ngưỡng ${Math.max(p.minStockQty, rule.thresholdValue)} ${p.unit}`,
+          });
+          if (!dryRun && (rule.actionType === 'create_draft_rfq' || rule.actionType === 'flag_reorder')) {
+            const dup = (state.rfqs || []).some(
+              (r) => r.sku === p.sku && (r.status === 'comparing' || r.status === 'po_issued')
+            );
+            if (!dup) {
+              const orderQty = Math.max(p.minStockQty * 2 - curQty, 20);
+              const poCode = `RFQ-WF-${String((state.rfqs || []).length + 1).padStart(3, '0')}`;
+              const rfq: ErpRfqRecord = {
+                id: uid('rfq'),
+                code: poCode,
+                itemName: p.name,
+                sku: p.sku,
+                requestedQty: orderQty,
+                unit: p.unit,
+                quotes: [
+                  {
+                    id: uid('q'),
+                    vendorName: p.defaultVendor || 'Nhà cung cấp tiêu chuẩn',
+                    unitPriceVnd: p.standardCostVnd || 50_000,
+                    leadTimeDays: 4,
+                    paymentTerms: 'Công nợ 15 ngày',
+                    selected: true,
+                  },
+                ],
+                vendorName: p.defaultVendor || 'Nhà cung cấp tiêu chuẩn',
+                poQty: orderQty,
+                poUnitPriceVnd: p.standardCostVnd || 50_000,
+                receivedQty: 0,
+                vendorBillQty: 0,
+                vendorBillAmountVnd: 0,
+                threeWayStatus: 'pending',
+                status: 'comparing',
+                totalVnd: Math.round(orderQty * (p.standardCostVnd || 50_000)),
+                warehouseId: (state.warehouses || [])[0]?.id,
+                createdAt: nowIso,
+              };
+              state.rfqs = [rfq, ...(state.rfqs || [])].slice(0, 200);
+              createdActions.push(`Tạo RFQ nháp ${poCode} (${p.sku} × ${orderQty})`);
+              totalActionsCreated += 1;
+            }
+          }
+        }
+      } else if (rule.triggerType === 'cash_over_float') {
+        const hits = (state.cashVaults || []).filter((v) => v.currentBalanceVnd > rule.thresholdValue);
+        for (const v of hits) {
+          samples.push({
+            refCode: v.code,
+            label: `${v.code} · ${v.name}`,
+            metricText: `Tồn két ${v.currentBalanceVnd.toLocaleString('vi-VN')} đ`,
+          });
+        }
+      }
+
+      if (!dryRun) {
+        rule.lastRunAt = nowIso;
+        if (samples.length > 0) {
+          rule.triggerCount += 1;
+          rule.lastRunSummary = `Khớp ${samples.length} bản ghi${createdActions.length > 0 ? ` · Đã thực thi ${createdActions.length} hành động` : ' (đã có phiếu theo dõi)'}.`;
+        } else {
+          rule.lastRunSummary = 'Không có bản ghi vi phạm ngưỡng ở lần quét gần nhất.';
+        }
+      }
+
+      evaluations.push({
+        ruleId: rule.id,
+        ruleName: rule.name,
+        triggerType: rule.triggerType,
+        actionType: rule.actionType,
+        matchedCount: samples.length,
+        createdActions,
+        samples,
+      });
+    }
+
+    if (!dryRun) {
+      const totalMatched = evaluations.reduce((s, e) => s + e.matchedCount, 0);
+      appendLog(
+        state,
+        'enterprise_suite',
+        `WF-RUN`,
+        actor,
+        `Chạy bộ máy Tự động hóa (${activeRules.length} luật): phát hiện ${totalMatched} bản ghi, thực thi ${totalActionsCreated} hành động mới.`
+      );
+      appendAuditDiff(state, {
+        actorName: actor,
+        module: 'enterprise_suite',
+        recordCode: `WF-${today}`,
+        action: 'Chạy Bộ máy Workflow No-Code',
+        field: 'automationRules.evaluate',
+        oldValue: `${activeRules.length} luật kích hoạt`,
+        newValue: `Khớp ${totalMatched} bản ghi · Tạo ${totalActionsCreated} hành động`,
+        severity: totalActionsCreated > 0 ? 'info' : 'info',
+      });
+      saveFullState(state);
+    }
+
+    res.json({
+      ok: true,
+      dryRun,
+      totalMatched: evaluations.reduce((s, e) => s + e.matchedCount, 0),
+      totalActionsCreated,
+      evaluations,
+      state: dryRun ? undefined : state,
+    });
   });
 
   // =========================================================================

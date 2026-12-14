@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -50,28 +50,36 @@ import type {
 import { memberAuthFetch } from '../utils/memberAuth';
 import { safeReadApiJson } from '../utils/safeApiJson';
 import { fetchErpCloudSnapshot, saveErpCloudSnapshot } from '../services/erpCloudSync';
+import { COMPANY_DEMO_ACCOUNTS } from '../data/erpCompanyOrgMatrix';
+import {
+  getActiveDemoRoleId,
+  isModuleAllowedForRbac,
+  resolveEffectiveErpRbac,
+  setActiveDemoRoleId,
+  subscribeDemoRoleChange,
+} from '../utils/erpRbacContext';
 import { MobileModulePicker, type MobilePickerGroup } from './ui/CompactTabBar';
-import { ErpCoreModulesPanel } from './erp/ErpCoreModulesPanel';
-import { ErpIndustryModulesPanel } from './erp/ErpIndustryModulesPanel';
-import { ErpCollabModulesPanel } from './erp/ErpCollabModulesPanel';
-import { ErpGovernanceModulesPanel } from './erp/ErpGovernanceModulesPanel';
-import { ErpOpsExtendedPanel } from './erp/ErpOpsExtendedPanel';
-import { ErpDigitalModulesPanel } from './erp/ErpDigitalModulesPanel';
-import { ErpSalesFmcgPanel } from './erp/ErpSalesFmcgPanel';
-import { ErpWarehouseWmsPanel } from './erp/ErpWarehouseWmsPanel';
-import { ErpCashTreasuryPanel } from './erp/ErpCashTreasuryPanel';
-import { ErpChainOpsPanel } from './erp/ErpChainOpsPanel';
-import { ErpRetailLoyaltyPanel } from './erp/ErpRetailLoyaltyPanel';
-import { ErpChainFinancePanel } from './erp/ErpChainFinancePanel';
-import { ErpStoreOpsPanel } from './erp/ErpStoreOpsPanel';
-import { ErpOmnichannelTaxPanel } from './erp/ErpOmnichannelTaxPanel';
-import { ErpDmsFranchisePanel } from './erp/ErpDmsFranchisePanel';
-import { ErpPowerGovernancePanel } from './erp/ErpPowerGovernancePanel';
-import { ErpEnterpriseSuitePanel } from './erp/ErpEnterpriseSuitePanel';
-import { ErpNexoTier1SuitePanel } from './erp/ErpNexoTier1SuitePanel';
-import { ErpNexoFrontierSuitePanel } from './erp/ErpNexoFrontierSuitePanel';
-import { ErpNexoApexSuitePanel } from './erp/ErpNexoApexSuitePanel';
-import { ErpNexoHorizonSuitePanel } from './erp/ErpNexoHorizonSuitePanel';
+const ErpCoreModulesPanel = lazy(() => import('./erp/ErpCoreModulesPanel').then((m) => ({ default: m.ErpCoreModulesPanel })));
+const ErpIndustryModulesPanel = lazy(() => import('./erp/ErpIndustryModulesPanel').then((m) => ({ default: m.ErpIndustryModulesPanel })));
+const ErpCollabModulesPanel = lazy(() => import('./erp/ErpCollabModulesPanel').then((m) => ({ default: m.ErpCollabModulesPanel })));
+const ErpGovernanceModulesPanel = lazy(() => import('./erp/ErpGovernanceModulesPanel').then((m) => ({ default: m.ErpGovernanceModulesPanel })));
+const ErpOpsExtendedPanel = lazy(() => import('./erp/ErpOpsExtendedPanel').then((m) => ({ default: m.ErpOpsExtendedPanel })));
+const ErpDigitalModulesPanel = lazy(() => import('./erp/ErpDigitalModulesPanel').then((m) => ({ default: m.ErpDigitalModulesPanel })));
+const ErpSalesFmcgPanel = lazy(() => import('./erp/ErpSalesFmcgPanel').then((m) => ({ default: m.ErpSalesFmcgPanel })));
+const ErpWarehouseWmsPanel = lazy(() => import('./erp/ErpWarehouseWmsPanel').then((m) => ({ default: m.ErpWarehouseWmsPanel })));
+const ErpCashTreasuryPanel = lazy(() => import('./erp/ErpCashTreasuryPanel').then((m) => ({ default: m.ErpCashTreasuryPanel })));
+const ErpChainOpsPanel = lazy(() => import('./erp/ErpChainOpsPanel').then((m) => ({ default: m.ErpChainOpsPanel })));
+const ErpRetailLoyaltyPanel = lazy(() => import('./erp/ErpRetailLoyaltyPanel').then((m) => ({ default: m.ErpRetailLoyaltyPanel })));
+const ErpChainFinancePanel = lazy(() => import('./erp/ErpChainFinancePanel').then((m) => ({ default: m.ErpChainFinancePanel })));
+const ErpStoreOpsPanel = lazy(() => import('./erp/ErpStoreOpsPanel').then((m) => ({ default: m.ErpStoreOpsPanel })));
+const ErpOmnichannelTaxPanel = lazy(() => import('./erp/ErpOmnichannelTaxPanel').then((m) => ({ default: m.ErpOmnichannelTaxPanel })));
+const ErpDmsFranchisePanel = lazy(() => import('./erp/ErpDmsFranchisePanel').then((m) => ({ default: m.ErpDmsFranchisePanel })));
+const ErpPowerGovernancePanel = lazy(() => import('./erp/ErpPowerGovernancePanel').then((m) => ({ default: m.ErpPowerGovernancePanel })));
+const ErpEnterpriseSuitePanel = lazy(() => import('./erp/ErpEnterpriseSuitePanel').then((m) => ({ default: m.ErpEnterpriseSuitePanel })));
+const ErpNexoTier1SuitePanel = lazy(() => import('./erp/ErpNexoTier1SuitePanel').then((m) => ({ default: m.ErpNexoTier1SuitePanel })));
+const ErpNexoFrontierSuitePanel = lazy(() => import('./erp/ErpNexoFrontierSuitePanel').then((m) => ({ default: m.ErpNexoFrontierSuitePanel })));
+const ErpNexoApexSuitePanel = lazy(() => import('./erp/ErpNexoApexSuitePanel').then((m) => ({ default: m.ErpNexoApexSuitePanel })));
+const ErpNexoHorizonSuitePanel = lazy(() => import('./erp/ErpNexoHorizonSuitePanel').then((m) => ({ default: m.ErpNexoHorizonSuitePanel })));
 import { ERP_QUICK_CREATE_LABEL, ErpQuickCreateModal } from './erp/ErpQuickCreateModal';
 import { ErpCommandPalette } from './erp/ErpCommandPalette';
 import { ErpRecordDetailDrawer, type ErpDetailTarget } from './erp/ErpRecordDetailDrawer';
@@ -729,15 +737,43 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
     };
   }, [desktopMenuOpen]);
 
+  const [demoRoleTick, setDemoRoleTick] = useState(0);
+  useEffect(() => {
+    return subscribeDemoRoleChange(() => {
+      setDemoRoleTick((t) => t + 1);
+      void loadState(true);
+    });
+  }, [loadState]);
+
+  const effectiveRbac = useMemo(
+    () => resolveEffectiveErpRbac(state, isManager),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [state, isManager, demoRoleTick]
+  );
+
+  const effectiveIsManager = useMemo(() => {
+    if (!effectiveRbac.isDemoImpersonating) return isManager;
+    return Boolean(
+      effectiveRbac.canApproveOrders ||
+        effectiveRbac.canClosePeriod ||
+        effectiveRbac.roleId === 'ceo' ||
+        effectiveRbac.roleId === 'it_admin'
+    );
+  }, [effectiveRbac, isManager]);
+
   const disabledSet = useMemo(
     () => new Set(modulesConfig.disabledModules || []),
     [modulesConfig.disabledModules]
   );
 
   const visibleModules = useMemo(() => {
-    const filtered = ERP_MODULES.filter((m) => !disabledSet.has(m.id));
+    const filtered = ERP_MODULES.filter((m) => {
+      if (disabledSet.has(m.id)) return false;
+      if (m.id === 'enterprise_suite' && effectiveRbac.isDemoImpersonating) return true;
+      return isModuleAllowedForRbac(effectiveRbac, m.id);
+    });
     return filtered.length > 0 ? filtered : ERP_MODULES;
-  }, [disabledSet]);
+  }, [disabledSet, effectiveRbac]);
 
   const effectiveActive: ErpSubModuleId = visibleModules.some((m) => m.id === activeSubModule)
     ? activeSubModule
@@ -2089,6 +2125,50 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
         </div>
       ) : state ? (
         <>
+          {(effectiveRbac.isDemoImpersonating || state.rbacCostMasked) && (
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-indigo-200 bg-indigo-50/80 px-3.5 py-2 text-xs text-indigo-950 dark:border-indigo-900/70 dark:bg-indigo-950/50 dark:text-indigo-100">
+              <div className="flex flex-wrap items-center gap-2">
+                <ShieldCheck className="h-4 w-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                <span className="font-semibold">
+                  {effectiveRbac.isDemoImpersonating
+                    ? `Đang giả lập vai trò: ${effectiveRbac.roleName}`
+                    : `Phân quyền đang áp dụng: ${effectiveRbac.roleName}`}
+                </span>
+                <span className="text-indigo-700/80 dark:text-indigo-300/80">·</span>
+                <span className="text-[11px] text-indigo-800 dark:text-indigo-200">
+                  {state.rbacCostMasked || !effectiveRbac.canViewCostAndMargin
+                    ? 'Giá vốn & Biên lợi nhuận đang được ẩn bởi máy chủ'
+                    : 'Được phép xem Giá vốn & Biên lợi nhuận'}
+                </span>
+              </div>
+              {isManager && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={getActiveDemoRoleId() || ''}
+                    onChange={(e) => setActiveDemoRoleId(e.target.value || null)}
+                    className="h-7 rounded border border-indigo-200 bg-white px-2 text-[11px] font-medium text-slate-800 dark:border-indigo-800 dark:bg-slate-900 dark:text-slate-100"
+                  >
+                    <option value="">Về tài khoản Quản trị gốc (Admin)</option>
+                    {COMPANY_DEMO_ACCOUNTS.map((acc) => (
+                      <option key={acc.roleId} value={acc.roleId}>
+                        {acc.employeeCode} — {acc.titleVi} ({acc.departmentName})
+                      </option>
+                    ))}
+                  </select>
+                  {effectiveRbac.isDemoImpersonating && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveDemoRoleId(null)}
+                      className="h-7 rounded bg-indigo-600 px-2.5 text-[11px] font-semibold text-white hover:bg-indigo-700 cursor-pointer whitespace-nowrap"
+                    >
+                      Thoát Demo
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
           <ErpModuleDashboard
             activeSubModule={effectiveActive}
             moduleTitle={activeDef.label}
@@ -2097,12 +2177,19 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
             onOpenDetail={setDetailTarget}
           />
 
+          <Suspense
+            fallback={
+              <div className="rounded-lg border border-slate-200 bg-white p-8 text-center text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-900">
+                Đang tải phân hệ {activeDef.label}...
+              </div>
+            }
+          >
           {effectiveActive === 'sales_fmcg' && (
             <ErpSalesFmcgPanel
               state={state}
               onStateChange={mergeErpState}
               onNavigateModule={onSelectSubModule}
-              isManager={isManager}
+              isManager={effectiveIsManager}
               onOpenDetail={setDetailTarget}
             />
           )}
@@ -2112,7 +2199,7 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
               state={state}
               onStateChange={mergeErpState}
               onNavigateModule={onSelectSubModule}
-              isManager={isManager}
+              isManager={effectiveIsManager}
               onOpenDetail={setDetailTarget}
             />
           )}
@@ -2122,7 +2209,7 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
               state={state}
               onStateChange={mergeErpState}
               onNavigateModule={onSelectSubModule}
-              isManager={isManager}
+              isManager={effectiveIsManager}
               currentUserName={currentUserName}
               onOpenDetail={setDetailTarget}
             />
@@ -2276,9 +2363,10 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
               activeSubModule={effectiveActive}
               state={state}
               onStateChange={mergeErpState}
-              isManager={isManager}
+              isManager={effectiveIsManager}
             />
           )}
+          </Suspense>
 
           {/* Contextual Cross-Module ERP & Workspace Interlink Footer */}
           <ErpInterlinkFooterPanel

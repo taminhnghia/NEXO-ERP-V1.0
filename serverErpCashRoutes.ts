@@ -11,6 +11,7 @@ import type {
 } from './src/types/erpTypes';
 import { getDefaultErpSuiteState, type ErpRouterDeps } from './serverErpRoutes.js';
 import { hydrateSupplyChainState } from './serverErpSupplyChainRoutes.js';
+import { isAccountingPeriodLocked } from './serverErpStoreOmniRoutes.js';
 
 function uid(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`;
@@ -513,7 +514,13 @@ export function registerErpCashRoutes(app: express.Express, deps: ErpRouterDeps)
         : 'payment_expense';
 
     const actor = session.payload.fullName || 'Thu ngân / Thủ quỹ';
-    const today = todayStr();
+    const today = clampStr(body.date, 10) || todayStr();
+    if (isAccountingPeriodLocked(state, today)) {
+      res.status(423).json({
+        error: `Kỳ kế toán ${today.slice(0, 7)} đã KHÓA SỔ. Không thể ghi nhận phiếu thu/chi vào kỳ đã khóa.`,
+      });
+      return;
+    }
     const linkedDebtId = clampStr(body.linkedDebtId, 60);
     let linkedDebtCode: string | undefined;
     let linkedDocCode: string | undefined = clampStr(body.linkedDocCode, 60) || undefined;

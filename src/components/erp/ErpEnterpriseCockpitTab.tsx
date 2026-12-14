@@ -47,7 +47,8 @@ export const ErpEnterpriseCockpitTab: React.FC<ErpEnterpriseCockpitTabProps> = (
   const todayIso = new Date().toISOString().slice(0, 10);
   const nowMs = new Date(`${todayIso}T00:00:00`).getTime();
 
-  // What-If Cashflow Simulation Sliders
+  // What-If Cashflow Simulation Sliders & Horizon
+  const [horizonDays, setHorizonDays] = useState<30 | 60 | 90>(90);
   const [arDelayDays, setArDelayDays] = useState<number>(0);
   const [salesGrowthPct, setSalesGrowthPct] = useState<number>(0);
   const [extraCapexVnd, setExtraCapexVnd] = useState<number>(0);
@@ -56,6 +57,7 @@ export const ErpEnterpriseCockpitTab: React.FC<ErpEnterpriseCockpitTabProps> = (
   const [targetCoverDays, setTargetCoverDays] = useState<number>(21);
   const [leadTimeDays, setLeadTimeDays] = useState<number>(4);
   const [selectedDemandSkus, setSelectedDemandSkus] = useState<string[]>([]);
+  const [customOrderQty, setCustomOrderQty] = useState<Record<string, number>>({});
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
@@ -351,6 +353,13 @@ export const ErpEnterpriseCockpitTab: React.FC<ErpEnterpriseCockpitTabProps> = (
       onHandBySku.set(l.sku, prev);
     }
 
+    const reservedBySku = new Map<string, number>();
+    for (const r of state.stockReservations || []) {
+      if (r.status === 'active') {
+        reservedBySku.set(r.sku, (reservedBySku.get(r.sku) || 0) + r.reservedQty);
+      }
+    }
+
     const inboundQtyBySku = new Map<string, number>();
     for (const po of state.rfqs || []) {
       if (po.status !== 'po_issued') continue;
@@ -367,18 +376,20 @@ export const ErpEnterpriseCockpitTab: React.FC<ErpEnterpriseCockpitTabProps> = (
       .filter((p) => p.productType !== 'service')
       .map((p) => {
         const stockInfo = onHandBySku.get(p.sku) || { qty: 0, nearExpiryQty: 0 };
+        const reservedQty = reservedBySku.get(p.sku) || 0;
+        const availableQty = Math.max(0, stockInfo.qty - reservedQty);
         const sold30d = soldQtyBySku.get(p.sku) || Math.max(p.minStockQty, 12);
         const dailyVelocity = Math.max(0.2, Math.round((sold30d / 30) * 10) / 10);
         const safetyStock = Math.max(p.minStockQty, Math.ceil(dailyVelocity * Math.max(3, leadTimeDays)));
         const rop = Math.ceil(dailyVelocity * leadTimeDays + safetyStock);
         const incomingQty = inboundQtyBySku.get(p.sku) || 0;
-        const netAvailable = stockInfo.qty + incomingQty;
-        const doi = dailyVelocity > 0 ? Math.round(stockInfo.qty / dailyVelocity) : 999;
+        const netAvailable = availableQty + incomingQty;
+        const doi = dailyVelocity > 0 ? Math.round(availableQty / dailyVelocity) : 999;
         const targetStock = Math.ceil(dailyVelocity * targetCoverDays + safetyStock);
         const suggestedOrderQty = netAvailable < rop ? Math.max(0, targetStock - netAvailable) : 0;
 
         let status: 'stockout_risk' | 'reorder_now' | 'overstock_expiry' | 'healthy' = 'healthy';
-        if (doi <= leadTimeDays || stockInfo.qty === 0) status = 'stockout_risk';
+        if (doi <= leadTimeDays || availableQty === 0) status = 'stockout_risk';
         else if (netAvailable < rop) status = 'reorder_now';
         else if (stockInfo.nearExpiryQty > 0 && doi > 45) status = 'overstock_expiry';
 
@@ -388,7 +399,8 @@ export const ErpEnterpriseCockpitTab: React.FC<ErpEnterpriseCockpitTabProps> = (
           unit: p.unit,
           vendorName: p.defaultVendor || 'Nhà cung cấp tiêu chuẩn',
           unitCostVnd: p.standardCostVnd,
-          onHandQty: stockInfo.qty,
+          onHandQty: availableQty,
+          reservedQty,
           incomingQty,
           nearExpiryQty: stockInfo.nearExpiryQty,
           dailyVelocity,
@@ -400,15 +412,35 @@ export const ErpEnterpriseCockpitTab: React.FC<ErpEnterpriseCockpitTabProps> = (
         };
       })
       .sort((a, b) => a.doi - b.doi);
-  }, [catalog, confirmedSos, lots, state.rfqs, todayIso, nowMs, leadTimeDays, targetCoverDays]);
+  }, [catalog, confirmedSos, lots, state.stockReservations, state.rfqs, todayIso, nowMs, leadTimeDays, targetCoverDays]);
+
+  const effectiveDemandTargets = useMemo(() => {
+    const base =
+      selectedDemandSkus.length > 0
+        ? demandRows.filter((r) => selectedDemandSkus.includes(r.sku))
+        : demandRows.filter((r) => r.suggestedOrderQty > 0);
+    return base
+      .map((r) => ({
+        ...r,
+        orderQty: Math.max(0, customOrderQty[r.sku] ?? r.suggestedOrderQty),
+      }))
+      .filter((r) => r.orderQty > 0);
+  }, [demandRows, selectedDemandSkus, customOrderQty]);
+
+  const vendorPoPreview = useMemo(() => {
+    const map = new Map<string, { vendor: string; skuCount: number; totalVnd: number }>();
+    for (const t of effectiveDemandTargets) {
+      const prev = map.get(t.vendorName) || { vendor: t.vendorName, skuCount: 0, totalVnd: 0 };
+      prev.skuCount += 1;
+      prev.totalVnd += Math.round(t.orderQty * t.unitCostVnd);
+      map.set(t.vendorName, prev);
+    }
+    return Array.from(map.values());
+  }, [effectiveDemandTargets]);
 
   const handleCreateDemandPos = async () => {
-    const targets =
-      selectedDemandSkus.length > 0
-        ? demandRows.filter((r) => selectedDemandSkus.includes(r.sku) && r.suggestedOrderQty > 0)
-        : demandRows.filter((r) => r.suggestedOrderQty > 0);
-    if (targets.length === 0) {
-      setFeedback({ kind: 'err', text: 'Hiện không có SKU nào dưới điểm đặt hàng động (ROP).' });
+    if (effectiveDemandTargets.length === 0) {
+      setFeedback({ kind: 'err', text: 'Hiện không có SKU nào có số lượng đặt mua > 0.' });
       return;
     }
     setBusy(true);
@@ -418,11 +450,11 @@ export const ErpEnterpriseCockpitTab: React.FC<ErpEnterpriseCockpitTabProps> = (
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          items: targets.map((t) => ({
+          items: effectiveDemandTargets.map((t) => ({
             sku: t.sku,
             productName: t.productName,
             unit: t.unit,
-            qty: t.suggestedOrderQty,
+            qty: t.orderQty,
             unitPriceVnd: t.unitCostVnd,
             vendorName: t.vendorName,
           })),
@@ -438,6 +470,7 @@ export const ErpEnterpriseCockpitTab: React.FC<ErpEnterpriseCockpitTabProps> = (
       } else {
         onStateChange(data.state);
         setSelectedDemandSkus([]);
+        setCustomOrderQty({});
         setFeedback({
           kind: 'ok',
           text: `Đã tạo ${data.createdCount || 1} phiếu đặt mua bổ sung theo hoạch định ROP động (xem tại phân hệ Mua hàng).`,
@@ -711,9 +744,39 @@ export const ErpEnterpriseCockpitTab: React.FC<ErpEnterpriseCockpitTabProps> = (
   }
 
   // =========================================================================
-  // FORECAST MODE: 13-WEEK ROLLING CASHFLOW + DYNAMIC DEMAND / ROP PLANNER
+  // FORECAST MODE: 30/60/90-DAY ROLLING CASHFLOW + DYNAMIC DEMAND / ROP PLANNER
   // =========================================================================
   const lowRopCount = demandRows.filter((d) => d.suggestedOrderQty > 0).length;
+  const visibleWeeksCount = horizonDays === 30 ? 5 : horizonDays === 60 ? 9 : 13;
+  const visibleForecastRows = weeklyForecast.rows.slice(0, visibleWeeksCount);
+  const firstDeficitRow = visibleForecastRows.find((r) => r.endingCashVnd < 0);
+  const minVisibleCash = Math.min(...visibleForecastRows.map((r) => r.endingCashVnd));
+
+  // SVG Chart scaling for Rolling Cashflow Projection
+  const chartW = 760;
+  const chartH = 190;
+  const padL = 54;
+  const padR = 16;
+  const padT = 18;
+  const padB = 28;
+  const maxVal = Math.max(
+    1_000_000,
+    ...visibleForecastRows.map((r) =>
+      Math.max(
+        r.endingCashVnd,
+        r.arInflowVnd + r.projectedSalesInflowVnd,
+        r.apOutflowVnd + r.opexPayrollOutflowVnd
+      )
+    )
+  );
+  const minVal = Math.min(0, minVisibleCash);
+  const valSpan = Math.max(1, maxVal - minVal);
+  const toY = (v: number) => padT + ((maxVal - v) / valSpan) * (chartH - padT - padB);
+  const zeroY = toY(0);
+  const stepX = (chartW - padL - padR) / Math.max(1, visibleForecastRows.length);
+  const linePoints = visibleForecastRows
+    .map((r, i) => `${(padL + i * stepX + stepX / 2).toFixed(1)},${toY(r.endingCashVnd).toFixed(1)}`)
+    .join(' ');
 
   return (
     <div className="space-y-5">
@@ -729,13 +792,13 @@ export const ErpEnterpriseCockpitTab: React.FC<ErpEnterpriseCockpitTabProps> = (
         </div>
       )}
 
-      {/* Section A: 13-Week Rolling Cashflow Forecast with Interactive What-If */}
+      {/* Section A: 30/60/90-Day Rolling Cashflow Forecast with Interactive What-If */}
       <div className="rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900 overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3.5 dark:border-slate-800">
           <div>
             <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
               <TrendingUp className="h-4 w-4 text-slate-600 dark:text-slate-300" />
-              Dự báo Dòng tiền 13 Tuần (Rolling Cashflow Forecast & What-If)
+              Dự báo Dòng tiền 30 / 60 / 90 Ngày (Rolling Cashflow & What-If)
             </h3>
             <p className="text-xs text-slate-500">
               Tổng hợp lịch thu AR 131, lịch trả AP 331/PO, quỹ lương & OPEX · Tồn quỹ đầu kỳ:{' '}
@@ -744,28 +807,77 @@ export const ErpEnterpriseCockpitTab: React.FC<ErpEnterpriseCockpitTabProps> = (
               </span>
             </p>
           </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setArDelayDays(0);
-                setSalesGrowthPct(0);
-                setExtraCapexVnd(0);
-              }}
-              className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              Đặt lại kịch bản
-            </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs dark:border-slate-700 dark:bg-slate-950">
+              {([30, 60, 90] as const).map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => setHorizonDays(d)}
+                  className={`rounded-md px-2.5 py-1 font-semibold transition cursor-pointer ${
+                    horizonDays === d
+                      ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+                  }`}
+                >
+                  {d} ngày
+                </button>
+              ))}
+            </div>
             <button
               type="button"
               onClick={handleExportForecastExcel}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
             >
               <Download className="h-3.5 w-3.5" />
-              Xuất Excel Dự báo
+              Xuất Excel
             </button>
           </div>
+        </div>
+
+        {/* Scenario Presets Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 py-2 text-xs dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-medium text-slate-500 mr-1">Kịch bản nhanh:</span>
+            {[
+              { label: 'Cơ sở (Base)', ar: 0, growth: 0, capex: 0 },
+              { label: 'Khách trả chậm +15d', ar: 15, growth: 0, capex: 0 },
+              { label: 'Tăng trưởng nóng +25%', ar: 5, growth: 25, capex: 40_000_000 },
+              { label: 'Sốc dòng tiền (Stress)', ar: 30, growth: -20, capex: 80_000_000 },
+            ].map((sc) => {
+              const active = arDelayDays === sc.ar && salesGrowthPct === sc.growth && extraCapexVnd === sc.capex;
+              return (
+                <button
+                  key={sc.label}
+                  type="button"
+                  onClick={() => {
+                    setArDelayDays(sc.ar);
+                    setSalesGrowthPct(sc.growth);
+                    setExtraCapexVnd(sc.capex);
+                  }}
+                  className={`rounded-md border px-2.5 py-1 text-[11px] font-medium transition cursor-pointer ${
+                    active
+                      ? 'border-slate-900 bg-slate-900 text-white dark:border-slate-100 dark:bg-slate-100 dark:text-slate-900'
+                      : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300'
+                  }`}
+                >
+                  {sc.label}
+                </button>
+              );
+            })}
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setArDelayDays(0);
+              setSalesGrowthPct(0);
+              setExtraCapexVnd(0);
+            }}
+            className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-slate-900 cursor-pointer dark:hover:text-white"
+          >
+            <RefreshCw className="h-3 w-3" />
+            Đặt lại
+          </button>
         </div>
 
         {/* What-If Simulator Controls */}
@@ -826,11 +938,110 @@ export const ErpEnterpriseCockpitTab: React.FC<ErpEnterpriseCockpitTabProps> = (
           </div>
         </div>
 
-        {weeklyForecast.deficitWeeks > 0 && (
+        {/* Visual SVG Cashflow Projection Chart */}
+        <div className="border-b border-slate-200 px-4 py-3 dark:border-slate-800">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+            <div className="flex items-center gap-4">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-sm bg-emerald-500/80" /> Tổng Dòng Thu
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-sm bg-rose-400/80" /> Tổng Dòng Chi
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-0.5 w-4 bg-indigo-600 dark:bg-indigo-400" /> Tồn quỹ cuối tuần
+              </span>
+            </div>
+            <div className="font-mono-num">
+              Đáy dòng tiền ({horizonDays} ngày):{' '}
+              <strong className={minVisibleCash < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-400'}>
+                {fmtShortVnd(minVisibleCash)}
+              </strong>
+            </div>
+          </div>
+          <svg viewBox={`0 0 ${chartW} ${chartH}`} className="w-full h-44 overflow-visible">
+            <line
+              x1={padL}
+              y1={zeroY}
+              x2={chartW - padR}
+              y2={zeroY}
+              stroke="currentColor"
+              strokeDasharray="4 3"
+              className={minVisibleCash < 0 ? 'text-rose-400' : 'text-slate-300 dark:text-slate-700'}
+            />
+            <text x={padL - 6} y={zeroY + 3} textAnchor="end" className="fill-slate-400 text-[9px] font-mono">
+              0đ
+            </text>
+            <text x={padL - 6} y={padT + 4} textAnchor="end" className="fill-slate-400 text-[9px] font-mono">
+              {fmtShortVnd(maxVal)}
+            </text>
+            {visibleForecastRows.map((r, i) => {
+              const cx = padL + i * stepX + stepX / 2;
+              const barW = Math.min(14, stepX * 0.24);
+              const totalIn = r.arInflowVnd + r.projectedSalesInflowVnd;
+              const totalOut = r.apOutflowVnd + r.opexPayrollOutflowVnd;
+              const inH = Math.max(2, zeroY - toY(totalIn));
+              const outH = Math.max(2, zeroY - toY(totalOut));
+              return (
+                <g key={r.weekNum}>
+                  <rect
+                    x={cx - barW - 1}
+                    y={zeroY - inH}
+                    width={barW}
+                    height={inH}
+                    rx={2}
+                    className="fill-emerald-500/75"
+                  />
+                  <rect
+                    x={cx + 1}
+                    y={zeroY - outH}
+                    width={barW}
+                    height={outH}
+                    rx={2}
+                    className="fill-rose-400/75"
+                  />
+                  <text
+                    x={cx}
+                    y={chartH - 8}
+                    textAnchor="middle"
+                    className="fill-slate-500 text-[9px] font-mono"
+                  >
+                    T{r.weekNum}
+                  </text>
+                </g>
+              );
+            })}
+            <polyline
+              fill="none"
+              strokeWidth={2.2}
+              points={linePoints}
+              className="stroke-indigo-600 dark:stroke-indigo-400"
+            />
+            {visibleForecastRows.map((r, i) => {
+              const cx = padL + i * stepX + stepX / 2;
+              const cy = toY(r.endingCashVnd);
+              return (
+                <circle
+                  key={`pt-${r.weekNum}`}
+                  cx={cx}
+                  cy={cy}
+                  r={3.2}
+                  className={
+                    r.endingCashVnd < 0
+                      ? 'fill-rose-600 stroke-white dark:stroke-slate-900'
+                      : 'fill-indigo-600 stroke-white dark:fill-indigo-400 dark:stroke-slate-900'
+                  }
+                  strokeWidth={1.5}
+                />
+              );
+            })}
+          </svg>
+        </div>
+
+        {firstDeficitRow && (
           <div className="flex items-center gap-2 border-b border-rose-200 bg-rose-50 px-4 py-2 text-xs font-medium text-rose-800 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">
             <AlertTriangle className="h-4 w-4 shrink-0" />
-            Cảnh báo thanh khoản: Theo kịch bản What-If hiện tại có {weeklyForecast.deficitWeeks} tuần âm quỹ (thấp
-            nhất {fmtVnd(weeklyForecast.minCashVnd)}). Nên đẩy nhanh thu hồi AR 131 hoặc giãn lịch thanh toán PO.
+            Cảnh báo thanh khoản: Dự kiến âm quỹ bắt đầu từ <strong>{firstDeficitRow.label} ({firstDeficitRow.startDate})</strong> — đáy dòng tiền {fmtVnd(minVisibleCash)}. Nên đẩy nhanh thu hồi AR 131 hoặc giãn lịch thanh toán PO.
           </div>
         )}
 
@@ -849,7 +1060,7 @@ export const ErpEnterpriseCockpitTab: React.FC<ErpEnterpriseCockpitTabProps> = (
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-              {weeklyForecast.rows.map((r) => (
+              {visibleForecastRows.map((r) => (
                 <tr key={r.weekNum} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                   <td className="px-4 py-2 font-semibold text-slate-900 dark:text-slate-100">{r.label}</td>
                   <td className="px-3 py-2 font-mono-num text-slate-500">{r.startDate}</td>
@@ -930,17 +1141,44 @@ export const ErpEnterpriseCockpitTab: React.FC<ErpEnterpriseCockpitTabProps> = (
             </label>
             <button
               type="button"
-              disabled={busy || lowRopCount === 0}
+              onClick={() => {
+                const urgent = demandRows
+                  .filter((d) => d.doi <= leadTimeDays && d.suggestedOrderQty > 0)
+                  .map((d) => d.sku);
+                setSelectedDemandSkus(urgent.length > 0 ? urgent : demandRows.filter((d) => d.suggestedOrderQty > 0).map((d) => d.sku));
+              }}
+              className="inline-flex h-8 items-center rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+            >
+              Chọn SKU thiếu gấp
+            </button>
+            <button
+              type="button"
+              disabled={busy || effectiveDemandTargets.length === 0}
               onClick={handleCreateDemandPos}
               className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-45 whitespace-nowrap cursor-pointer dark:bg-slate-100 dark:text-slate-900"
             >
               <ShoppingBag className="h-3.5 w-3.5" />
-              {selectedDemandSkus.length > 0
-                ? `Phát hành PO (${selectedDemandSkus.length} SKU chọn)`
-                : `Phát hành PO theo ROP (${lowRopCount} SKU)`}
+              Phát hành {vendorPoPreview.length || 0} PO ({effectiveDemandTargets.length} SKU)
             </button>
           </div>
         </div>
+
+        {/* Grouped-by-Vendor PO Preview Strip */}
+        {vendorPoPreview.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 bg-slate-50/70 px-4 py-2 text-[11px] text-slate-600 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-300">
+            <span className="font-semibold text-slate-800 dark:text-slate-200">
+              Dự kiến tách thành {vendorPoPreview.length} đơn PO theo Nhà cung cấp:
+            </span>
+            {vendorPoPreview.map((vp) => (
+              <span
+                key={vp.vendor}
+                className="rounded border border-slate-200 bg-white px-2 py-0.5 font-mono-num dark:border-slate-700 dark:bg-slate-900"
+              >
+                {vp.vendor} ({vp.skuCount} SKU · {fmtShortVnd(vp.totalVnd)})
+              </span>
+            ))}
+          </div>
+        )}
 
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
@@ -953,17 +1191,18 @@ export const ErpEnterpriseCockpitTab: React.FC<ErpEnterpriseCockpitTabProps> = (
                 <th className="px-3 py-2 text-right font-medium">Tốc độ/ngày</th>
                 <th className="px-3 py-2 text-right font-medium">DOI (Ngày)</th>
                 <th className="px-3 py-2 text-right font-medium">Safety / ROP</th>
-                <th className="px-3 py-2 text-right font-medium">Đề xuất đặt</th>
+                <th className="px-3 py-2 text-right font-medium">SL Đặt (Sửa trực tiếp)</th>
                 <th className="px-4 py-2 font-medium">Cảnh báo</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
               {demandRows.map((d) => {
                 const checked = selectedDemandSkus.includes(d.sku);
+                const editedQty = customOrderQty[d.sku] ?? d.suggestedOrderQty;
                 return (
                   <tr key={d.sku} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                     <td className="px-3 py-2 text-center">
-                      {d.suggestedOrderQty > 0 && (
+                      {(d.suggestedOrderQty > 0 || editedQty > 0) && (
                         <input
                           type="checkbox"
                           checked={checked}
@@ -983,7 +1222,14 @@ export const ErpEnterpriseCockpitTab: React.FC<ErpEnterpriseCockpitTabProps> = (
                       </div>
                     </td>
                     <td className="px-3 py-2 text-right font-mono-num tabular-nums">
-                      {d.onHandQty.toLocaleString('vi-VN')} {d.unit}
+                      <div>
+                        {d.onHandQty.toLocaleString('vi-VN')} {d.unit}
+                      </div>
+                      {d.reservedQty > 0 && (
+                        <div className="text-[10px] text-amber-600 dark:text-amber-400">
+                          (Đã giữ chỗ {d.reservedQty})
+                        </div>
+                      )}
                     </td>
                     <td className="px-3 py-2 text-right font-mono-num tabular-nums text-slate-500">
                       {d.incomingQty > 0 ? `+${d.incomingQty}` : '—'}
@@ -1003,8 +1249,21 @@ export const ErpEnterpriseCockpitTab: React.FC<ErpEnterpriseCockpitTabProps> = (
                     <td className="px-3 py-2 text-right font-mono-num tabular-nums text-slate-600 dark:text-slate-400">
                       {d.safetyStock} / {d.rop}
                     </td>
-                    <td className="px-3 py-2 text-right font-mono-num font-bold tabular-nums text-slate-900 dark:text-white">
-                      {d.suggestedOrderQty > 0 ? `${d.suggestedOrderQty.toLocaleString('vi-VN')} ${d.unit}` : '—'}
+                    <td className="px-3 py-2 text-right font-mono-num">
+                      <div className="inline-flex items-center justify-end gap-1">
+                        <input
+                          type="number"
+                          min={0}
+                          max={100000}
+                          value={editedQty}
+                          onChange={(e) => {
+                            const val = Math.max(0, Number(e.target.value) || 0);
+                            setCustomOrderQty((prev) => ({ ...prev, [d.sku]: val }));
+                          }}
+                          className="h-7 w-20 rounded border border-slate-200 bg-white px-2 text-right font-mono-num text-xs font-semibold tabular-nums dark:border-slate-700 dark:bg-slate-950"
+                        />
+                        <span className="text-[11px] text-slate-500">{d.unit}</span>
+                      </div>
                     </td>
                     <td className="px-4 py-2">
                       <span

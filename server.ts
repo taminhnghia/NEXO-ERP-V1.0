@@ -17,6 +17,9 @@ import { registerErpProcSalesProRoutes } from './serverErpProcSalesProRoutes.js'
 import { registerErpWmsAcctProRoutes } from './serverErpWmsAcctProRoutes.js';
 import { registerErpCatalogPricingRoutes } from './serverErpCatalogPricingRoutes.js';
 import { registerErpEnterpriseRoutes } from './serverErpEnterpriseRoutes.js';
+import { registerErpRbacDemoRoutes } from './serverErpRbacDemoRoutes.js';
+import { registerErpDeliveryOpsRoutes } from './serverErpDeliveryOpsRoutes.js';
+import { registerErpHrProfileRoutes } from './serverErpHrProfileRoutes.js';
 import { registerPosChainProRoutes } from './serverPosChainProRoutes.js';
 import { registerWms3plRoutes } from './serverWms3plRoutes.js';
 import { registerNexoTier1Routes } from './serverNexoTier1Routes.js';
@@ -20205,6 +20208,36 @@ registerErpEnterpriseRoutes(app, {
   writeJsonFile,
   requireMemberSession,
   requireManagerSession,
+});
+
+registerErpRbacDemoRoutes(app, {
+  erpSuiteStateFile: ERP_SUITE_STATE_FILE,
+  readJsonFile,
+  writeJsonFile,
+  requireMemberSession,
+  requireManagerSession,
+  readMembers,
+  writeMembers,
+  hashMemberPassword,
+});
+
+registerErpDeliveryOpsRoutes(app, {
+  erpSuiteStateFile: ERP_SUITE_STATE_FILE,
+  erpModulesConfigFile: ERP_MODULES_CONFIG_FILE,
+  readJsonFile,
+  writeJsonFile,
+  requireMemberSession,
+  requireManagerSession,
+});
+
+registerErpHrProfileRoutes(app, {
+  erpSuiteStateFile: ERP_SUITE_STATE_FILE,
+  erpModulesConfigFile: ERP_MODULES_CONFIG_FILE,
+  readJsonFile,
+  writeJsonFile,
+  requireMemberSession,
+  requireManagerSession,
+  readMembers,
 });
 
 registerMeetHttpRoutes(app, {

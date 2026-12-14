@@ -23,6 +23,10 @@ import {
   printTableQrDocument,
   printVatInvoiceDocument,
 } from '../../utils/erpPrintDocuments';
+import {
+  downloadVatInvoiceXmlNd123,
+  exportVatDeclaration01GtgtExcel,
+} from '../../utils/erpTaxXmlExport';
 import { CompactTabBar } from '../ui/CompactTabBar';
 
 interface ErpOmnichannelTaxPanelProps {
@@ -822,14 +826,24 @@ export const ErpOmnichannelTaxPanel: React.FC<ErpOmnichannelTaxPanelProps> = ({
                 className="h-8 rounded-lg border border-slate-200 bg-white px-2 font-mono text-xs dark:border-slate-700 dark:bg-slate-950"
               />
             </div>
-            <button
-              type="button"
-              onClick={handleExportVatExcel}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 cursor-pointer whitespace-nowrap"
-            >
-              <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
-              Xuất Bảng kê Thuế GTGT (.xlsx)
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleExportVatExcel}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 cursor-pointer whitespace-nowrap"
+              >
+                <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
+                Xuất Bảng kê Thuế GTGT (.xlsx)
+              </button>
+              <button
+                type="button"
+                onClick={() => exportVatDeclaration01GtgtExcel(state, vatPeriodFilter)}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white hover:bg-emerald-700 cursor-pointer whitespace-nowrap"
+              >
+                <FileSpreadsheet className="h-3.5 w-3.5" />
+                Tờ khai 01/GTGT (TT80)
+              </button>
+            </div>
           </div>
 
           <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
@@ -876,10 +890,17 @@ export const ErpOmnichannelTaxPanel: React.FC<ErpOmnichannelTaxPanelProps> = ({
                         <button
                           type="button"
                           onClick={() => printVatInvoiceDocument(inv)}
-                          className="inline-flex h-7 items-center gap-1 rounded border border-slate-200 px-2 text-[11px] font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 cursor-pointer"
+                          className="inline-flex h-7 items-center gap-1 rounded border border-slate-200 px-2 text-[11px] font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 cursor-pointer whitespace-nowrap"
                         >
                           <Printer className="h-3 w-3" />
                           In HĐĐT
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => downloadVatInvoiceXmlNd123(inv)}
+                          className="inline-flex h-7 items-center gap-1 rounded border border-indigo-200 bg-indigo-50 px-2 text-[11px] font-medium text-indigo-700 hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/40 dark:text-indigo-300 cursor-pointer whitespace-nowrap"
+                        >
+                          XML NĐ123
                         </button>
                         {inv.status === 'issued' && (
                           <button

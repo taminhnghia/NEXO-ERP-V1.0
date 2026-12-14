@@ -86,8 +86,11 @@ function ensureGlAccount(
 
 export function isAccountingPeriodLocked(state: ErpSuiteState, dateOrPeriod: string): boolean {
   const ym = String(dateOrPeriod || todayStr()).slice(0, 7);
+  if (!/^\d{4}-\d{2}$/.test(ym)) return false;
   const periods = Array.isArray(state.accountingPeriods) ? state.accountingPeriods : [];
-  return periods.some((p) => p.period === ym && p.status === 'locked');
+  if (periods.some((p) => p.period === ym && p.status === 'locked')) return true;
+  const closings = Array.isArray(state.periodClosings) ? state.periodClosings : [];
+  return closings.some((c) => c.period === ym && c.lockedPeriod === true);
 }
 
 function buildSopTemplateItems(shiftType: ErpSopChecklist['shiftType']): ErpSopCheckItem[] {

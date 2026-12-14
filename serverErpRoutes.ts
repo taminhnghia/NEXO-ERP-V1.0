@@ -1,5 +1,8 @@
 import crypto from 'crypto';
 import type express from 'express';
+import { hydrateDeliveryOpsState } from './serverErpDeliveryOpsRoutes.js';
+import { hydrateHrProfilesState } from './serverErpHrProfileRoutes.js';
+import { maskStateByRbac, resolveRequestEffectiveRole } from './serverErpRbacDemoRoutes.js';
 import type {
   ErpAppraisal,
   ErpBom,
@@ -797,11 +800,15 @@ export function registerErpRoutes(app: express.Express, deps: ErpRouterDeps) {
     res.json({ ok: true, config: next });
   });
 
-  // --- Full ERP State Read ---
+  // --- Full ERP State Read (with Optimistic Locking Version Header & Server-Side RBAC Cost Masking) ---
   app.get('/api/erp/state', (req, res) => {
     const session = deps.requireMemberSession(req, res);
     if (!session) return;
-    res.json({ state: readState() });
+    const rawState = hydrateHrProfilesState(hydrateDeliveryOpsState(readState()));
+    const effectiveRole = resolveRequestEffectiveRole(req, session, rawState);
+    const maskedState = maskStateByRbac(rawState, effectiveRole);
+    res.setHeader('X-Erp-State-Version', String(rawState.stateVersion || 1));
+    res.json({ state: maskedState });
   });
 
   // --- Gói A1: MRP (BoM, Manufacturing Orders, QC) ---

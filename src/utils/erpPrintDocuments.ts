@@ -1,5 +1,7 @@
 import type {
   ErpApprovalRecord,
+  ErpAuditDiffEntry,
+  ErpBankReconLine,
   ErpBom,
   ErpCashTransaction,
   ErpDebtEntry,
@@ -1272,8 +1274,443 @@ export function printJournalEntryDocument(je: ErpJournalEntry): void {
   });
 }
 
+export function printAuditTrailDocument(logs: ErpAuditDiffEntry[], filterLabel?: string): void {
+  const today = new Date().toLocaleDateString('vi-VN');
+  const rows = logs
+    .slice(0, 120)
+    .map(
+      (a, idx) => `
+      <tr>
+        <td>${idx + 1}</td>
+        <td>${esc(new Date(a.timestamp).toLocaleString('vi-VN'))}</td>
+        <td><strong>${esc(a.actorName)}</strong></td>
+        <td><code>${esc(a.recordCode)}</code> · ${esc(a.action)}</td>
+        <td>${esc(a.field)}</td>
+        <td>${esc(a.oldValue)}</td>
+        <td><strong>${esc(a.newValue)}</strong></td>
+      </tr>`
+    )
+    .join('');
 
+  const html = `
+    <div class="doc-header">
+      <div>
+        <div class="brand">BÁO CÁO NHẬT KÝ KIỂM TOÁN (IMMUTABLE AUDIT DIFF)</div>
+        <div class="brand-sub">Đối chiếu toàn vẹn dữ liệu Cũ → Mới phục vụ Kiểm toán nội bộ & Quyết toán</div>
+      </div>
+      <div class="meta-right">
+        <div class="code-badge">AUDIT-${esc(new Date().toISOString().slice(0, 10).replace(/-/g, ''))}</div>
+        <div>Ngày xuất: <strong>${esc(today)}</strong></div>
+        <div>Tổng bản ghi: <strong>${logs.length}</strong></div>
+      </div>
+    </div>
+    <h1>Biên Bản Trích Xuất Nhật Ký Kiểm Toán Hệ Thống</h1>
+    ${filterLabel ? `<div class="content-box">Bộ lọc áp dụng: <strong>${esc(filterLabel)}</strong></div>` : ''}
+    <table>
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>Thời gian</th>
+          <th>Người thực hiện</th>
+          <th>Chứng từ / Thao tác</th>
+          <th>Trường dữ liệu</th>
+          <th>Giá trị cũ</th>
+          <th>Giá trị mới</th>
+        </tr>
+      </thead>
+      <tbody>${rows || '<tr><td colspan="7">Chưa có bản ghi kiểm toán.</td></tr>'}</tbody>
+    </table>
+    <div class="sig-grid">
+      <div><strong>NGƯỜI TRÍCH XUẤT</strong><div class="sig-box"></div></div>
+      <div><strong>KIỂM TOÁN NỘI BỘ / CFO</strong><div class="sig-box"></div></div>
+    </div>`;
+  printHtmlDocument(`NEXO_BaoCao_KiemToan_${new Date().toISOString().slice(0, 10)}`, html, 'A4');
+}
 
+export function printBankReconciliationReport(lines: ErpBankReconLine[]): void {
+  const today = new Date().toLocaleDateString('vi-VN');
+  const matched = lines.filter((l) => l.status === 'matched');
+  const unmatched = lines.filter((l) => l.status !== 'matched');
+  const totalMatchedVnd = matched.reduce((s, l) => s + l.netAmountVnd, 0);
+  const rows = lines
+    .slice(0, 100)
+    .map(
+      (l, idx) => `
+      <tr>
+        <td>${idx + 1}</td>
+        <td>${esc(l.date)}</td>
+        <td><strong>${esc(l.code)}</strong></td>
+        <td>${esc(l.referenceText)}</td>
+        <td class="num">${esc(fmtVnd(l.netAmountVnd))}</td>
+        <td>${l.status === 'matched' ? `Đã khớp (${esc(l.matchedDocCode || '')})` : 'Chưa khớp'}</td>
+        <td>${esc(l.journalCode || '—')}</td>
+      </tr>`
+    )
+    .join('');
 
+  const html = `
+    <div class="doc-header">
+      <div>
+        <div class="brand">BIÊN BẢN ĐỐI SOÁT SAO KÊ NGÂN HÀNG (TK 112)</div>
+        <div class="brand-sub">Tự động khớp giao dịch VietQR / Sao kê với Công nợ AR 131 & AP 331</div>
+      </div>
+      <div class="meta-right">
+        <div class="code-badge">RECON-${esc(new Date().toISOString().slice(0, 10).replace(/-/g, ''))}</div>
+        <div>Ngày lập: <strong>${esc(today)}</strong></div>
+        <div>Đã khớp: <strong>${matched.length}/${lines.length} dòng</strong></div>
+      </div>
+    </div>
+    <h1>Bảng Tổng Hợp Đối Soát Sao Kê Ngân Hàng</h1>
+    <div class="info-grid">
+      <div class="info-row"><span class="info-label">Tổng số dòng đã khớp:</span><span class="info-val">${matched.length} giao dịch</span></div>
+      <div class="info-row"><span class="info-label">Tổng giá trị đã cấn trừ:</span><span class="info-val">${esc(fmtVnd(totalMatchedVnd))}</span></div>
+      <div class="info-row"><span class="info-label">Số dòng treo chưa khớp:</span><span class="info-val">${unmatched.length} giao dịch</span></div>
+      <div class="info-row"><span class="info-label">Tài khoản đối ứng:</span><span class="info-val">TK 112 ↔ TK 131 / TK 331</span></div>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>Ngày GD</th>
+          <th>Mã tham chiếu</th>
+          <th>Nội dung chuyển khoản</th>
+          <th class="num">Số tiền</th>
+          <th>Trạng thái khớp</th>
+          <th>Bút toán GL</th>
+        </tr>
+      </thead>
+      <tbody>${rows || '<tr><td colspan="7">Chưa có dữ liệu đối soát ngân hàng.</td></tr>'}</tbody>
+    </table>
+    <div class="sig-grid">
+      <div><strong>KẾ TOÁN NGÂN HÀNG</strong><div class="sig-box"></div></div>
+      <div><strong>KẾ TOÁN TRƯỞNG</strong><div class="sig-box"></div></div>
+    </div>`;
+  printHtmlDocument(`NEXO_DoiSoat_NganHang_${new Date().toISOString().slice(0, 10)}`, html, 'A4');
+}
 
+export function printCompanyRbacDemoSpec(
+  accounts: Array<{
+    employeeCode: string;
+    roleId: string;
+    departmentName: string;
+    titleVi: string;
+    fullName: string;
+    email: string;
+    reportsTo: string;
+    approvalLimitVnd: number;
+    allowedBranchScope: string;
+    canViewCostAndMargin: boolean;
+    canApproveOrders: boolean;
+    canClosePeriod: boolean;
+    canManagePricing: boolean;
+    canRecallLots: boolean;
+    canIssueVatInvoice: boolean;
+  }>,
+  liveRoles: Array<{
+    roleId: string;
+    canViewCostAndMargin: boolean;
+    canApproveOrders: boolean;
+    canClosePeriod: boolean;
+    canManagePricing: boolean;
+    canRecallLots: boolean;
+    canIssueVatInvoice?: boolean;
+  }>
+): void {
+  const today = new Date().toLocaleDateString('vi-VN');
+  const liveMap = new Map(liveRoles.map((r) => [r.roleId, r]));
+  const rows = accounts
+    .map((a, idx) => {
+      const live = liveMap.get(a.roleId);
+      const limit =
+        a.approvalLimitVnd >= 1_000_000_000_000
+          ? 'Không giới hạn'
+          : a.approvalLimitVnd <= 0
+          ? 'Đề xuất'
+          : `${Math.round(a.approvalLimitVnd / 1_000_000)} Tr`;
+      const flags = [
+        (live?.canViewCostAndMargin ?? a.canViewCostAndMargin) ? 'Giá vốn' : null,
+        (live?.canApproveOrders ?? a.canApproveOrders) ? 'Duyệt đơn' : null,
+        (live?.canClosePeriod ?? a.canClosePeriod) ? 'Khóa sổ' : null,
+        (live?.canManagePricing ?? a.canManagePricing) ? 'Bảng giá' : null,
+        (live?.canRecallLots ?? a.canRecallLots) ? 'Thu hồi lô' : null,
+        (live?.canIssueVatInvoice ?? a.canIssueVatInvoice) ? 'HĐ VAT' : null,
+      ]
+        .filter(Boolean)
+        .join(', ');
+      return `<tr>
+        <td>${idx + 1}</td>
+        <td><strong>${esc(a.employeeCode)}</strong><br/>${esc(a.titleVi)}</td>
+        <td>${esc(a.departmentName)}</td>
+        <td>${esc(a.fullName)}<br/><code>${esc(a.email)}</code></td>
+        <td class="num">${esc(limit)}</td>
+        <td>${esc(flags || 'Tác nghiệp cơ bản / Ẩn giá vốn')}</td>
+      </tr>`;
+    })
+    .join('');
 
+  const html = `
+    <div class="doc-header">
+      <div>
+        <div class="brand">QUY CHẾ PHÂN QUYỀN & CẤU HÌNH 34 TÀI KHOẢN CÔNG TY</div>
+        <div class="brand-sub">Hệ thống NEXO ERP · Mật khẩu Demo mặc định: Nexo@2026</div>
+      </div>
+      <div class="meta-right">
+        <div class="code-badge">RBAC-ORG-34</div>
+        <div>Ngày ban hành: <strong>${esc(today)}</strong></div>
+        <div>Tổng số vị trí: <strong>${accounts.length} chức danh</strong></div>
+      </div>
+    </div>
+    <h1>Danh mục Tài khoản Demo & Ma trận Phân quyền Doanh nghiệp</h1>
+    <table>
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>Mã / Chức danh</th>
+          <th>Khối / Phòng ban</th>
+          <th>Họ tên & Email đăng nhập</th>
+          <th class="num">Hạn mức duyệt</th>
+          <th>Quyền trọng yếu được cấp</th>
+        </tr>
+      </thead>
+      <tbody>${rows}</tbody>
+    </table>
+    <div class="sig-grid">
+      <div><strong>TỔNG GIÁM ĐỐC (CEO)</strong><div class="sig-box"></div></div>
+      <div><strong>KẾ TOÁN TRƯỞNG / KIỂM SOÁT</strong><div class="sig-box"></div></div>
+      <div><strong>QUẢN TRỊ HỆ THỐNG ERP</strong><div class="sig-box"></div></div>
+    </div>`;
+  printHtmlDocument(`NEXO_QuyChe_PhanQuyen_34ViTri_${new Date().toISOString().slice(0, 10)}`, html, 'A4');
+}
+
+export function printDeliveryTripManifest(trip: {
+  code: string;
+  date: string;
+  originName: string;
+  driverName: string;
+  driverPhone: string;
+  vehiclePlate: string;
+  totalDistanceKm: number;
+  totalDurationMin: number;
+  estimatedFuelCostVnd: number;
+  totalCodExpectedVnd: number;
+  totalCodCollectedVnd: number;
+  stops: Array<{
+    sequence: number;
+    orderCode?: string;
+    customerName: string;
+    customerPhone: string;
+    address: string;
+    legDistanceKm: number;
+    codExpectedVnd: number;
+    codCollectedVnd: number;
+    status: string;
+  }>;
+}): void {
+  const rows = trip.stops
+    .map(
+      (s) => `<tr>
+        <td>#${s.sequence}</td>
+        <td><strong>${esc(s.orderCode || 'Giao lẻ')}</strong><br/>${esc(s.customerName)} (${esc(s.customerPhone)})</td>
+        <td>${esc(s.address)}</td>
+        <td class="num">${s.legDistanceKm} km</td>
+        <td class="num">${esc(fmtVnd(s.codExpectedVnd))}</td>
+        <td class="num">${esc(fmtVnd(s.codCollectedVnd))}</td>
+        <td></td>
+      </tr>`
+    )
+    .join('');
+
+  const html = `
+    <div class="doc-header">
+      <div>
+        <div class="brand">PHIẾU LỘ TRÌNH & BÀN GIAO GIAO HÀNG</div>
+        <div class="brand-sub">Xuất phát từ: ${esc(trip.originName)}</div>
+      </div>
+      <div class="meta-right">
+        <div class="code-badge">${esc(trip.code)}</div>
+        <div>Ngày giao: <strong>${esc(trip.date)}</strong></div>
+        <div>Biển số xe: <strong>${esc(trip.vehiclePlate)}</strong></div>
+      </div>
+    </div>
+    <h1>Bảng Kê Tuyến Giao Hàng & Thu Hộ COD</h1>
+    <div class="info-grid">
+      <div class="info-row"><span class="info-label">Tài xế giao nhận:</span><span class="info-val">${esc(trip.driverName)} (${esc(trip.driverPhone)})</span></div>
+      <div class="info-row"><span class="info-label">Tổng cự ly tối ưu:</span><span class="info-val">${trip.totalDistanceKm} km (${trip.totalDurationMin} phút)</span></div>
+      <div class="info-row"><span class="info-label">Tổng COD cần thu:</span><span class="info-val">${esc(fmtVnd(trip.totalCodExpectedVnd))}</span></div>
+      <div class="info-row"><span class="info-label">Dự toán xăng dầu:</span><span class="info-val">${esc(fmtVnd(trip.estimatedFuelCostVnd))}</span></div>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>Chặng</th>
+          <th>Đơn hàng / Khách hàng</th>
+          <th>Địa chỉ giao</th>
+          <th class="num">Cự ly</th>
+          <th class="num">COD cần thu</th>
+          <th class="num">Thực thu</th>
+          <th>Khách ký nhận</th>
+        </tr>
+      </thead>
+      <tbody>${rows}</tbody>
+    </table>
+    <div class="sig-grid">
+      <div><strong>THỦ KHO XUẤT HÀNG</strong><div class="sig-box"></div></div>
+      <div><strong>TÀI XẾ GIAO NHẬN</strong><div class="sig-box"></div></div>
+      <div><strong>ADMIN / THỦ QUỸ NHẬN COD</strong><div class="sig-box"></div></div>
+    </div>`;
+  printHtmlDocument(`NEXO_LoTrinh_GiaoHang_${trip.code}`, html, 'A4');
+}
+
+export function printBranchCashChainReport(
+  rows: Array<{
+    code: string;
+    name: string;
+    branchTypeLabel: string;
+    custodianName: string;
+    openingBalanceVnd: number;
+    cashInTodayVnd: number;
+    cashOutTodayVnd: number;
+    pendingRemitVnd: number;
+    currentBalanceVnd: number;
+    floatLimitVnd: number;
+    overLimit: boolean;
+  }>
+): void {
+  const today = new Date().toLocaleDateString('vi-VN');
+  const totalBalance = rows.reduce((s, r) => s + r.currentBalanceVnd, 0);
+  const totalPending = rows.reduce((s, r) => s + r.pendingRemitVnd, 0);
+  const bodyRows = rows
+    .map(
+      (r, idx) => `<tr>
+        <td>${idx + 1}</td>
+        <td><strong>${esc(r.name)}</strong><br/>${esc(r.code)} · ${esc(r.branchTypeLabel)}</td>
+        <td>${esc(r.custodianName)}</td>
+        <td class="num">${esc(fmtVnd(r.cashInTodayVnd))}</td>
+        <td class="num">${esc(fmtVnd(r.cashOutTodayVnd))}</td>
+        <td class="num">${esc(fmtVnd(r.pendingRemitVnd))}</td>
+        <td class="num"><strong>${esc(fmtVnd(r.currentBalanceVnd))}</strong></td>
+        <td>${r.overLimit ? 'Vượt hạn mức — Cần nộp Admin' : 'Bình thường'}</td>
+      </tr>`
+    )
+    .join('');
+
+  const html = `
+    <div class="doc-header">
+      <div>
+        <div class="brand">BÁO CÁO THỐNG KÊ KÉT TIỀN CHUỖI CHI NHÁNH & CỬA HÀNG</div>
+        <div class="brand-sub">Tổng hợp tồn quỹ tiền mặt tại các điểm bán lẻ, F&B, chi nhánh & quỹ tổng</div>
+      </div>
+      <div class="meta-right">
+        <div class="code-badge">CASH-CHAIN</div>
+        <div>Ngày báo cáo: <strong>${esc(today)}</strong></div>
+        <div>Tổng tồn quỹ: <strong>${esc(fmtVnd(totalBalance))}</strong></div>
+      </div>
+    </div>
+    <h1>Bảng Tổng Hợp Tồn Két Tiền Toàn Hệ Thống</h1>
+    <div class="info-grid">
+      <div class="info-row"><span class="info-label">Số lượng két/tài khoản:</span><span class="info-val">${rows.length} điểm quỹ</span></div>
+      <div class="info-row"><span class="info-label">Tổng tồn quỹ hiện tại:</span><span class="info-val">${esc(fmtVnd(totalBalance))}</span></div>
+      <div class="info-row"><span class="info-label">Đang chờ nộp Admin:</span><span class="info-val">${esc(fmtVnd(totalPending))}</span></div>
+      <div class="info-row"><span class="info-label">Két vượt hạn mức:</span><span class="info-val">${rows.filter((r) => r.overLimit).length} két</span></div>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>Chi nhánh / Cửa hàng / Két</th>
+          <th>Phụ trách</th>
+          <th class="num">Thu hôm nay</th>
+          <th class="num">Chi hôm nay</th>
+          <th class="num">Chờ nộp Admin</th>
+          <th class="num">Tồn két thực tế</th>
+          <th>Cảnh báo hạn mức</th>
+        </tr>
+      </thead>
+      <tbody>${bodyRows}</tbody>
+    </table>
+    <div class="sig-grid">
+      <div><strong>THỦ QUỸ / ADMIN</strong><div class="sig-box"></div></div>
+      <div><strong>KẾ TOÁN TRƯỞNG</strong><div class="sig-box"></div></div>
+      <div><strong>GIÁM ĐỐC TÀI CHÍNH (CFO)</strong><div class="sig-box"></div></div>
+    </div>`;
+  printHtmlDocument(`NEXO_BaoCao_KetTien_Chuoi_${new Date().toISOString().slice(0, 10)}`, html, 'A4');
+}
+
+export function printEmployeeHrProfileDossier(emp: {
+  employeeCode: string;
+  fullName: string;
+  jobTitle: string;
+  departmentName: string;
+  managerName: string;
+  workLocation: string;
+  workEmail: string;
+  workPhone: string;
+  hireDate: string;
+  dateOfBirth: string;
+  nationalId: string;
+  nationalIdIssueDate: string;
+  nationalIdIssuePlace: string;
+  personalTaxCode: string;
+  socialInsuranceNo: string;
+  healthInsuranceNo: string;
+  maritalStatus: string;
+  dependentsCount: number;
+  hometown: string;
+  permanentAddress: string;
+  currentAddress: string;
+  emergencyContactName: string;
+  emergencyContactPhone: string;
+  educationLevel: string;
+  major: string;
+  university: string;
+  certifications: string[];
+  driverLicenseClass: string;
+  driverLicenseNo?: string;
+  bankName: string;
+  bankAccountNo: string;
+  bankBranch: string;
+  baseSalaryVnd: number;
+  positionAllowanceVnd: number;
+  mealAllowanceVnd: number;
+  transportPhoneAllowanceVnd: number;
+  benefits: string[];
+}): void {
+  const totalGross =
+    (emp.baseSalaryVnd || 0) +
+    (emp.positionAllowanceVnd || 0) +
+    (emp.mealAllowanceVnd || 0) +
+    (emp.transportPhoneAllowanceVnd || 0);
+  const html = `
+    <div class="doc-header">
+      <div>
+        <div class="brand">HỒ SƠ LÝ LỊCH NHÂN SỰ CHI TIẾT (CHUẨN ODOO HRM)</div>
+        <div class="brand-sub">${esc(emp.departmentName)} · ${esc(emp.workLocation)}</div>
+      </div>
+      <div class="meta-right">
+        <div class="code-badge">${esc(emp.employeeCode)}</div>
+        <div>Ngày vào làm: <strong>${esc(emp.hireDate)}</strong></div>
+      </div>
+    </div>
+    <h1>${esc(emp.fullName)} — ${esc(emp.jobTitle)}</h1>
+    <div class="info-grid">
+      <div class="info-row"><span class="info-label">Email / Điện thoại:</span><span class="info-val">${esc(emp.workEmail)} · ${esc(emp.workPhone)}</span></div>
+      <div class="info-row"><span class="info-label">Quản lý trực tiếp:</span><span class="info-val">${esc(emp.managerName)}</span></div>
+      <div class="info-row"><span class="info-label">Số CCCD:</span><span class="info-val">${esc(emp.nationalId)} (Cấp ${esc(emp.nationalIdIssueDate)} — ${esc(emp.nationalIdIssuePlace)})</span></div>
+      <div class="info-row"><span class="info-label">Ngày sinh / Hôn nhân:</span><span class="info-val">${esc(emp.dateOfBirth)} · ${esc(emp.maritalStatus)} (${emp.dependentsCount} người phụ thuộc)</span></div>
+      <div class="info-row"><span class="info-label">MST / BHXH / BHYT:</span><span class="info-val">${esc(emp.personalTaxCode)} · ${esc(emp.socialInsuranceNo)} · ${esc(emp.healthInsuranceNo)}</span></div>
+      <div class="info-row"><span class="info-label">Quê quán:</span><span class="info-val">${esc(emp.hometown)}</span></div>
+      <div class="info-row"><span class="info-label">Thường trú:</span><span class="info-val">${esc(emp.permanentAddress)}</span></div>
+      <div class="info-row"><span class="info-label">Chỗ ở hiện tại:</span><span class="info-val">${esc(emp.currentAddress)}</span></div>
+      <div class="info-row"><span class="info-label">Học vấn & Chuyên ngành:</span><span class="info-val">${esc(emp.educationLevel)} — ${esc(emp.major)} (${esc(emp.university)})</span></div>
+      <div class="info-row"><span class="info-label">Bằng lái xe (GPLX):</span><span class="info-val">Hạng ${esc(emp.driverLicenseClass)} ${emp.driverLicenseNo ? `(Số: ${esc(emp.driverLicenseNo)})` : ''}</span></div>
+      <div class="info-row"><span class="info-label">Ngân hàng nhận lương:</span><span class="info-val">${esc(emp.bankName)} · STK: ${esc(emp.bankAccountNo)} (${esc(emp.bankBranch)})</span></div>
+      <div class="info-row"><span class="info-label">Thu nhập Gross / tháng:</span><span class="info-val"><strong>${esc(fmtVnd(totalGross))}</strong> (CB: ${esc(fmtVnd(emp.baseSalaryVnd))})</span></div>
+      <div class="info-row"><span class="info-label">Liên hệ khẩn cấp:</span><span class="info-val">${esc(emp.emergencyContactName)} — ${esc(emp.emergencyContactPhone)}</span></div>
+      <div class="info-row"><span class="info-label">Phúc lợi & Chứng chỉ:</span><span class="info-val">${esc([...(emp.benefits || []), ...(emp.certifications || [])].join('; '))}</span></div>
+    </div>
+    <div class="sig-grid">
+      <div><strong>NHÂN VIÊN KÝ XÁC NHẬN</strong><div class="sig-box"></div></div>
+      <div><strong>GIÁM ĐỐC NHÂN SỰ (HRD)</strong><div class="sig-box"></div></div>
+    </div>`;
+  printHtmlDocument(`NEXO_HoSo_NhanSu_${emp.employeeCode}`, html, 'A4');
+}

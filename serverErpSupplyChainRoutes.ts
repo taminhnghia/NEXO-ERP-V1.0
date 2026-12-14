@@ -18,6 +18,7 @@ import type {
 } from './src/types/erpTypes';
 import type { ErpRouterDeps } from './serverErpRoutes';
 import { recordCashMovementFromExternal } from './serverErpCashRoutes.js';
+import { isAccountingPeriodLocked } from './serverErpStoreOmniRoutes.js';
 
 function uid(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`;
@@ -1230,6 +1231,13 @@ export function registerErpSupplyChainRoutes(app: express.Express, deps: ErpRout
     }
 
     const state = readFullState();
+    const effectiveOrderDate = clampStr(body.orderDate, 10) || todayStr();
+    if (isAccountingPeriodLocked(state, effectiveOrderDate)) {
+      res.status(423).json({
+        error: `Kỳ kế toán ${effectiveOrderDate.slice(0, 7)} đã KHÓA SỔ. Không thể phát sinh đơn hàng trong kỳ đã khóa (vui lòng mở khóa tại Quản trị Kỳ Kế toán nếu cần điều chỉnh).`,
+      });
+      return;
+    }
     const wh =
       (state.warehouses || []).find((w) => w.id === String(body.warehouseId || '')) ||
       (state.warehouses || [])[0] || {
@@ -1981,7 +1989,13 @@ export function registerErpSupplyChainRoutes(app: express.Express, deps: ErpRout
     const cashAccName = method === 'cash' ? 'Tiền mặt tại quỹ' : 'Tiền gửi ngân hàng';
     const actor = session.payload.fullName || 'Kế toán Công nợ';
     const note = clampStr(req.body?.note, 200);
-    const today = todayStr();
+    const today = clampStr(req.body?.paymentDate, 10) || todayStr();
+    if (isAccountingPeriodLocked(state, today)) {
+      res.status(423).json({
+        error: `Kỳ kế toán ${today.slice(0, 7)} đã KHÓA SỔ. Không thể hạch toán thanh toán công nợ vào kỳ đã khóa.`,
+      });
+      return;
+    }
 
     const jePrefix = debt.type === 'receivable' ? 'BT-AR' : 'BT-AP';
     const jeCode = `${jePrefix}-${String(state.journalEntries.length + 1).padStart(4, '0')}`;

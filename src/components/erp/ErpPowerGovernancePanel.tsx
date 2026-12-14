@@ -40,13 +40,74 @@ interface ErpPowerGovernancePanelProps {
 }
 
 type GovTab = 'bulk_import' | 'offline_pos' | 'rbac_period';
-type ImportTarget = 'stock_lots' | 'loyalty_members' | 'reorder_rules';
+type ImportTarget =
+  | 'product_catalog'
+  | 'stock_lots'
+  | 'opening_debts'
+  | 'loyalty_members'
+  | 'reorder_rules';
 
 interface PreviewRow {
   rowNum: number;
   raw: Record<string, unknown>;
   valid: boolean;
   reason?: string;
+}
+
+const TARGET_FIELD_SPECS: Record<
+  ImportTarget,
+  Array<{ key: string; label: string; aliases: string[]; required?: boolean }>
+> = {
+  product_catalog: [
+    { key: 'sku', label: 'Mã SKU', aliases: ['sku', 'ma sku', 'mã sku', 'ma hang', 'mã hàng', 'code'], required: true },
+    { key: 'name', label: 'Tên sản phẩm', aliases: ['name', 'productname', 'ten san pham', 'tên sản phẩm', 'ten hang', 'tên hàng'], required: true },
+    { key: 'unit', label: 'Đơn vị tính', aliases: ['unit', 'dvt', 'đvt', 'don vi', 'đơn vị'] },
+    { key: 'standardCostVnd', label: 'Giá vốn chuẩn', aliases: ['standardcostvnd', 'unitcostvnd', 'gia von', 'giá vốn', 'cost'] },
+    { key: 'salePriceVnd', label: 'Giá bán niêm yết', aliases: ['salepricevnd', 'gia ban', 'giá bán', 'price'] },
+    { key: 'minStockQty', label: 'Tồn tối thiểu', aliases: ['minstockqty', 'ton toi thieu', 'tồn tối thiểu', 'min'] },
+    { key: 'defaultVendor', label: 'Nhà cung cấp', aliases: ['defaultvendor', 'suppliername', 'ncc', 'nha cung cap', 'nhà cung cấp'] },
+  ],
+  stock_lots: [
+    { key: 'sku', label: 'Mã SKU', aliases: ['sku', 'ma sku', 'mã sku', 'ma hang', 'mã hàng'], required: true },
+    { key: 'productName', label: 'Tên sản phẩm', aliases: ['productname', 'name', 'ten san pham', 'tên sản phẩm', 'ten hang'], required: true },
+    { key: 'warehouseId', label: 'Mã kho', aliases: ['warehouseid', 'ma kho', 'mã kho', 'kho'] },
+    { key: 'lotCode', label: 'Số lô', aliases: ['lotcode', 'lotnumber', 'so lo', 'số lô', 'lo'] },
+    { key: 'expiryDate', label: 'Hạn sử dụng (YYYY-MM-DD)', aliases: ['expirydate', 'hsd', 'han su dung', 'hạn sử dụng'] },
+    { key: 'qtyOnHand', label: 'Số lượng tồn', aliases: ['qtyonhand', 'qty', 'so luong', 'số lượng', 'ton dau ky'] },
+    { key: 'unitCostVnd', label: 'Đơn giá vốn', aliases: ['unitcostvnd', 'gia von', 'giá vốn', 'cost'] },
+    { key: 'unit', label: 'ĐVT', aliases: ['unit', 'dvt', 'đvt'] },
+  ],
+  opening_debts: [
+    { key: 'partnerName', label: 'Tên Khách hàng / NCC', aliases: ['partnername', 'khach hang', 'khách hàng', 'doi tac', 'đối tác', 'ncc'], required: true },
+    { key: 'type', label: 'Loại (receivable/payable)', aliases: ['type', 'loai', 'loại', 'tk', 'tai khoan'] },
+    { key: 'sourceDocCode', label: 'Số chứng từ gốc', aliases: ['sourcedoccode', 'so chung tu', 'số chứng từ', 'ma don', 'hoa don'] },
+    { key: 'totalAmountVnd', label: 'Số tiền công nợ', aliases: ['totalamountvnd', 'amountvnd', 'so tien', 'số tiền', 'du no', 'dư nợ'], required: true },
+    { key: 'dueDate', label: 'Hạn thanh toán (YYYY-MM-DD)', aliases: ['duedate', 'han thanh toan', 'hạn thanh toán', 'ngay dao han'] },
+  ],
+  loyalty_members: [
+    { key: 'fullName', label: 'Họ và tên', aliases: ['fullname', 'name', 'ho ten', 'họ tên', 'khach hang'], required: true },
+    { key: 'phone', label: 'Số điện thoại', aliases: ['phone', 'sdt', 'sđt', 'dien thoai', 'điện thoại'], required: true },
+    { key: 'points', label: 'Điểm tích lũy', aliases: ['points', 'diem', 'điểm'] },
+    { key: 'lifetimeSpentVnd', label: 'Tổng chi tiêu', aliases: ['lifetimespentvnd', 'chi tieu', 'doanh so'] },
+  ],
+  reorder_rules: [
+    { key: 'sku', label: 'Mã SKU', aliases: ['sku', 'ma sku', 'mã sku'], required: true },
+    { key: 'productName', label: 'Tên sản phẩm', aliases: ['productname', 'ten san pham', 'tên sản phẩm'], required: true },
+    { key: 'warehouseId', label: 'Mã kho', aliases: ['warehouseid', 'ma kho', 'mã kho'] },
+    { key: 'minQty', label: 'Tồn Min', aliases: ['minqty', 'min', 'ton min'], required: true },
+    { key: 'maxQty', label: 'Tồn Max', aliases: ['maxqty', 'max', 'ton max'], required: true },
+    { key: 'unit', label: 'ĐVT', aliases: ['unit', 'dvt', 'đvt'] },
+  ],
+};
+
+function normHeader(h: string): string {
+  return h
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
 }
 
 function fmtVnd(n: number): string {
@@ -68,7 +129,11 @@ export const ErpPowerGovernancePanel: React.FC<ErpPowerGovernancePanelProps> = (
   const periods = state.accountingPeriods || [];
 
   // Tab 1: Smart Bulk Excel Import
-  const [importTarget, setImportTarget] = useState<ImportTarget>('stock_lots');
+  const [importTarget, setImportTarget] = useState<ImportTarget>('product_catalog');
+  const [rawUploadedRows, setRawUploadedRows] = useState<Array<Record<string, unknown>>>([]);
+  const [sourceHeaders, setSourceHeaders] = useState<string[]>([]);
+  const [colMapping, setColMapping] = useState<Record<string, string>>({});
+  const [showErrorsOnly, setShowErrorsOnly] = useState(false);
   const [previewRows, setPreviewRows] = useState<PreviewRow[]>([]);
   const [fileName, setFileName] = useState('');
 
@@ -127,50 +192,76 @@ export const ErpPowerGovernancePanel: React.FC<ErpPowerGovernancePanelProps> = (
   const handleDownloadTemplate = () => {
     let sampleRows: Array<Record<string, unknown>> = [];
     let sheetName = 'MauNhap';
-    if (importTarget === 'stock_lots') {
+    if (importTarget === 'product_catalog') {
+      sheetName = 'DanhMucSanPham';
+      sampleRows = [
+        {
+          'Mã SKU': 'NEXO-MATCHA-500',
+          'Tên sản phẩm': 'Bột Matcha Uji Nhật Bản 500g',
+          'Đơn vị tính': 'gói',
+          'Giá vốn chuẩn': 210000,
+          'Giá bán niêm yết': 345000,
+          'Tồn tối thiểu': 20,
+          'Nhà cung cấp': 'Công ty TNHH Nguyên liệu Trà Việt',
+        },
+        {
+          'Mã SKU': 'NEXO-CUP-500ML',
+          'Tên sản phẩm': 'Ly PET nắp cầu 500ml (Thùng 1000 cái)',
+          'Đơn vị tính': 'thùng',
+          'Giá vốn chuẩn': 480000,
+          'Giá bán niêm yết': 650000,
+          'Tồn tối thiểu': 15,
+          'Nhà cung cấp': 'Bao bì Minh Phát',
+        },
+      ];
+    } else if (importTarget === 'stock_lots') {
       sheetName = 'TonKhoDauKy';
       sampleRows = [
         {
-          sku: 'NEXO-ROBUSTA-1KG',
-          productName: 'Cà phê Robusta Honey 1kg',
-          warehouseId: 'wh_dc_hcm',
-          lotCode: 'LOT-ROB-2604',
-          expiryDate: '2027-04-30',
-          unit: 'gói',
-          qtyOnHand: 60,
-          unitCostVnd: 145000,
-          salePriceVnd: 220000,
+          'Mã SKU': 'NEXO-ROBUSTA-1KG',
+          'Tên sản phẩm': 'Cà phê Robusta Honey 1kg',
+          'Mã kho': warehouses[0]?.id || 'wh_dc_hcm',
+          'Số lô': 'LOT-ROB-2604',
+          'Hạn sử dụng': '2027-04-30',
+          'ĐVT': 'gói',
+          'Số lượng tồn': 60,
+          'Đơn giá vốn': 145000,
+        },
+      ];
+    } else if (importTarget === 'opening_debts') {
+      sheetName = 'CongNoDauKy';
+      sampleRows = [
+        {
+          'Tên Khách hàng / NCC': 'Siêu thị MiniMart Phú Nhuận',
+          'Loại': 'receivable',
+          'Số chứng từ gốc': 'DK-AR-2026-01',
+          'Số tiền công nợ': 28500000,
+          'Hạn thanh toán': '2026-05-15',
         },
         {
-          sku: 'NEXO-OAT-1L',
-          productName: 'Sữa Yến Mạch Pha Chế 1L',
-          warehouseId: 'wh_fnb_td',
-          lotCode: 'LOT-OAT-2604',
-          expiryDate: '2027-01-20',
-          unit: 'hộp',
-          qtyOnHand: 48,
-          unitCostVnd: 58000,
-          salePriceVnd: 89000,
+          'Tên Khách hàng / NCC': 'Nhà rang xay Nông Sản Tây Nguyên',
+          'Loại': 'payable',
+          'Số chứng từ gốc': 'DK-AP-2026-01',
+          'Số tiền công nợ': 19200000,
+          'Hạn thanh toán': '2026-05-20',
         },
       ];
     } else if (importTarget === 'loyalty_members') {
       sheetName = 'KhachHangLoyalty';
       sampleRows = [
-        { fullName: 'Trần Minh Khang', phone: '0908112233', email: 'khang.tran@email.vn', points: 450, lifetimeSpentVnd: 4500000 },
-        { fullName: 'Lê Ngọc Hà', phone: '0937445566', email: 'ngochale@email.vn', points: 1200, lifetimeSpentVnd: 12000000 },
+        { 'Họ và tên': 'Trần Minh Khang', 'Số điện thoại': '0908112233', 'Điểm tích lũy': 450, 'Tổng chi tiêu': 4500000 },
+        { 'Họ và tên': 'Lê Ngọc Hà', 'Số điện thoại': '0937445566', 'Điểm tích lũy': 1200, 'Tổng chi tiêu': 12000000 },
       ];
     } else {
       sheetName = 'DinhMucMinMax';
       sampleRows = [
         {
-          sku: 'NEXO-SYR-750',
-          productName: 'Syrup Đường Đen Pha chế 750ml',
-          warehouseId: 'wh_fnb_td',
-          unit: 'chai',
-          minQty: 15,
-          maxQty: 50,
-          preferredAction: 'transfer_dc',
-          estimatedUnitCostVnd: 88000,
+          'Mã SKU': 'NEXO-SYR-750',
+          'Tên sản phẩm': 'Syrup Đường Đen Pha chế 750ml',
+          'Mã kho': warehouses[0]?.id || 'wh_fnb_td',
+          'ĐVT': 'chai',
+          'Tồn Min': 15,
+          'Tồn Max': 50,
         },
       ];
     }
@@ -180,34 +271,89 @@ export const ErpPowerGovernancePanel: React.FC<ErpPowerGovernancePanelProps> = (
     XLSX.writeFile(wb, `NEXO_Mau_${sheetName}.xlsx`);
   };
 
-  const validateImportRows = (rawList: Array<Record<string, unknown>>, target: ImportTarget): PreviewRow[] => {
+  const buildAutoMapping = (headers: string[], target: ImportTarget): Record<string, string> => {
+    const specs = TARGET_FIELD_SPECS[target];
+    const map: Record<string, string> = {};
+    for (const sp of specs) {
+      const hit = headers.find((h) => {
+        const nh = normHeader(h);
+        return sp.aliases.some((al) => nh === normHeader(al) || nh.includes(normHeader(al)));
+      });
+      if (hit) map[sp.key] = hit;
+    }
+    return map;
+  };
+
+  const applyMappingAndValidate = (
+    rawList: Array<Record<string, unknown>>,
+    target: ImportTarget,
+    mapping: Record<string, string>
+  ): PreviewRow[] => {
     const whIds = new Set(warehouses.map((w) => w.id));
-    return rawList.slice(0, 150).map((raw, idx) => {
+    const defaultWhId = warehouses[0]?.id || 'wh_dc_hcm';
+    const seenKeys = new Set<string>();
+
+    return rawList.slice(0, 150).map((src, idx) => {
+      const mapped: Record<string, unknown> = { ...src };
+      for (const [fieldKey, srcCol] of Object.entries(mapping)) {
+        if (srcCol && src[srcCol] !== undefined) {
+          mapped[fieldKey] = src[srcCol];
+        }
+      }
+      if (target === 'product_catalog') {
+        const sku = String(mapped.sku || '').trim().toUpperCase();
+        const name = String(mapped.name || mapped.productName || '').trim();
+        const cost = Number(mapped.standardCostVnd ?? 0);
+        if (!sku || !name) return { rowNum: idx + 2, raw: mapped, valid: false, reason: 'Thiếu Mã SKU hoặc Tên sản phẩm' };
+        if (seenKeys.has(sku)) return { rowNum: idx + 2, raw: mapped, valid: false, reason: `Trùng SKU "${sku}" trong file` };
+        if (!Number.isFinite(cost) || cost < 0) return { rowNum: idx + 2, raw: mapped, valid: false, reason: 'Giá vốn không hợp lệ' };
+        seenKeys.add(sku);
+        return { rowNum: idx + 2, raw: { ...mapped, sku, name }, valid: true };
+      }
       if (target === 'stock_lots') {
-        const sku = String(raw.sku || '').trim();
-        const name = String(raw.productName || '').trim();
-        const whId = String(raw.warehouseId || 'wh_dc_hcm').trim();
-        if (!sku || !name) return { rowNum: idx + 2, raw, valid: false, reason: 'Thiếu SKU hoặc Tên sản phẩm' };
-        if (!whIds.has(whId)) return { rowNum: idx + 2, raw, valid: false, reason: `Mã kho "${whId}" không tồn tại` };
-        return { rowNum: idx + 2, raw, valid: true };
+        const sku = String(mapped.sku || '').trim().toUpperCase();
+        const name = String(mapped.productName || mapped.name || '').trim();
+        const whId = String(mapped.warehouseId || defaultWhId).trim();
+        const qty = Number(mapped.qtyOnHand ?? 0);
+        const exp = String(mapped.expiryDate || '').trim();
+        if (!sku || !name) return { rowNum: idx + 2, raw: mapped, valid: false, reason: 'Thiếu SKU hoặc Tên sản phẩm' };
+        if (!whIds.has(whId)) return { rowNum: idx + 2, raw: mapped, valid: false, reason: `Mã kho "${whId}" không tồn tại` };
+        if (!Number.isFinite(qty) || qty < 0) return { rowNum: idx + 2, raw: mapped, valid: false, reason: 'Số lượng tồn âm' };
+        if (exp && !/^\d{4}-\d{2}-\d{2}$/.test(exp)) {
+          return { rowNum: idx + 2, raw: mapped, valid: false, reason: 'HSD cần định dạng YYYY-MM-DD' };
+        }
+        return { rowNum: idx + 2, raw: { ...mapped, sku, productName: name, warehouseId: whId }, valid: true };
+      }
+      if (target === 'opening_debts') {
+        const partnerName = String(mapped.partnerName || '').trim();
+        const amt = Number(mapped.totalAmountVnd ?? mapped.amountVnd ?? 0);
+        const dueDate = String(mapped.dueDate || '').trim();
+        if (!partnerName) return { rowNum: idx + 2, raw: mapped, valid: false, reason: 'Thiếu Tên Khách hàng / NCC' };
+        if (!Number.isFinite(amt) || amt <= 0) return { rowNum: idx + 2, raw: mapped, valid: false, reason: 'Số tiền công nợ phải > 0' };
+        if (dueDate && !/^\d{4}-\d{2}-\d{2}$/.test(dueDate)) {
+          return { rowNum: idx + 2, raw: mapped, valid: false, reason: 'Hạn thanh toán cần dạng YYYY-MM-DD' };
+        }
+        return { rowNum: idx + 2, raw: { ...mapped, partnerName, totalAmountVnd: amt }, valid: true };
       }
       if (target === 'loyalty_members') {
-        const name = String(raw.fullName || '').trim();
-        const phone = String(raw.phone || '').replace(/\s+/g, '');
+        const name = String(mapped.fullName || '').trim();
+        const phone = String(mapped.phone || '').replace(/\s+/g, '');
         if (!name || phone.length < 8) {
-          return { rowNum: idx + 2, raw, valid: false, reason: 'Thiếu Họ tên hoặc SĐT < 8 ký tự' };
+          return { rowNum: idx + 2, raw: mapped, valid: false, reason: 'Thiếu Họ tên hoặc SĐT < 8 ký tự' };
         }
-        return { rowNum: idx + 2, raw, valid: true };
+        if (seenKeys.has(phone)) return { rowNum: idx + 2, raw: mapped, valid: false, reason: `Trùng SĐT "${phone}" trong file` };
+        seenKeys.add(phone);
+        return { rowNum: idx + 2, raw: { ...mapped, fullName: name, phone }, valid: true };
       }
-      const sku = String(raw.sku || '').trim();
-      const name = String(raw.productName || '').trim();
-      const minQty = Number(raw.minQty);
-      const maxQty = Number(raw.maxQty);
-      if (!sku || !name) return { rowNum: idx + 2, raw, valid: false, reason: 'Thiếu SKU hoặc Tên sản phẩm' };
+      const sku = String(mapped.sku || '').trim().toUpperCase();
+      const name = String(mapped.productName || '').trim();
+      const minQty = Number(mapped.minQty);
+      const maxQty = Number(mapped.maxQty);
+      if (!sku || !name) return { rowNum: idx + 2, raw: mapped, valid: false, reason: 'Thiếu SKU hoặc Tên sản phẩm' };
       if (!Number.isFinite(minQty) || !Number.isFinite(maxQty) || maxQty <= minQty) {
-        return { rowNum: idx + 2, raw, valid: false, reason: 'Max phải lớn hơn Min' };
+        return { rowNum: idx + 2, raw: mapped, valid: false, reason: 'Tồn Max phải lớn hơn Min' };
       }
-      return { rowNum: idx + 2, raw, valid: true };
+      return { rowNum: idx + 2, raw: { ...mapped, sku, productName: name }, valid: true };
     });
   };
 
@@ -220,11 +366,23 @@ export const ErpPowerGovernancePanel: React.FC<ErpPowerGovernancePanelProps> = (
       const wb = XLSX.read(buf, { type: 'array' });
       const firstSheet = wb.SheetNames[0];
       const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(wb.Sheets[firstSheet], { defval: '' });
-      setPreviewRows(validateImportRows(rows, importTarget));
+      const headers = rows.length > 0 ? Object.keys(rows[0]) : [];
+      const autoMap = buildAutoMapping(headers, importTarget);
+      setRawUploadedRows(rows);
+      setSourceHeaders(headers);
+      setColMapping(autoMap);
+      setShowErrorsOnly(false);
+      setPreviewRows(applyMappingAndValidate(rows, importTarget, autoMap));
       setFeedback(null);
     } catch {
       setFeedback({ kind: 'err', text: 'Không thể đọc tệp Excel/CSV. Vui lòng dùng đúng mẫu tải về.' });
     }
+  };
+
+  const handleRemapColumn = (fieldKey: string, srcHeader: string) => {
+    const nextMap = { ...colMapping, [fieldKey]: srcHeader };
+    setColMapping(nextMap);
+    setPreviewRows(applyMappingAndValidate(rawUploadedRows, importTarget, nextMap));
   };
 
   const handleCommitBulkImport = async () => {
@@ -234,10 +392,12 @@ export const ErpPowerGovernancePanel: React.FC<ErpPowerGovernancePanelProps> = (
       '/api/erp/governance/bulk-import',
       'POST',
       { target: importTarget, rows: validRows },
-      `Đã nhập thành công ${validRows.length} dòng dữ liệu vào hệ thống ERP.`
+      `Đã nhập thành công ${validRows.length} dòng dữ liệu vào hệ thống ERP (đã ghi vết Kiểm toán).`
     );
     if (res) {
       setPreviewRows([]);
+      setRawUploadedRows([]);
+      setSourceHeaders([]);
       setFileName('');
     }
   };
@@ -350,12 +510,12 @@ export const ErpPowerGovernancePanel: React.FC<ErpPowerGovernancePanelProps> = (
           </div>
         </div>
         <div className="rounded-xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
-          <div className="text-xs text-slate-500 dark:text-slate-400">Nhập nhanh Excel hàng loạt</div>
+          <div className="text-xs text-slate-500 dark:text-slate-400">Nhập thông minh Excel / CSV</div>
           <div className="mt-1 font-mono text-xl font-semibold tabular-nums text-slate-900 dark:text-white">
-            3 phân hệ
+            5 phân hệ
           </div>
           <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-            Tồn kho lô/HSD · Khách Loyalty · Định mức Min/Max
+            Danh mục SKU · Tồn đầu kỳ · Công nợ AR/AP · Khách hàng · Min/Max
           </div>
         </div>
         <div className="rounded-xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
@@ -415,13 +575,17 @@ export const ErpPowerGovernancePanel: React.FC<ErpPowerGovernancePanelProps> = (
                   onChange={(e) => {
                     setImportTarget(e.target.value as ImportTarget);
                     setPreviewRows([]);
+                    setRawUploadedRows([]);
+                    setSourceHeaders([]);
                     setFileName('');
                   }}
                   className="h-9 rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-medium dark:border-slate-700 dark:bg-slate-950"
                 >
-                  <option value="stock_lots">Lô hàng Tồn kho & HSD đầu kỳ</option>
-                  <option value="loyalty_members">Danh sách Khách hàng Thân thiết (Loyalty)</option>
-                  <option value="reorder_rules">Định mức Tái đặt hàng Min/Max chi nhánh</option>
+                  <option value="product_catalog">1. Danh mục Sản phẩm / SKU chuẩn (Upsert)</option>
+                  <option value="stock_lots">2. Lô hàng Tồn kho & HSD đầu kỳ</option>
+                  <option value="opening_debts">3. Công nợ Đầu kỳ Phải thu 131 / Phải trả 331</option>
+                  <option value="loyalty_members">4. Danh sách Khách hàng Thân thiết (Loyalty)</option>
+                  <option value="reorder_rules">5. Định mức Tái đặt hàng Min/Max chi nhánh</option>
                 </select>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -450,19 +614,63 @@ export const ErpPowerGovernancePanel: React.FC<ErpPowerGovernancePanelProps> = (
               <div className="mt-4 rounded-xl border border-dashed border-slate-300 bg-slate-50/50 p-8 text-center dark:border-slate-700 dark:bg-slate-950/30">
                 <FileSpreadsheet className="mx-auto h-8 w-8 text-slate-400" />
                 <div className="mt-2 text-xs font-medium text-slate-700 dark:text-slate-300">
-                  Bước 1: Tải file mẫu chuẩn (.xlsx) · Bước 2: Điền dữ liệu và tải lên để kiểm tra lỗi từng dòng
+                  Hỗ trợ tự động nhận diện tiêu đề cột Tiếng Việt & Tiếng Anh (Smart Auto-Mapping)
                 </div>
                 <div className="mt-1 text-[11px] text-slate-500">
-                  Hỗ trợ tối đa 150 dòng mỗi lần nhập · Tự động bỏ qua số điện thoại trùng lặp và kiểm tra mã kho hợp lệ.
+                  Tải file mẫu hoặc nạp trực tiếp file Excel cũ từ MISA/KiotViet/Sapo · Tự động kiểm tra trùng SKU, định dạng ngày & mã kho.
                 </div>
               </div>
             ) : (
               <div className="mt-4 space-y-3">
+                {/* Interactive Column Auto-Mapper */}
+                {sourceHeaders.length > 0 && (
+                  <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-950/60">
+                    <div className="mb-2 text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                      Ánh xạ cột tự động (có thể chỉnh tay nếu file Excel dùng tên cột riêng):
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+                      {TARGET_FIELD_SPECS[importTarget].map((sp) => (
+                        <label key={sp.key} className="block text-[11px]">
+                          <span className="text-slate-500">
+                            {sp.label}
+                            {sp.required ? ' *' : ''}
+                          </span>
+                          <select
+                            value={colMapping[sp.key] || ''}
+                            onChange={(e) => handleRemapColumn(sp.key, e.target.value)}
+                            className="mt-0.5 h-7 w-full rounded border border-slate-200 bg-white px-2 text-[11px] dark:border-slate-700 dark:bg-slate-900"
+                          >
+                            <option value="">— Không gán —</option>
+                            {sourceHeaders.map((h) => (
+                              <option key={h} value={h}>
+                                {h}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="text-xs text-slate-600 dark:text-slate-300">
-                    Tệp: <strong>{fileName}</strong> · Hợp lệ:{' '}
-                    <strong className="text-emerald-600">{validPreviewCount} dòng</strong> · Lỗi:{' '}
-                    <strong className="text-rose-600">{invalidPreviewCount} dòng</strong>
+                  <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600 dark:text-slate-300">
+                    <span>
+                      Tệp: <strong>{fileName}</strong> · Hợp lệ:{' '}
+                      <strong className="text-emerald-600">{validPreviewCount} dòng</strong> · Lỗi:{' '}
+                      <strong className="text-rose-600">{invalidPreviewCount} dòng</strong>
+                    </span>
+                    {invalidPreviewCount > 0 && (
+                      <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-rose-700 dark:text-rose-400 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={showErrorsOnly}
+                          onChange={(e) => setShowErrorsOnly(e.target.checked)}
+                          className="rounded border-rose-300"
+                        />
+                        Chỉ xem dòng lỗi ({invalidPreviewCount})
+                      </label>
+                    )}
                   </div>
                   <button
                     type="button"
@@ -481,14 +689,14 @@ export const ErpPowerGovernancePanel: React.FC<ErpPowerGovernancePanelProps> = (
                       <tr className="border-b border-slate-200 bg-slate-50 text-[11px] text-slate-500 dark:border-slate-800 dark:bg-slate-950">
                         <th className="py-2 pl-3 font-medium">Dòng</th>
                         <th className="py-2 px-2 font-medium">Trạng thái</th>
-                        <th className="py-2 px-2 font-medium">Dữ liệu xem trước</th>
+                        <th className="py-2 px-2 font-medium">Dữ liệu sau ánh xạ</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
-                      {previewRows.map((row) => (
+                      {(showErrorsOnly ? previewRows.filter((r) => !r.valid) : previewRows).map((row) => (
                         <tr key={row.rowNum} className={row.valid ? '' : 'bg-rose-50/60 dark:bg-rose-950/20'}>
                           <td className="py-2 pl-3 font-mono text-[11px] text-slate-500">#{row.rowNum}</td>
-                          <td className="py-2 px-2 font-medium">
+                          <td className="py-2 px-2 font-medium whitespace-nowrap">
                             {row.valid ? (
                               <span className="text-emerald-600 dark:text-emerald-400">Hợp lệ</span>
                             ) : (
@@ -496,7 +704,10 @@ export const ErpPowerGovernancePanel: React.FC<ErpPowerGovernancePanelProps> = (
                             )}
                           </td>
                           <td className="py-2 px-2 font-mono text-[11px] text-slate-600 dark:text-slate-300 truncate max-w-xl">
-                            {JSON.stringify(row.raw)}
+                            {TARGET_FIELD_SPECS[importTarget]
+                              .map((sp) => (row.raw[sp.key] !== undefined && row.raw[sp.key] !== '' ? `${sp.label}: ${String(row.raw[sp.key])}` : ''))
+                              .filter(Boolean)
+                              .join(' · ') || JSON.stringify(row.raw)}
                           </td>
                         </tr>
                       ))}

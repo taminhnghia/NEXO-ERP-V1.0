@@ -7,7 +7,9 @@ import {
   History,
   Layers,
   Lock,
+  MessageSquareText,
   Plus,
+  Printer,
   Search,
   ShieldCheck,
   Truck,
@@ -21,6 +23,9 @@ import type {
 } from '../../types/erpTypes';
 import { memberAuthFetch } from '../../utils/memberAuth';
 import { safeReadApiJson } from '../../utils/safeApiJson';
+import { printAuditTrailDocument, printBankReconciliationReport } from '../../utils/erpPrintDocuments';
+import { exportVatDeclaration01GtgtExcel } from '../../utils/erpTaxXmlExport';
+import { ErpCompanyRbacDemoPanel } from './ErpCompanyRbacDemoPanel';
 import type { ErpDetailTarget } from './ErpRecordDetailDrawer';
 
 interface ErpEnterpriseOpsFinanceTabProps {
@@ -67,8 +72,18 @@ export const ErpEnterpriseOpsFinanceTab: React.FC<ErpEnterpriseOpsFinanceTabProp
   const [bGroup, setBGroup] = useState<ErpBudgetControlPlan['costGroup']>('marketing_platform');
   const [bLimit, setBLimit] = useState('15000000');
   const [bankPreviewLines, setBankPreviewLines] = useState<
-    Array<{ date: string; bankRef: string; description: string; direction: 'in' | 'out'; amountVnd: number }>
+    Array<{
+      date: string;
+      bankRef: string;
+      description: string;
+      direction: 'in' | 'out';
+      amountVnd: number;
+      selected?: boolean;
+      matchedDebtId?: string;
+    }>
   >([]);
+  const [showSmsPaste, setShowSmsPaste] = useState(false);
+  const [smsText, setSmsText] = useState('');
 
   // Pillar 6: Audit filter
   const [auditQuery, setAuditQuery] = useState('');
@@ -782,84 +797,325 @@ export const ErpEnterpriseOpsFinanceTab: React.FC<ErpEnterpriseOpsFinanceTabProp
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 text-xs">
-              <label className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200">
+              <label className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200">
                 <Upload className="h-3.5 w-3.5" />
-                Nạp file Excel sao kê
+                Nạp Excel sao kê
                 <input type="file" accept=".xlsx,.xls,.csv" onChange={handleBankFileUpload} className="hidden" />
               </label>
               <button
                 type="button"
-                onClick={handleGenerateSampleBankLines}
-                className="inline-flex h-8 items-center rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+                onClick={() => setShowSmsPaste((v) => !v)}
+                className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold cursor-pointer whitespace-nowrap ${
+                  showSmsPaste
+                    ? 'border-indigo-400 bg-indigo-50 text-indigo-800 dark:border-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-300'
+                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200'
+                }`}
               >
-                Tạo sao kê mẫu từ nợ mở
+                <MessageSquareText className="h-3.5 w-3.5" />
+                Dán SMS / VietQR
+              </button>
+              <button
+                type="button"
+                onClick={handleGenerateSampleBankLines}
+                className="inline-flex h-8 items-center rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+              >
+                Sao kê mẫu từ nợ mở
+              </button>
+              <button
+                type="button"
+                onClick={() => printBankReconciliationReport(state.bankReconciliations || [])}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+              >
+                <Printer className="h-3.5 w-3.5" />
+                In Đối soát PDF
               </button>
               <button
                 type="button"
                 onClick={handleExportVatTaxLedger}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
               >
                 <Download className="h-3.5 w-3.5" />
-                Xuất Bảng kê Thuế GTGT (1331/3331)
+                Bảng kê Thuế GTGT
+              </button>
+              <button
+                type="button"
+                onClick={() => exportVatDeclaration01GtgtExcel(state)}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white hover:bg-emerald-700 cursor-pointer whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Tờ khai 01/GTGT (TT80)
               </button>
             </div>
           </div>
 
           <div className="p-4 space-y-3 text-xs">
-            {bankPreviewLines.length > 0 ? (
-              <>
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold text-slate-800 dark:text-slate-200">
-                    Xem trước {bankPreviewLines.length} dòng sao kê chuẩn bị đối soát:
+            {/* VietQR / Banking SMS Quick Paste Parser */}
+            {showSmsPaste && (
+              <div className="rounded-lg border border-indigo-200 bg-indigo-50/40 p-3 space-y-2 dark:border-indigo-900/60 dark:bg-indigo-950/20">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold text-indigo-900 dark:text-indigo-200">
+                    Dán tin nhắn biến động số dư (VCB, MB, Techcombank, ACB, BIDV — mỗi giao dịch 1 dòng):
                   </span>
                   <button
                     type="button"
-                    disabled={busy}
-                    onClick={async () => {
-                      const res = await callApi(
-                        '/api/erp/enterprise/bank/import-match',
-                        'POST',
-                        { lines: bankPreviewLines },
-                        'Đã đối soát sao kê ngân hàng & cấn trừ tự động Công nợ 131/331 + Sổ quỹ + Sổ cái TK 112.'
+                    onClick={() => {
+                      const firstOpenAr = (state.debtEntries || []).find(
+                        (d) => d.type === 'receivable' && d.status !== 'paid' && d.remainingAmountVnd > 0
                       );
-                      if (res) setBankPreviewLines([]);
+                      const sample = firstOpenAr
+                        ? `SD TK 0011004567890 +${firstOpenAr.remainingAmountVnd.toLocaleString('en-US')} VND luc 09:42 ${todayIso}. ND: TT ${firstOpenAr.sourceDocCode || firstOpenAr.code} ${firstOpenAr.partnerName} Ref FT260409112\nSD TK 0011004567890 -12,500,000 VND luc 14:15 ${todayIso}. ND: CHUYEN KHOAN THANH TOAN NCC Ref FT260409288`
+                        : `SD TK 0011004567890 +18,500,000 VND luc 09:42 ${todayIso}. ND: TT SO-2026-001 Ref FT260409112`;
+                      setSmsText(sample);
                     }}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-45 cursor-pointer dark:bg-slate-100 dark:text-slate-900"
+                    className="text-[11px] font-semibold text-indigo-700 underline cursor-pointer dark:text-indigo-300"
                   >
-                    Chạy Khớp lệnh Tự động ({bankPreviewLines.length} dòng)
+                    Chèn mẫu SMS VietQR
                   </button>
                 </div>
-                <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-slate-50 text-[11px] text-slate-500 dark:bg-slate-950">
-                      <tr>
-                        <th className="px-3 py-2 font-medium">Ngày</th>
-                        <th className="px-3 py-2 font-medium">Mã GD NH</th>
-                        <th className="px-3 py-2 font-medium">Diễn giải</th>
-                        <th className="px-3 py-2 font-medium">Chiều</th>
-                        <th className="px-3 py-2 text-right font-medium">Số tiền</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                      {bankPreviewLines.map((ln, idx) => (
-                        <tr key={idx}>
-                          <td className="px-3 py-2 font-mono-num">{ln.date}</td>
-                          <td className="px-3 py-2 font-mono-num font-semibold">{ln.bankRef}</td>
-                          <td className="px-3 py-2">{ln.description}</td>
-                          <td className="px-3 py-2">{ln.direction === 'in' ? 'Ghi Có (Thu 131)' : 'Ghi Nợ (Trả 331)'}</td>
-                          <td className="px-3 py-2 text-right font-mono-num font-semibold tabular-nums">
-                            {fmtVnd(ln.amountVnd)}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                <textarea
+                  rows={3}
+                  value={smsText}
+                  onChange={(e) => setSmsText(e.target.value)}
+                  placeholder="VD: SD TK 001100xxx +25,000,000 VND luc 10:15 2026-04-10. ND: TT SO-2026-001 CONG TY ABC Ref FT260410991"
+                  className="w-full rounded-lg border border-slate-200 bg-white p-2.5 font-mono text-[11px] text-slate-800 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                />
+                <div className="flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const rawRows = smsText
+                        .split(/\r?\n/)
+                        .map((s) => s.trim())
+                        .filter(Boolean);
+                      const parsed: Array<{
+                        date: string;
+                        bankRef: string;
+                        description: string;
+                        direction: 'in' | 'out';
+                        amountVnd: number;
+                        selected: boolean;
+                      }> = [];
+                      rawRows.forEach((line, idx) => {
+                        const amtMatch = line.match(/([+-])\s*([0-9][0-9.,]{3,})\s*(?:VND|VNĐ|đ|d)?/i);
+                        if (!amtMatch) return;
+                        const direction: 'in' | 'out' = amtMatch[1] === '-' ? 'out' : 'in';
+                        const amountVnd = Number(amtMatch[2].replace(/[.,]/g, ''));
+                        if (!Number.isFinite(amountVnd) || amountVnd <= 0) return;
+                        const dateMatch = line.match(/(\d{4}-\d{2}-\d{2})/);
+                        const refMatch = line.match(/(?:Ref|FT|GD|MGD)[:\s#-]*([A-Z0-9]{5,24})/i);
+                        const ndMatch = line.match(/(?:ND|Noi dung|Content)[:\s]+(.+)$/i);
+                        parsed.push({
+                          date: dateMatch ? dateMatch[1] : todayIso,
+                          bankRef: refMatch ? refMatch[1].toUpperCase() : `SMS-${Date.now().toString().slice(-5)}-${idx + 1}`,
+                          description: (ndMatch ? ndMatch[1] : line).slice(0, 200),
+                          direction,
+                          amountVnd,
+                          selected: true,
+                        });
+                      });
+                      if (parsed.length === 0) {
+                        setFeedback({
+                          kind: 'err',
+                          text: 'Không nhận diện được số tiền dạng +12,500,000 hoặc -5,000,000 trong nội dung SMS.',
+                        });
+                        return;
+                      }
+                      setBankPreviewLines((prev) => [...parsed, ...prev]);
+                      setSmsText('');
+                      setShowSmsPaste(false);
+                      setFeedback({
+                        kind: 'ok',
+                        text: `Đã phân tích ${parsed.length} dòng giao dịch từ SMS/VietQR. Kiểm tra độ khớp bên dưới trước khi hạch toán.`,
+                      });
+                    }}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-indigo-600 px-3 text-xs font-semibold text-white hover:bg-indigo-700 cursor-pointer"
+                  >
+                    Phân tích SMS & Khớp thử
+                  </button>
                 </div>
-              </>
-            ) : (
+              </div>
+            )}
+
+            {bankPreviewLines.length > 0 ? (() => {
+              const openDebts = (state.debtEntries || []).filter(
+                (d) => d.status !== 'paid' && d.remainingAmountVnd > 0
+              );
+              const existingRefs = new Set(
+                (state.bankReconciliations || []).map((r) => r.code.trim().toUpperCase())
+              );
+              const analyzed = bankPreviewLines.map((ln) => {
+                const isDup = existingRefs.has(ln.bankRef.trim().toUpperCase());
+                const upperDesc = ln.description.toUpperCase();
+                let autoDebt = openDebts.find((d) => {
+                  if (ln.direction === 'in' && d.type !== 'receivable') return false;
+                  if (ln.direction === 'out' && d.type !== 'payable') return false;
+                  return (
+                    upperDesc.includes(d.code.toUpperCase()) ||
+                    (d.sourceDocCode && upperDesc.includes(d.sourceDocCode.toUpperCase()))
+                  );
+                });
+                let confidence: 'exact' | 'probable' | 'none' = autoDebt ? 'exact' : 'none';
+                if (!autoDebt) {
+                  autoDebt = openDebts.find((d) => {
+                    if (ln.direction === 'in' && d.type !== 'receivable') return false;
+                    if (ln.direction === 'out' && d.type !== 'payable') return false;
+                    const nameHit =
+                      d.partnerName.length >= 4 &&
+                      upperDesc.includes(d.partnerName.toUpperCase().slice(0, 10));
+                    const amtHit = Math.abs(d.remainingAmountVnd - ln.amountVnd) <= 5000;
+                    return (nameHit && amtHit) || amtHit;
+                  });
+                  if (autoDebt) confidence = 'probable';
+                }
+                const resolvedDebtId =
+                  ln.matchedDebtId !== undefined ? ln.matchedDebtId : autoDebt?.id || '__NONE__';
+                return { ln, isDup, autoDebt, confidence, resolvedDebtId };
+              });
+              const selectedPayload = analyzed
+                .filter((x) => !x.isDup && x.ln.selected !== false)
+                .map((x) => ({
+                  date: x.ln.date,
+                  bankRef: x.ln.bankRef,
+                  description: x.ln.description,
+                  direction: x.ln.direction,
+                  amountVnd: x.ln.amountVnd,
+                  matchedDebtId: x.resolvedDebtId,
+                }));
+
+              return (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-slate-800 dark:text-slate-200">
+                      Xem trước & Kiểm tra độ khớp ({selectedPayload.length}/{bankPreviewLines.length} dòng sẵn sàng hạch toán):
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setBankPreviewLines([])}
+                        className="inline-flex h-8 items-center rounded-lg border border-slate-200 px-2.5 text-xs text-slate-600 hover:bg-slate-50 cursor-pointer dark:border-slate-700 dark:text-slate-300"
+                      >
+                        Xóa bảng tạm
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy || selectedPayload.length === 0}
+                        onClick={async () => {
+                          const res = await callApi(
+                            '/api/erp/enterprise/bank/import-match',
+                            'POST',
+                            { lines: selectedPayload },
+                            'Đã đối soát sao kê ngân hàng & cấn trừ tự động Công nợ 131/331 + Sổ quỹ + Sổ cái TK 112.'
+                          );
+                          if (res) setBankPreviewLines([]);
+                        }}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-45 cursor-pointer dark:bg-slate-100 dark:text-slate-900"
+                      >
+                        Khớp & Gạch nợ ({selectedPayload.length} dòng)
+                      </button>
+                    </div>
+                  </div>
+                  <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-slate-50 text-[11px] text-slate-500 dark:bg-slate-950">
+                        <tr>
+                          <th className="px-2.5 py-2 w-8 text-center">Chọn</th>
+                          <th className="px-2.5 py-2 font-medium">Ngày / Mã GD</th>
+                          <th className="px-2.5 py-2 font-medium">Diễn giải VietQR / Sao kê</th>
+                          <th className="px-2.5 py-2 text-right font-medium">Số tiền</th>
+                          <th className="px-2.5 py-2 font-medium">Độ khớp</th>
+                          <th className="px-2.5 py-2 font-medium">Gắn Công nợ AR/AP (Tự động hoặc chọn tay)</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                        {analyzed.map(({ ln, isDup, confidence, resolvedDebtId }, idx) => {
+                          const candidateDebts = openDebts.filter((d) =>
+                            ln.direction === 'in' ? d.type === 'receivable' : d.type === 'payable'
+                          );
+                          return (
+                            <tr
+                              key={`${ln.bankRef}-${idx}`}
+                              className={isDup ? 'bg-rose-50/60 opacity-70 dark:bg-rose-950/20' : ''}
+                            >
+                              <td className="px-2.5 py-2 text-center">
+                                <input
+                                  type="checkbox"
+                                  disabled={isDup}
+                                  checked={!isDup && ln.selected !== false}
+                                  onChange={(e) =>
+                                    setBankPreviewLines((prev) =>
+                                      prev.map((item, i) =>
+                                        i === idx ? { ...item, selected: e.target.checked } : item
+                                      )
+                                    )
+                                  }
+                                  className="rounded border-slate-300"
+                                />
+                              </td>
+                              <td className="px-2.5 py-2 whitespace-nowrap">
+                                <div className="font-mono-num font-semibold text-slate-900 dark:text-white">
+                                  {ln.bankRef}
+                                </div>
+                                <div className="font-mono-num text-[11px] text-slate-500">
+                                  {ln.date} · {ln.direction === 'in' ? 'Thu 131' : 'Trả 331'}
+                                </div>
+                              </td>
+                              <td className="px-2.5 py-2 max-w-[260px] truncate" title={ln.description}>
+                                {ln.description}
+                              </td>
+                              <td
+                                className={`px-2.5 py-2 text-right font-mono-num font-semibold tabular-nums whitespace-nowrap ${
+                                  ln.direction === 'in'
+                                    ? 'text-emerald-700 dark:text-emerald-400'
+                                    : 'text-rose-600 dark:text-rose-400'
+                                }`}
+                              >
+                                {ln.direction === 'in' ? '+' : '-'}
+                                {fmtVnd(ln.amountVnd)}
+                              </td>
+                              <td className="px-2.5 py-2 whitespace-nowrap text-[11px] font-semibold">
+                                {isDup ? (
+                                  <span className="text-rose-600 dark:text-rose-400">Trùng mã GD (Bỏ qua)</span>
+                                ) : confidence === 'exact' ? (
+                                  <span className="text-emerald-700 dark:text-emerald-400">100% Khớp mã</span>
+                                ) : confidence === 'probable' ? (
+                                  <span className="text-amber-700 dark:text-amber-400">85% Khớp tiền/tên</span>
+                                ) : (
+                                  <span className="text-slate-400">Chưa khớp</span>
+                                )}
+                              </td>
+                              <td className="px-2.5 py-2">
+                                <select
+                                  disabled={isDup}
+                                  value={resolvedDebtId}
+                                  onChange={(e) =>
+                                    setBankPreviewLines((prev) =>
+                                      prev.map((item, i) =>
+                                        i === idx ? { ...item, matchedDebtId: e.target.value } : item
+                                      )
+                                    )
+                                  }
+                                  className="h-7 w-full min-w-[210px] rounded border border-slate-200 bg-white px-2 text-[11px] dark:border-slate-700 dark:bg-slate-950"
+                                >
+                                  <option value="__NONE__">— Treo chưa khớp (ghi sổ 112 sau) —</option>
+                                  {candidateDebts.map((d) => (
+                                    <option key={d.id} value={d.id}>
+                                      {d.code} ({d.sourceDocCode}) · {d.partnerName} · Còn {fmtVnd(d.remainingAmountVnd)}
+                                    </option>
+                                  ))}
+                                </select>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              );
+            })() : (
               <div className="text-slate-500">
                 Hiện có <strong className="font-mono-num text-slate-900 dark:text-white">{(state.bankReconciliations || []).length}</strong> dòng đối soát trong sổ.
-                Tải lên file sao kê Excel (.xlsx với các cột <em>Ngày, Mã GD, Diễn giải, Ghi Có, Ghi Nợ</em>) hoặc bấm <strong>"Tạo sao kê mẫu từ nợ mở"</strong> để thử đối soát tự động 1 chạm.
+                Tải file Excel sao kê, bấm <strong>"Dán SMS / VietQR"</strong> từ ứng dụng ngân hàng, hoặc bấm <strong>"Sao kê mẫu từ nợ mở"</strong> để kiểm tra độ khớp tự động & chống trùng mã GD.
               </div>
             )}
           </div>
@@ -935,6 +1191,9 @@ export const ErpEnterpriseOpsFinanceTab: React.FC<ErpEnterpriseOpsFinanceTabProp
           {feedback.text}
         </div>
       )}
+
+      {/* 34-Account Company Org & RBAC Demo Kit */}
+      <ErpCompanyRbacDemoPanel state={state} onStateChange={onStateChange} />
 
       {/* Section A: Granular Role Permission Matrix */}
       <div className="rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900 overflow-hidden">
@@ -1034,8 +1293,16 @@ export const ErpEnterpriseOpsFinanceTab: React.FC<ErpEnterpriseOpsFinanceTabProp
             />
             <button
               type="button"
+              onClick={() => printAuditTrailDocument(filteredAudits, auditQuery.trim() || undefined)}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+            >
+              <Printer className="h-3.5 w-3.5" />
+              In Audit PDF
+            </button>
+            <button
+              type="button"
               onClick={handleExportAuditExcel}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
             >
               <Download className="h-3.5 w-3.5" />
               Xuất Excel

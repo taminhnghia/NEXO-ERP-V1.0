@@ -7,6 +7,7 @@ import {
   Plus,
   ShieldAlert,
   Sparkles,
+  Unlock,
 } from 'lucide-react';
 import type {
   ErpGuardrailMetric,
@@ -54,6 +55,8 @@ export const ErpEnterpriseControlTab: React.FC<ErpEnterpriseControlTabProps> = (
 }) => {
   const currentPeriod = new Date().toISOString().slice(0, 7);
   const [closePeriod, setClosePeriod] = useState(currentPeriod);
+  const [showReopenBox, setShowReopenBox] = useState(false);
+  const [reopenReason, setReopenReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
@@ -452,8 +455,59 @@ export const ErpEnterpriseControlTab: React.FC<ErpEnterpriseControlTabProps> = (
                 <Lock className="h-3.5 w-3.5" />
                 {closeChecks.isLocked ? `Kỳ ${closePeriod} đã khóa sổ` : `Kết chuyển & Khóa kỳ ${closePeriod}`}
               </button>
+              {closeChecks.isLocked && (
+                <button
+                  type="button"
+                  onClick={() => setShowReopenBox((v) => !v)}
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 text-xs font-semibold text-amber-800 hover:bg-amber-100 cursor-pointer whitespace-nowrap dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-300"
+                >
+                  <Unlock className="h-3.5 w-3.5" />
+                  Mở khóa kỳ
+                </button>
+              )}
             </div>
           </div>
+
+          {closeChecks.isLocked && (
+            <div className="border-b border-emerald-200 bg-emerald-50/70 px-4 py-2.5 text-xs text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-200">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  <strong>Đang bật Chốt chặn Khóa sổ máy chủ (HTTP 423):</strong> Mọi thao tác tạo Đơn bán hàng, Thanh toán công nợ, Phiếu Thu/Chi và Đối soát Ngân hàng có ngày hạch toán trong kỳ <strong>{closePeriod}</strong> đều bị hệ thống tự động chặn để bảo toàn BCTC.
+                </span>
+              </div>
+              {showReopenBox && (
+                <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-emerald-200/80 pt-2.5 dark:border-emerald-800/60">
+                  <input
+                    type="text"
+                    value={reopenReason}
+                    onChange={(e) => setReopenReason(e.target.value)}
+                    placeholder="Nhập lý do mở khóa kỳ kế toán (bắt buộc lưu vết Audit Critical)..."
+                    className="h-8 flex-1 min-w-[240px] rounded-lg border border-amber-300 bg-white px-3 text-xs text-slate-900 dark:border-amber-700 dark:bg-slate-950 dark:text-white"
+                  />
+                  <button
+                    type="button"
+                    disabled={busy || reopenReason.trim().length < 5}
+                    onClick={async () => {
+                      const ok = await callApi(
+                        '/api/erp/enterprise/period-close/reopen',
+                        'POST',
+                        { period: closePeriod, reason: reopenReason.trim() },
+                        `Đã mở khóa kỳ kế toán ${closePeriod} và ghi vết Audit mức Critical.`
+                      );
+                      if (ok) {
+                        setReopenReason('');
+                        setShowReopenBox(false);
+                      }
+                    }}
+                    className="inline-flex h-8 items-center gap-1 rounded-lg bg-amber-600 px-3 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-45 cursor-pointer whitespace-nowrap"
+                  >
+                    <Unlock className="h-3.5 w-3.5" />
+                    Xác nhận Mở khóa (Ghi Audit)
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="divide-y divide-slate-200 dark:divide-slate-800">
             {closeChecks.steps.map((st, idx) => (

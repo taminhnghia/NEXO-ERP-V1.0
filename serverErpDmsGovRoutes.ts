@@ -9,6 +9,7 @@ import type {
   ErpDmsRoute,
   ErpFranchiseContract,
   ErpLoyaltyMember,
+  ErpProductMaster,
   ErpReorderRule,
   ErpSalesOrder,
   ErpStockLot,
@@ -870,6 +871,136 @@ export function registerErpDmsGovRoutes(app: express.Express, deps: ErpRouterDep
         importedCount += 1;
       }
       state.reorderRules = rules.slice(0, 300);
+    } else if (target === 'product_catalog') {
+      const catalog = [...(state.productCatalog || [])];
+      const bySku = new Map<string, number>();
+      catalog.forEach((p, idx) => bySku.set(p.sku.toUpperCase(), idx));
+      const nowIso = new Date().toISOString();
+      const validTypes: ErpProductMaster['productType'][] = ['storable_lot', 'consumable', 'service'];
+      const validCats: ErpProductMaster['category'][] = [
+        'fmcg_dry',
+        'fmcg_beverage',
+        'fnb_fresh',
+        'packaging',
+        'retail_goods',
+        'service_fee',
+      ];
+      for (const r of rows as Array<Record<string, unknown>>) {
+        const sku = clampStr(r.sku, 40).toUpperCase();
+        const name = clampStr(r.name || r.productName, 140);
+        if (!sku || !name) {
+          skippedCount += 1;
+          continue;
+        }
+        const rawType = clampStr(r.productType, 32) as ErpProductMaster['productType'];
+        const productType: ErpProductMaster['productType'] = validTypes.includes(rawType)
+          ? rawType
+          : 'storable_lot';
+        const rawCat = clampStr(r.category, 32) as ErpProductMaster['category'];
+        const category: ErpProductMaster['category'] = validCats.includes(rawCat)
+          ? rawCat
+          : 'retail_goods';
+        const standardCostVnd = Math.round(clampNum(r.standardCostVnd ?? r.unitCostVnd ?? 0, 0, 500_000_000));
+        const baseListPriceVnd = Math.round(
+          clampNum(r.baseListPriceVnd ?? r.salePriceVnd ?? Math.round(standardCostVnd * 1.25), 0, 500_000_000)
+        );
+        const rawVat = Math.round(clampNum(r.defaultVatPct ?? r.vatRatePct ?? 8, 0, 10));
+        const defaultVatPct: 0 | 5 | 8 | 10 =
+          rawVat === 0 ? 0 : rawVat === 5 ? 5 : rawVat === 10 ? 10 : 8;
+        const minStockQty = Math.round(clampNum(r.minStockQty ?? 15, 0, 500_000));
+        const existingIdx = bySku.get(sku);
+        if (existingIdx !== undefined) {
+          catalog[existingIdx] = {
+            ...catalog[existingIdx],
+            name,
+            productType,
+            category,
+            unit: clampStr(r.unit, 20) || catalog[existingIdx].unit,
+            standardCostVnd: standardCostVnd > 0 ? standardCostVnd : catalog[existingIdx].standardCostVnd,
+            baseListPriceVnd: baseListPriceVnd > 0 ? baseListPriceVnd : catalog[existingIdx].baseListPriceVnd,
+            defaultVatPct,
+            minStockQty,
+            defaultVendor: clampStr(r.defaultVendor || r.supplierName, 120) || catalog[existingIdx].defaultVendor,
+            barcode: clampStr(r.barcode, 60) || catalog[existingIdx].barcode,
+            updatedAt: nowIso,
+          };
+        } else {
+          const item: ErpProductMaster = {
+            id: uid('prd'),
+            sku,
+            name,
+            category,
+            productType,
+            unit: clampStr(r.unit, 20) || 'thùng',
+            barcode: clampStr(r.barcode, 60) || `893${Math.floor(1000000000 + Math.random() * 8999999999)}`.slice(0, 13),
+            standardCostVnd,
+            baseListPriceVnd,
+            defaultVatPct,
+            minStockQty,
+            shelfLifeDays: Math.round(clampNum(r.shelfLifeDays ?? 365, 1, 3650)),
+            trackLots: productType === 'storable_lot',
+            defaultVendor: clampStr(r.defaultVendor || r.supplierName, 120) || 'Nhà cung cấp tiêu chuẩn',
+            active: true,
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          };
+          catalog.unshift(item);
+          bySku.set(sku, 0);
+        }
+        importedCount += 1;
+      }
+      state.productCatalog = catalog.slice(0, 600);
+    } else if (target === 'opening_debts') {
+      const debts = [...(state.debtEntries || [])];
+      const existingRefs = new Set(debts.map((d) => `${d.type}:${d.sourceDocCode.toUpperCase()}`));
+      const nowIso = new Date().toISOString();
+      const today = todayStr();
+      for (const r of rows as Array<Record<string, unknown>>) {
+        const partnerName = clampStr(r.partnerName, 140);
+        const totalAmountVnd = Math.round(clampNum(r.totalAmountVnd ?? r.amountVnd, 0, 50_000_000_000));
+        if (!partnerName || totalAmountVnd <= 0) {
+          skippedCount += 1;
+          continue;
+        }
+        const rawType = clampStr(r.type, 24).toLowerCase();
+        const type: ErpDebtEntry['type'] =
+          rawType === 'payable' || rawType === 'ap' || rawType === '331' || rawType === 'phai_tra'
+            ? 'payable'
+            : 'receivable';
+        const sourceDocCode =
+          clampStr(r.sourceDocCode, 60) || `DK-${type === 'receivable' ? 'AR' : 'AP'}-${importedCount + 1}`;
+        const dedupKey = `${type}:${sourceDocCode.toUpperCase()}`;
+        if (existingRefs.has(dedupKey)) {
+          skippedCount += 1;
+          continue;
+        }
+        existingRefs.add(dedupKey);
+        const dueDate = /^\d{4}-\d{2}-\d{2}$/.test(clampStr(r.dueDate, 10))
+          ? clampStr(r.dueDate, 10)
+          : plusDays(30);
+        const prefix = type === 'receivable' ? 'AR' : 'AP';
+        const code = `${prefix}-IMP-${String(debts.length + 1).padStart(4, '0')}`;
+        const newDebt: ErpDebtEntry = {
+          id: uid('debt'),
+          code,
+          type,
+          accountCode: type === 'receivable' ? '131' : '331',
+          partnerName,
+          sourceDocCode,
+          sourceModule: type === 'receivable' ? 'sales_fmcg' : 'procurement_rfq',
+          issueDate: /^\d{4}-\d{2}-\d{2}$/.test(clampStr(r.issueDate, 10)) ? clampStr(r.issueDate, 10) : today,
+          dueDate,
+          totalAmountVnd,
+          paidAmountVnd: 0,
+          remainingAmountVnd: totalAmountVnd,
+          status: dueDate < today ? 'overdue' : 'open',
+          payments: [],
+          createdAt: nowIso,
+        };
+        debts.unshift(newDebt);
+        importedCount += 1;
+      }
+      state.debtEntries = debts.slice(0, 600);
     } else {
       res.status(400).json({ error: 'Loại dữ liệu nhập Excel không được hỗ trợ.' });
       return;
@@ -882,6 +1013,21 @@ export function registerErpDmsGovRoutes(app: express.Express, deps: ErpRouterDep
       actor,
       `Nhập hàng loạt từ Excel (${target}): thành công ${importedCount} dòng, bỏ qua ${skippedCount} dòng.`
     );
+    state.auditDiffLogs = [
+      {
+        id: uid('aud'),
+        timestamp: new Date().toISOString(),
+        actorName: actor,
+        module: 'power_governance' as ErpSubModuleId,
+        recordCode: `IMP-${target.toUpperCase()}`,
+        action: `Import Excel hàng loạt (${target})`,
+        field: target,
+        oldValue: `${rows.length} dòng tải lên`,
+        newValue: `Thành công ${importedCount} · Bỏ qua ${skippedCount}`,
+        severity: (importedCount > 0 ? 'info' : 'warning') as 'info' | 'warning' | 'critical',
+      },
+      ...(state.auditDiffLogs || []),
+    ].slice(0, 300);
     saveFullState(state);
     res.json({ ok: true, importedCount, skippedCount, state });
   });

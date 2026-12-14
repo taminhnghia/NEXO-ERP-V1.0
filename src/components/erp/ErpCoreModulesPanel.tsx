@@ -35,6 +35,7 @@ import {
 import { CompactTabBar, ErpStagePipeline } from '../ui/CompactTabBar';
 import { ErpFilterToolbar, type ErpViewMode } from '../ui/ErpFilterToolbar';
 import type { ErpDetailTarget } from './ErpRecordDetailDrawer';
+import { ErpHrEmployeeDirectoryTab } from './ErpHrEmployeeDirectoryTab';
 import {
   ErpPurchasingProTabs,
   type PurchasingProTabId,
@@ -163,7 +164,7 @@ export const ErpCoreModulesPanel: React.FC<ErpCoreModulesPanelProps> = ({
   >({});
 
   // --- A4: HRM states ---
-  const [hrmTab, setHrmTab] = useState<'leaves' | 'contracts' | 'recruitment' | 'appraisals'>('leaves');
+  const [hrmTab, setHrmTab] = useState<'profiles' | 'leaves' | 'contracts' | 'recruitment' | 'appraisals'>('profiles');
   const [lvName, setLvName] = useState('');
   const [lvType, setLvType] = useState<'annual' | 'sick' | 'unpaid' | 'business_trip'>('annual');
   const [lvFrom, setLvFrom] = useState(new Date().toISOString().slice(0, 10));
@@ -2434,6 +2435,13 @@ export const ErpCoreModulesPanel: React.FC<ErpCoreModulesPanelProps> = ({
         onChange={setHrmTab}
         items={[
           {
+            id: 'profiles',
+            label: 'Hồ sơ Nhân sự Odoo (Đồng bộ NV)',
+            shortLabel: 'Hồ sơ NV',
+            count: (state.employeeProfiles || []).length,
+            icon: Users,
+          },
+          {
             id: 'leaves',
             label: 'Nghỉ phép & Duyệt đơn',
             shortLabel: 'Nghỉ phép',
@@ -2442,7 +2450,7 @@ export const ErpCoreModulesPanel: React.FC<ErpCoreModulesPanelProps> = ({
           },
           {
             id: 'contracts',
-            label: 'Hồ sơ & Hợp đồng',
+            label: 'Hợp đồng & Bảng lương',
             shortLabel: 'Hợp đồng',
             count: state.employeeContracts.length,
             icon: Users,
@@ -2463,6 +2471,14 @@ export const ErpCoreModulesPanel: React.FC<ErpCoreModulesPanelProps> = ({
           },
         ]}
       />
+
+      {hrmTab === 'profiles' && (
+        <ErpHrEmployeeDirectoryTab
+          state={state}
+          onStateChange={onStateChange}
+          isManager={isManager}
+        />
+      )}
 
       {hrmTab === 'leaves' && (
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">

@@ -1175,12 +1175,31 @@ export interface ErpBankReconLine {
   createdAt: string;
 }
 
+export type ErpAutomationTriggerType =
+  | 'cash_over_float'
+  | 'near_expiry_days'
+  | 'low_stock_minmax'
+  | 'high_food_cost'
+  | 'so_amount_over'
+  | 'so_discount_over'
+  | 'overdue_ar_days';
+
+export type ErpAutomationActionType =
+  | 'notify_remit'
+  | 'create_clearance_approval'
+  | 'flag_reorder'
+  | 'alert_manager'
+  | 'create_l2_approval'
+  | 'create_followup_task'
+  | 'create_draft_rfq';
+
 export interface ErpAutomationRule {
   id: string;
   name: string;
-  triggerType: 'cash_over_float' | 'near_expiry_days' | 'low_stock_minmax' | 'high_food_cost';
+  triggerType: ErpAutomationTriggerType;
   thresholdValue: number;
-  actionType: 'notify_remit' | 'create_clearance_approval' | 'flag_reorder' | 'alert_manager';
+  actionType: ErpAutomationActionType;
+  description?: string;
   active: boolean;
   triggerCount: number;
   lastRunAt?: string;
@@ -1211,6 +1230,8 @@ export interface ErpSuiteState {
   lmsCourses: ErpLmsCourse[];
   events: ErpEventRecord[];
   surveys: ErpSurveyRecord[];
+  stateVersion?: number;
+  rbacCostMasked?: boolean;
   // Extended Enterprise Modules (Gói D)
   approvals?: ErpApprovalRecord[];
   approvalWorkflows?: ErpApprovalWorkflowRule[];
@@ -1297,6 +1318,13 @@ export interface ErpSuiteState {
   budgetControlPlans?: ErpBudgetControlPlan[];
   auditDiffLogs?: ErpAuditDiffEntry[];
   rolePermissions?: ErpRolePermissionMatrix[];
+  // Gói R: Free Delivery Route/Distance Optimizer, POD Order Completion, Admin COD Remittance, Debt Reminders & Branch Cash Chain Audits
+  deliveryTrips?: ErpDeliveryTrip[];
+  adminCodRemittances?: ErpAdminCodRemittance[];
+  debtReminders?: ErpDebtReminderLog[];
+  branchCashAudits?: ErpBranchCashAuditRecord[];
+  // Gói S: Odoo-Grade Synced Employee HR Profiles (Member + 34 Company Accounts)
+  employeeProfiles?: ErpEmployeeProfile[];
 }
 
 // --- Gói J: Store Ops (Cycle Count Stocktake & SOP Shift Checklists) ---
@@ -2024,6 +2052,9 @@ export interface ErpRolePermissionMatrix {
   roleId: string;
   roleName: string;
   description: string;
+  departmentId?: string;
+  departmentName?: string;
+  approvalLimitVnd?: number;
   canViewCostAndMargin: boolean;
   canApproveOrders: boolean;
   canClosePeriod: boolean;
@@ -2031,6 +2062,181 @@ export interface ErpRolePermissionMatrix {
   canManagePricing: boolean;
   canRecallLots: boolean;
   canOverrideGuardrail: boolean;
+  canIssueVatInvoice?: boolean;
+  allowedModules?: ErpSubModuleId[] | ['ALL'];
   allowedBranchScope: string; // 'ALL' or comma-separated branch codes
   updatedAt: string;
 }
+
+// --- Gói R: Free Delivery Route/Distance Optimizer, POD Order Completion, Admin COD Remittance, Debt Reminders & Branch Cash Audits ---
+export interface ErpDeliveryTripStop {
+  id: string;
+  sequence: number;
+  orderId?: string;
+  orderCode?: string;
+  customerName: string;
+  customerPhone: string;
+  address: string;
+  lat: number;
+  lng: number;
+  legDistanceKm: number;
+  cumulativeDistanceKm: number;
+  etaMin: number;
+  codExpectedVnd: number;
+  codCollectedVnd: number;
+  status: 'queued' | 'in_transit' | 'delivered' | 'partial' | 'rescheduled' | 'failed';
+  recipientName?: string;
+  deliveredAt?: string;
+  note?: string;
+}
+
+export interface ErpDeliveryTrip {
+  id: string;
+  code: string;
+  date: string;
+  originHubId: string;
+  originName: string;
+  originLat: number;
+  originLng: number;
+  driverName: string;
+  driverPhone: string;
+  vehicleType: 'motorbike' | 'van_1_5t' | 'truck_3_5t' | 'cold_truck';
+  vehiclePlate: string;
+  status: 'planned' | 'in_progress' | 'completed' | 'cancelled';
+  totalDistanceKm: number;
+  savedDistanceKm: number;
+  totalDurationMin: number;
+  estimatedFuelCostVnd: number;
+  totalCodExpectedVnd: number;
+  totalCodCollectedVnd: number;
+  codRemittedToAdminVnd: number;
+  stops: ErpDeliveryTripStop[];
+  note?: string;
+  createdBy: string;
+  createdAt: string;
+  completedAt?: string;
+}
+
+export interface ErpAdminCodRemittance {
+  id: string;
+  code: string;
+  date: string;
+  sourceType: 'shipper_cod' | 'store_cash' | 'branch_safe';
+  sourceName: string;
+  fromVaultId?: string;
+  linkedTripCode?: string;
+  toAdminVaultId: string;
+  toAdminVaultName: string;
+  expectedAmountVnd: number;
+  submittedAmountVnd: number;
+  varianceVnd: number;
+  method: 'cash' | 'bank';
+  bankRefCode?: string;
+  status: 'pending_confirm' | 'confirmed' | 'rejected';
+  submittedBy: string;
+  submittedAt: string;
+  confirmedBy?: string;
+  confirmedAt?: string;
+  journalCode?: string;
+  note?: string;
+  rejectReason?: string;
+}
+
+export interface ErpDebtReminderLog {
+  id: string;
+  debtId?: string;
+  debtCode: string;
+  partnerName: string;
+  channel: 'zalo' | 'sms' | 'email' | 'phone';
+  escalationLevel: 'gentle_1' | 'firm_2' | 'urgent_hold';
+  remainingAmountVnd: number;
+  promisedPayDate?: string;
+  promisedAmountVnd?: number;
+  messagePreview: string;
+  status: 'sent' | 'promised' | 'settled';
+  sentBy: string;
+  sentAt: string;
+}
+
+export interface ErpBranchCashAuditRecord {
+  id: string;
+  date: string;
+  vaultId: string;
+  vaultName: string;
+  branchType: ErpCashVault['branchType'];
+  systemBalanceVnd: number;
+  countedBalanceVnd: number;
+  varianceVnd: number;
+  auditedBy: string;
+  note?: string;
+  createdAt: string;
+}
+
+// --- Gói S: Odoo-Grade Comprehensive Employee HR Profile (Synced with Member & Company Org) ---
+export interface ErpEmployeeProfile {
+  id: string;
+  employeeCode: string;
+  linkedMemberId?: string;
+  linkedUsername?: string;
+  rbacRoleId?: string;
+  fullName: string;
+  workEmail: string;
+  personalEmail?: string;
+  workPhone: string;
+  // Work Info
+  departmentId: string;
+  departmentName: string;
+  jobTitle: string;
+  managerName: string;
+  workLocation: string;
+  contractType: 'indefinite' | 'fixed_12m' | 'fixed_36m' | 'probation' | 'collaborator';
+  hireDate: string;
+  employmentStatus: 'active' | 'probation' | 'on_leave' | 'resigned';
+  // Private Info & Legal ID (Odoo Private Information tab)
+  gender: 'male' | 'female' | 'other';
+  dateOfBirth: string;
+  nationality: string;
+  nationalId: string; // CCCD 12 số
+  nationalIdIssueDate: string;
+  nationalIdIssuePlace: string;
+  passportNo?: string;
+  personalTaxCode: string; // MST cá nhân
+  socialInsuranceNo: string; // Mã sổ BHXH
+  healthInsuranceNo: string; // Số thẻ BHYT
+  maritalStatus: 'single' | 'married' | 'divorced' | 'widowed';
+  spouseName?: string;
+  dependentsCount: number; // Người phụ thuộc giảm trừ gia cảnh
+  hometown: string; // Quê quán / Nguyên quán
+  permanentAddress: string; // Địa chỉ thường trú
+  currentAddress: string; // Địa chỉ tạm trú / Chỗ ở hiện tại
+  emergencyContactName: string;
+  emergencyContactPhone: string;
+  emergencyContactRelation: string;
+  // Education, Certifications & Driver's License
+  educationLevel: 'high_school' | 'vocational' | 'college' | 'bachelor' | 'master' | 'phd';
+  major: string;
+  university: string;
+  graduationYear: string;
+  certifications: string[];
+  driverLicenseClass: 'none' | 'A1' | 'A2' | 'B1' | 'B2' | 'C' | 'D' | 'E' | 'FC';
+  driverLicenseNo?: string;
+  driverLicenseIssueDate?: string;
+  driverLicenseExpiryDate?: string;
+  // Bank, Payroll & Benefits
+  bankName: string;
+  bankAccountNo: string;
+  bankAccountHolder: string;
+  bankBranch: string;
+  baseSalaryVnd: number;
+  positionAllowanceVnd: number;
+  mealAllowanceVnd: number;
+  transportPhoneAllowanceVnd: number;
+  insuranceSalaryVnd: number;
+  annualLeaveDays: number;
+  benefits: string[]; // BH sức khỏe PVI, Thưởng T13, Khám sức khỏe, ESOP, Du lịch...
+  assignedAssets?: string; // Laptop, Xe công ty, Điện thoại...
+  syncSource: 'member_account' | 'company_org' | 'hr_manual';
+  lastSyncedAt?: string;
+  updatedAt: string;
+}
+
