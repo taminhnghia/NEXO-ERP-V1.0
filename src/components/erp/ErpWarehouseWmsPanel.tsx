@@ -31,6 +31,7 @@ import { ErpWmsProTabs, type WmsProTabId } from './ErpWmsProTabs';
 import { ErpProductCatalogTab } from './ErpProductCatalogTab';
 import { ErpWms3plWavePanel } from './ErpWms3plWavePanel';
 import type { ErpDetailTarget } from './ErpRecordDetailDrawer';
+import { ErpDocLink } from '../../utils/erpDirectLink';
 
 interface ErpWarehouseWmsPanelProps {
   state: ErpSuiteState;
@@ -84,10 +85,11 @@ export const ErpWarehouseWmsPanel: React.FC<ErpWarehouseWmsPanelProps> = ({
     );
   };
 
-  // Inline editable lot/expiry drafts for pending PO inbound receipts
+  // Inline editable lot/expiry/actual qty drafts for ALL pending transfers (PO inbound, SO outbound, internal)
   const [receiptDrafts, setReceiptDrafts] = useState<
     Record<string, { lotNumber: string; mfgDate: string; expiryDate: string; doneQty: number }>
   >({});
+  const [backorderByTransfer, setBackorderByTransfer] = useState<Record<string, boolean>>({});
 
   // Quick Internal Branch Transfer Form
   const [ckSku, setCkSku] = useState('FMCG-TRA-DAO-24');
@@ -163,6 +165,27 @@ export const ErpWarehouseWmsPanel: React.FC<ErpWarehouseWmsPanelProps> = ({
     () => activeLots.reduce((s, l) => s + l.qtyOnHand * l.unitCostVnd, 0),
     [activeLots]
   );
+
+  // Live valid (non-expired) available stock lookup per SKU for pre-shipment check
+  const getValidStock = (sku: string, warehouseId?: string): { inWh: number; total: number } => {
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const key = sku.toUpperCase();
+    let inWh = 0;
+    let total = 0;
+    for (const lot of stockLots) {
+      if (lot.sku.toUpperCase() !== key) continue;
+      if (lot.qtyOnHand <= 0) continue;
+      if (lot.expiryDate && lot.expiryDate < todayIso) continue;
+      total += lot.qtyOnHand;
+      if (warehouseId && lot.warehouseId === warehouseId) {
+        inWh += lot.qtyOnHand;
+      }
+    }
+    return {
+      inWh: Math.round(inWh * 1000) / 1000,
+      total: Math.round(total * 1000) / 1000,
+    };
+  };
 
   // Unique SKU catalog for branch transfer selector
   const uniqueSkus = useMemo(() => {
@@ -318,12 +341,12 @@ export const ErpWarehouseWmsPanel: React.FC<ErpWarehouseWmsPanelProps> = ({
     inbound_po: {
       label: 'Nhập kho theo PO',
       tone: 'text-emerald-700 dark:text-emerald-400',
-      actionLabel: 'Xác nhận Nhập kho & Ghi sổ (156/331)',
+      actionLabel: 'Xác nhận Thực nhập · Ghi AP 331',
     },
     outbound_so: {
       label: 'Xuất kho theo SO (FEFO)',
       tone: 'text-sky-700 dark:text-sky-400',
-      actionLabel: 'Xuất kho FEFO & Trừ tồn (632/156)',
+      actionLabel: 'Xác nhận Thực xuất · Ghi DT & AR 131',
     },
     internal_transfer: {
       label: 'Điều chuyển Chi nhánh',
@@ -647,6 +670,42 @@ export const ErpWarehouseWmsPanel: React.FC<ErpWarehouseWmsPanelProps> = ({
             ) : (
               filteredTransfers.map((tr) => {
                 const meta = directionMeta[tr.direction];
+                const isOutboundOrInternal =
+                  tr.direction === 'outbound_so' || tr.direction === 'internal_transfer';
+                const isPending = tr.status === 'pending';
+
+                // Check linked order deposits (prepayments)
+                const linkedDepositsTotal = (state.orderDeposits || [])
+                  .filter(
+                    (d) =>
+                      (tr.sourceDocType === 'so' &&
+                        d.docType === 'so' &&
+                        (d.docId === tr.sourceDocId || d.docCode === tr.sourceDocCode)) ||
+                      (tr.sourceDocType === 'po' &&
+                        d.docType === 'po' &&
+                        (d.docId === tr.sourceDocId || d.docCode === tr.sourceDocCode))
+                  )
+                  .reduce((s, d) => s + (d.amountVnd || 0), 0);
+
+                // Pre-check available stock & short-shipment detection for pending transfers
+                const lineChecks = tr.lines.map((l) => {
+                  const hasDraft = receiptDrafts[l.id] !== undefined;
+                  const effQty = hasDraft
+                    ? receiptDrafts[l.id].doneQty
+                    : tr.status === 'done'
+                      ? l.doneQty
+                      : l.demandQty;
+                  const stock = isOutboundOrInternal
+                    ? getValidStock(l.sku, tr.warehouseId)
+                    : { inWh: 0, total: 0 };
+                  const isShortStock = isPending && isOutboundOrInternal && effQty > stock.total + 0.0001;
+                  const isPartial = isPending && effQty < l.demandQty;
+                  return { line: l, effQty, stock, isShortStock, isPartial };
+                });
+                const shortStockItems = lineChecks.filter((c) => c.isShortStock);
+                const hasAnyPartial = lineChecks.some((c) => c.isPartial);
+                const totalEffQty = lineChecks.reduce((s, c) => s + c.effQty, 0);
+
                 return (
                   <div
                     key={tr.id}
@@ -689,6 +748,9 @@ export const ErpWarehouseWmsPanel: React.FC<ErpWarehouseWmsPanelProps> = ({
                             <span className="font-semibold text-rose-600 dark:text-rose-400">
                               · Khẩn cấp
                             </span>
+                          )}
+                          {tr.status === 'cancelled' && (
+                            <span className="font-semibold text-slate-500">· Đã hủy / Thay thế</span>
                           )}
                           <span className="text-slate-400">·</span>
                           <button
@@ -739,6 +801,12 @@ export const ErpWarehouseWmsPanel: React.FC<ErpWarehouseWmsPanelProps> = ({
                             <span className="font-mono-num">{tr.scheduledDate}</span>
                             {tr.carrierName ? ` · VC: ${tr.carrierName}` : ''}
                           </span>
+                          {linkedDepositsTotal > 0 && (
+                            <span className="font-mono-num font-semibold text-indigo-700 dark:text-indigo-400">
+                              · {tr.sourceDocType === 'so' ? 'Khách đã cọc' : 'Đã tạm ứng NCC'}:{' '}
+                              {fmtVnd(linkedDepositsTotal)}
+                            </span>
+                          )}
                           {tr.journalCode && (
                             <button
                               type="button"
@@ -772,7 +840,7 @@ export const ErpWarehouseWmsPanel: React.FC<ErpWarehouseWmsPanelProps> = ({
                                 }
                                 className="font-mono-num font-semibold text-amber-700 hover:underline cursor-pointer dark:text-amber-400"
                               >
-                                · Công nợ: {linkedDebt.code}
+                                · Công nợ: {linkedDebt.code} (Còn {fmtVnd(linkedDebt.remainingAmountVnd)})
                               </button>
                             );
                           })()}
@@ -801,14 +869,21 @@ export const ErpWarehouseWmsPanel: React.FC<ErpWarehouseWmsPanelProps> = ({
                             <CheckCircle2 className="h-4 w-4" />
                             Đã ghi thẻ kho
                           </span>
+                        ) : tr.status === 'cancelled' ? (
+                          <span className="text-xs font-medium text-slate-400">Đã hủy</span>
                         ) : (
                           <button
                             type="button"
-                            disabled={busy}
+                            disabled={busy || shortStockItems.length > 0 || totalEffQty <= 0}
+                            title={
+                              shortStockItems.length > 0
+                                ? 'Không đủ tồn kho khả dụng — vui lòng điều chỉnh SL thực xuất khớp tồn thực tế'
+                                : undefined
+                            }
                             onClick={() => {
                               const payloadLines = tr.lines.map((l) => {
                                 const d = receiptDrafts[l.id];
-                                return d
+                                return d !== undefined
                                   ? {
                                       id: l.id,
                                       doneQty: d.doneQty,
@@ -821,11 +896,14 @@ export const ErpWarehouseWmsPanel: React.FC<ErpWarehouseWmsPanelProps> = ({
                               runMutation(
                                 `/api/erp/wms/transfers/${tr.id}/validate`,
                                 'POST',
-                                { lines: payloadLines },
-                                `Đã hoàn tất phiếu kho ${tr.code}, cập nhật báo cáo XNT & bút toán Kế toán.`
+                                {
+                                  lines: payloadLines,
+                                  createBackorder: Boolean(backorderByTransfer[tr.id]),
+                                },
+                                `Đã hoàn tất phiếu kho ${tr.code} theo SL thực tế, cập nhật XNT, công nợ & bút toán Kế toán.`
                               );
                             }}
-                            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50 whitespace-nowrap cursor-pointer dark:bg-slate-100 dark:text-slate-900"
+                            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-45 whitespace-nowrap cursor-pointer dark:bg-slate-100 dark:text-slate-900"
                           >
                             <CheckCircle2 className="h-3.5 w-3.5" />
                             {meta.actionLabel}
@@ -834,7 +912,65 @@ export const ErpWarehouseWmsPanel: React.FC<ErpWarehouseWmsPanelProps> = ({
                       </div>
                     </div>
 
-                    {/* Line items with editable Lot / HSD for pending PO Inbound */}
+                    {/* Pre-Shipment Stock Shortage Banner */}
+                    {shortStockItems.length > 0 && (
+                      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">
+                        <div className="flex items-center gap-1.5">
+                          <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600" />
+                          <span>
+                            <strong>Thiếu tồn kho trước khi xuất:</strong>{' '}
+                            {shortStockItems
+                              .map((c) => `${c.line.sku} (cần ${c.effQty}, tồn còn hạn ${c.stock.total})`)
+                              .join(' · ')}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const nextDrafts = { ...receiptDrafts };
+                            for (const c of lineChecks) {
+                              const prev = nextDrafts[c.line.id] || {
+                                lotNumber: c.line.lotNumber || '',
+                                mfgDate: c.line.mfgDate || new Date().toISOString().slice(0, 10),
+                                expiryDate: c.line.expiryDate || '',
+                                doneQty: c.line.demandQty,
+                              };
+                              nextDrafts[c.line.id] = {
+                                ...prev,
+                                doneQty: Math.min(c.line.demandQty, Math.floor(c.stock.total)),
+                              };
+                            }
+                            setReceiptDrafts(nextDrafts);
+                            setBackorderByTransfer((p) => ({ ...p, [tr.id]: true }));
+                          }}
+                          className="rounded-md bg-rose-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-800 cursor-pointer shrink-0"
+                        >
+                          Khớp theo tồn thực tế
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Partial Quantity Backorder Option */}
+                    {isPending && hasAnyPartial && (tr.direction === 'inbound_po' || tr.direction === 'outbound_so') && (
+                      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-1.5 text-[11px] text-amber-900 dark:border-amber-900/70 dark:bg-amber-950/30 dark:text-amber-300">
+                        <span>
+                          SL thực hiện ít hơn SL đặt hàng — Công nợ ({tr.direction === 'outbound_so' ? 'AR 131' : 'AP 331'}) sẽ chỉ ghi nhận theo <strong>SL thực tế</strong> và tự cấn trừ tiền cọc.
+                        </span>
+                        <label className="inline-flex items-center gap-1.5 font-semibold cursor-pointer select-none shrink-0">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(backorderByTransfer[tr.id])}
+                            onChange={(e) =>
+                              setBackorderByTransfer((p) => ({ ...p, [tr.id]: e.target.checked }))
+                            }
+                            className="rounded border-amber-400"
+                          />
+                          Tách phiếu phần thiếu (Backorder)
+                        </label>
+                      </div>
+                    )}
+
+                    {/* Line items with editable Actual Qty for ALL pending transfers + Lot/HSD for PO Inbound */}
                     <div className="mt-3 overflow-x-auto rounded border border-slate-200 dark:border-slate-800">
                       <table className="w-full text-left text-xs">
                         <thead className="bg-slate-50 text-slate-500 dark:bg-slate-950">
@@ -842,21 +978,24 @@ export const ErpWarehouseWmsPanel: React.FC<ErpWarehouseWmsPanelProps> = ({
                             <th className="px-2.5 py-1.5 font-medium">SKU / Hàng hóa</th>
                             <th className="px-2.5 py-1.5 font-medium">Số Lô (Lot)</th>
                             <th className="px-2.5 py-1.5 font-medium">Hạn SD (HSD)</th>
-                            <th className="px-2.5 py-1.5 text-right font-medium">SL Yêu cầu</th>
-                            <th className="px-2.5 py-1.5 text-right font-medium">SL Thực hiện</th>
+                            {isOutboundOrInternal && isPending && (
+                              <th className="px-2.5 py-1.5 text-right font-medium">Tồn khả dụng</th>
+                            )}
+                            <th className="px-2.5 py-1.5 text-right font-medium">SL Đặt</th>
+                            <th className="px-2.5 py-1.5 text-right font-medium">SL Thực tế</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                          {tr.lines.map((l) => {
+                          {lineChecks.map(({ line: l, effQty, stock, isShortStock }) => {
                             const draft = receiptDrafts[l.id] || {
                               lotNumber: l.lotNumber || '',
                               mfgDate: l.mfgDate || new Date().toISOString().slice(0, 10),
                               expiryDate: l.expiryDate || '',
-                              doneQty: l.doneQty || l.demandQty,
+                              doneQty: l.doneQty > 0 ? l.doneQty : l.demandQty,
                             };
-                            const editable = tr.status === 'pending' && tr.direction === 'inbound_po';
+                            const lotEditable = isPending && tr.direction === 'inbound_po';
                             return (
-                              <tr key={l.id}>
+                              <tr key={l.id} className={isShortStock ? 'bg-rose-50/50 dark:bg-rose-950/20' : ''}>
                                 <td className="px-2.5 py-2">
                                   <span className="font-mono-num font-semibold text-slate-800 dark:text-slate-200">
                                     {l.sku}
@@ -864,7 +1003,7 @@ export const ErpWarehouseWmsPanel: React.FC<ErpWarehouseWmsPanelProps> = ({
                                   — {l.productName}
                                 </td>
                                 <td className="px-2.5 py-1.5">
-                                  {editable ? (
+                                  {lotEditable ? (
                                     <input
                                       type="text"
                                       value={draft.lotNumber}
@@ -883,7 +1022,7 @@ export const ErpWarehouseWmsPanel: React.FC<ErpWarehouseWmsPanelProps> = ({
                                   )}
                                 </td>
                                 <td className="px-2.5 py-1.5">
-                                  {editable ? (
+                                  {lotEditable ? (
                                     <input
                                       type="date"
                                       value={draft.expiryDate}
@@ -901,27 +1040,48 @@ export const ErpWarehouseWmsPanel: React.FC<ErpWarehouseWmsPanelProps> = ({
                                     </span>
                                   )}
                                 </td>
+                                {isOutboundOrInternal && isPending && (
+                                  <td className="px-2.5 py-2 text-right font-mono-num tabular-nums">
+                                    <span
+                                      className={
+                                        isShortStock
+                                          ? 'font-bold text-rose-600 dark:text-rose-400'
+                                          : 'font-semibold text-emerald-700 dark:text-emerald-400'
+                                      }
+                                    >
+                                      {stock.total.toLocaleString('vi-VN')} {l.unit}
+                                    </span>
+                                  </td>
+                                )}
                                 <td className="px-2.5 py-2 text-right font-mono-num tabular-nums">
                                   {l.demandQty.toLocaleString('vi-VN')} {l.unit}
                                 </td>
                                 <td className="px-2.5 py-1.5 text-right font-mono-num tabular-nums">
-                                  {editable ? (
+                                  {isPending ? (
                                     <input
                                       type="number"
                                       min={0}
-                                      value={draft.doneQty}
-                                      onChange={(e) =>
+                                      max={isOutboundOrInternal ? l.demandQty : undefined}
+                                      value={effQty}
+                                      onChange={(e) => {
+                                        const raw = Math.max(0, Number(e.target.value) || 0);
+                                        const bounded = isOutboundOrInternal
+                                          ? Math.min(l.demandQty, raw)
+                                          : raw;
                                         setReceiptDrafts((p) => ({
                                           ...p,
-                                          [l.id]: { ...draft, doneQty: Number(e.target.value) || 0 },
-                                        }))
-                                      }
-                                      className="h-7 w-20 rounded border border-slate-200 bg-white px-1.5 text-right font-mono-num text-[11px] dark:border-slate-700 dark:bg-slate-950"
+                                          [l.id]: { ...draft, doneQty: bounded },
+                                        }));
+                                      }}
+                                      className={`h-7 w-20 rounded border px-1.5 text-right font-mono-num text-[11px] dark:bg-slate-950 ${
+                                        isShortStock
+                                          ? 'border-rose-400 bg-rose-50 text-rose-800 dark:border-rose-700 dark:text-rose-300'
+                                          : 'border-slate-200 bg-white dark:border-slate-700'
+                                      }`}
                                     />
                                   ) : (
                                     <span className="font-semibold">
-                                      {(tr.status === 'done' ? l.doneQty : l.demandQty).toLocaleString('vi-VN')}{' '}
-                                      {l.unit}
+                                      {l.doneQty.toLocaleString('vi-VN')} {l.unit}
                                     </span>
                                   )}
                                 </td>
@@ -1315,8 +1475,9 @@ export const ErpWarehouseWmsPanel: React.FC<ErpWarehouseWmsPanelProps> = ({
                       <div className="text-[11px] text-slate-500">{m.date}</div>
                     </td>
                     <td className="px-3 py-2">
-                      <div className="font-medium text-slate-800 dark:text-slate-200">
-                        {m.referenceCode} · {m.partnerName}
+                      <div className="flex flex-wrap items-center gap-1 font-medium text-slate-800 dark:text-slate-200">
+                        <ErpDocLink code={m.referenceCode} fallbackModule="warehouse_wms" className="text-xs" />
+                        <span>· {m.partnerName}</span>
                       </div>
                       <div className="text-[11px] text-slate-500">{m.note || m.type}</div>
                     </td>

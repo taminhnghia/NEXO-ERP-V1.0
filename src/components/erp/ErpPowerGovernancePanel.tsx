@@ -617,7 +617,7 @@ export const ErpPowerGovernancePanel: React.FC<ErpPowerGovernancePanelProps> = (
                   Hỗ trợ tự động nhận diện tiêu đề cột Tiếng Việt & Tiếng Anh (Smart Auto-Mapping)
                 </div>
                 <div className="mt-1 text-[11px] text-slate-500">
-                  Tải file mẫu hoặc nạp trực tiếp file Excel cũ từ MISA/KiotViet/Sapo · Tự động kiểm tra trùng SKU, định dạng ngày & mã kho.
+                  Tải file mẫu hoặc nạp trực tiếp file Excel dữ liệu doanh nghiệp có sẵn · Tự động kiểm tra trùng SKU, định dạng ngày & mã kho.
                 </div>
               </div>
             ) : (

@@ -1683,7 +1683,7 @@ export function printEmployeeHrProfileDossier(emp: {
   const html = `
     <div class="doc-header">
       <div>
-        <div class="brand">HỒ SƠ LÝ LỊCH NHÂN SỰ CHI TIẾT (CHUẨN ODOO HRM)</div>
+        <div class="brand">HỒ SƠ LÝ LỊCH NHÂN SỰ CHI TIẾT (NEXO HRM)</div>
         <div class="brand-sub">${esc(emp.departmentName)} · ${esc(emp.workLocation)}</div>
       </div>
       <div class="meta-right">

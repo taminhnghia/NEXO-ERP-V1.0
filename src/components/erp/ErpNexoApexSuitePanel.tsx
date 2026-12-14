@@ -149,7 +149,7 @@ export const ErpNexoApexSuitePanel: React.FC = () => {
               5 Hệ thống Đột phá Thế hệ Mới: Voice Multi-Agent, AI Pricing, Vision/IoT, EDI &amp; Zero-Trust Sandbox
             </h2>
             <p className="text-xs sm:text-sm text-slate-400 max-w-3xl">
-              Lớp tự động hóa vượt chuẩn SAP Joule / Oracle Retail / Coupa / NetSuite OneWorld: điều hành bằng giọng nói,
+              Lớp tự động hóa thông minh NEXO Apex Enterprise: điều hành bằng giọng nói,
               tối ưu giá bán theo co giãn cầu &amp; FEFO, AI Camera chấm kệ DMS, cảm biến IoT dự báo hỏng máy, cổng ASN mã kiện
               và phân quyền động Zero-Trust ABAC kèm bản sao Sandbox 1 chạm.
             </p>

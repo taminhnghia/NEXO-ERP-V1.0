@@ -29,6 +29,7 @@ import {
   subscribeOfflinePosQueue,
 } from '../../utils/offlinePosQueue';
 import { CompactTabBar } from '../ui/CompactTabBar';
+import { ROAR_COFFEE_CATEGORIES } from '../../data/roarCoffeeCategories';
 
 interface ErpRetailLoyaltyPanelProps {
   state: ErpSuiteState;
@@ -70,6 +71,7 @@ export const ErpRetailLoyaltyPanel: React.FC<ErpRetailLoyaltyPanelProps> = ({
   // Barcode POS Cart State
   const [branchId, setBranchId] = useState('wh_store_q1');
   const [barcodeInput, setBarcodeInput] = useState('');
+  const [posGroupFilter, setPosGroupFilter] = useState<string>('all');
   const [cart, setCart] = useState<CartLine[]>([]);
   const [selectedMemberId, setSelectedMemberId] = useState('');
   const [pointsToRedeem, setPointsToRedeem] = useState('0');
@@ -110,40 +112,96 @@ export const ErpRetailLoyaltyPanel: React.FC<ErpRetailLoyaltyPanelProps> = ({
   const promos = state.promoRules || [];
   const receipts = state.retailReceipts || [];
 
-  // Sellable catalog built from WMS stockLots (retail markup 1.65x cost rounded to 1,000đ)
+  // Sellable catalog built from Master productCatalog + live WMS stockLots (supports GS1-13 barcode scan)
   const retailCatalog = useMemo(() => {
+    const stockBySku = new Map<string, { branchQty: number; totalQty: number; unitCostVnd: number; unit: string; productName: string }>();
+    for (const lot of stockLots) {
+      const key = lot.sku.toUpperCase();
+      const prev = stockBySku.get(key) || {
+        branchQty: 0,
+        totalQty: 0,
+        unitCostVnd: lot.unitCostVnd,
+        unit: lot.unit,
+        productName: lot.productName,
+      };
+      if (lot.warehouseId === branchId) prev.branchQty += lot.qtyOnHand;
+      prev.totalQty += lot.qtyOnHand;
+      stockBySku.set(key, prev);
+    }
+
     const map = new Map<
       string,
-      { sku: string; productName: string; unit: string; unitCostVnd: number; unitPriceVnd: number; qtyOnHand: number }
-    >();
-    for (const lot of stockLots) {
-      const prev = map.get(lot.sku);
-      const branchQty = lot.warehouseId === branchId ? lot.qtyOnHand : 0;
-      if (prev) {
-        prev.qtyOnHand += branchQty;
-      } else {
-        const retailPrice = Math.max(
-          25_000,
-          Math.round((lot.unitCostVnd * 1.65) / 1000) * 1000
-        );
-        map.set(lot.sku, {
-          sku: lot.sku,
-          productName: lot.productName,
-          unit: lot.unit,
-          unitCostVnd: lot.unitCostVnd,
-          unitPriceVnd: retailPrice,
-          qtyOnHand: branchQty,
-        });
+      {
+        sku: string;
+        barcode: string;
+        productName: string;
+        unit: string;
+        unitCostVnd: number;
+        unitPriceVnd: number;
+        qtyOnHand: number;
+        totalQty: number;
+        catalogGroup?: string;
+        catalogGroupKey?: string;
       }
-    }
-    return Array.from(map.values());
-  }, [stockLots, branchId]);
+    >();
 
-  const addSkuToCart = (sku: string) => {
-    const prod = retailCatalog.find((p) => p.sku.toLowerCase() === sku.trim().toLowerCase()) ||
-      retailCatalog.find((p) => p.productName.toLowerCase().includes(sku.trim().toLowerCase()));
+    for (const prod of state.productCatalog || []) {
+      if (!prod.active) continue;
+      const key = prod.sku.toUpperCase();
+      const stk = stockBySku.get(key);
+      map.set(key, {
+        sku: prod.sku,
+        barcode: prod.barcode || '',
+        productName: prod.name,
+        unit: prod.unit,
+        unitCostVnd: prod.standardCostVnd,
+        unitPriceVnd: prod.baseListPriceVnd,
+        qtyOnHand: stk?.branchQty || 0,
+        totalQty: stk?.totalQty || 0,
+        catalogGroup: prod.catalogGroup,
+        catalogGroupKey: prod.catalogGroupKey,
+      });
+    }
+
+    for (const [key, stk] of stockBySku.entries()) {
+      if (map.has(key)) continue;
+      const retailPrice = Math.max(25_000, Math.round((stk.unitCostVnd * 1.65) / 1000) * 1000);
+      map.set(key, {
+        sku: key,
+        barcode: '',
+        productName: stk.productName,
+        unit: stk.unit,
+        unitCostVnd: stk.unitCostVnd,
+        unitPriceVnd: retailPrice,
+        qtyOnHand: stk.branchQty,
+        totalQty: stk.totalQty,
+      });
+    }
+
+    return Array.from(map.values());
+  }, [state.productCatalog, stockLots, branchId]);
+
+  const filteredRetailCatalog = useMemo(() => {
+    const q = barcodeInput.trim().toLowerCase();
+    return retailCatalog.filter((p) => {
+      if (posGroupFilter !== 'all' && p.catalogGroupKey !== posGroupFilter) return false;
+      if (!q) return true;
+      return (
+        p.sku.toLowerCase().includes(q) ||
+        p.barcode.toLowerCase().includes(q) ||
+        p.productName.toLowerCase().includes(q)
+      );
+    });
+  }, [retailCatalog, posGroupFilter, barcodeInput]);
+
+  const addSkuToCart = (queryRaw: string) => {
+    const q = queryRaw.trim().toLowerCase();
+    const prod =
+      retailCatalog.find((p) => p.barcode && p.barcode.toLowerCase() === q) ||
+      retailCatalog.find((p) => p.sku.toLowerCase() === q) ||
+      retailCatalog.find((p) => p.productName.toLowerCase().includes(q));
     if (!prod) {
-      setFeedback({ kind: 'err', text: `Không tìm thấy sản phẩm khớp mã "${sku}".` });
+      setFeedback({ kind: 'err', text: `Không tìm thấy sản phẩm khớp mã vạch / SKU "${queryRaw}".` });
       return;
     }
     setCart((prev) => {
@@ -509,7 +567,7 @@ export const ErpRetailLoyaltyPanel: React.FC<ErpRetailLoyaltyPanelProps> = ({
                   <input
                     value={barcodeInput}
                     onChange={(e) => setBarcodeInput(e.target.value)}
-                    placeholder="Quét mã vạch SKU hoặc gõ tên sản phẩm rồi Enter..."
+                    placeholder="Quét mã GS1-13 (893531280...), SKU hoặc tên ROAR Coffee..."
                     className="h-10 flex-1 rounded-lg border border-slate-200 bg-white pl-9 pr-3 text-xs dark:border-slate-700 dark:bg-slate-900"
                   />
                   <button
@@ -521,8 +579,26 @@ export const ErpRetailLoyaltyPanel: React.FC<ErpRetailLoyaltyPanelProps> = ({
                 </form>
               </div>
 
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <select
+                  value={posGroupFilter}
+                  onChange={(e) => setPosGroupFilter(e.target.value)}
+                  className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                >
+                  <option value="all">Tất cả danh mục ({retailCatalog.length} SKU)</option>
+                  {ROAR_COFFEE_CATEGORIES.map((c) => (
+                    <option key={c.key} value={c.key}>
+                      ROAR · {c.labelVi}
+                    </option>
+                  ))}
+                </select>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Hiển thị {Math.min(24, filteredRetailCatalog.length)} / {filteredRetailCatalog.length} sản phẩm
+                </span>
+              </div>
+
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {retailCatalog.map((prod) => (
+                {filteredRetailCatalog.slice(0, 24).map((prod) => (
                   <button
                     key={prod.sku}
                     type="button"
@@ -533,8 +609,9 @@ export const ErpRetailLoyaltyPanel: React.FC<ErpRetailLoyaltyPanelProps> = ({
                       <div className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">
                         {prod.productName}
                       </div>
-                      <div className="mt-0.5 text-[11px] text-slate-500">
-                        <span className="font-mono">{prod.sku}</span> · Tồn chi nhánh: {prod.qtyOnHand} {prod.unit}
+                      <div className="mt-0.5 truncate text-[11px] text-slate-500">
+                        <span className="font-mono">{prod.sku}</span>
+                        {prod.barcode ? ` · ${prod.barcode}` : ''} · Kho: {prod.totalQty} {prod.unit}
                       </div>
                     </div>
                     <div className="shrink-0 text-right">

@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  ArrowUpRight,
   CheckCircle2,
   Copy,
   ExternalLink,
@@ -27,6 +28,7 @@ import { ErpCustomerArAgingTab } from './ErpCustomerArAgingTab';
 import { ErpClassifiedReportsTab } from './ErpClassifiedReportsTab';
 import type { ErpDetailTarget } from './ErpRecordDetailDrawer';
 import { resolveSalesOrderGraph } from './erpOrderLinkResolver';
+import { openErpRecordDirect } from '../../utils/erpDirectLink';
 
 interface ErpSalesFmcgPanelProps {
   state: ErpSuiteState;
@@ -158,32 +160,105 @@ export const ErpSalesFmcgPanel: React.FC<ErpSalesFmcgPanelProps> = ({
         </div>
       )}
 
-      {/* Top 4 KPI Cards */}
+      {/* Top 4 KPI Cards — Directly Clickable to Open SO / AR 131 / Warehouse Transfer */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <div className="rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-          <div className="text-xs text-slate-500 dark:text-slate-400">Tổng đơn bán hàng (SO)</div>
+        <button
+          type="button"
+          onClick={() => {
+            if (salesOrders[0]) {
+              onOpenDetail
+                ? onOpenDetail({ type: 'so', id: salesOrders[0].id })
+                : openErpRecordDirect({ target: { type: 'so', id: salesOrders[0].id } });
+            } else {
+              setSalesTab('orders');
+            }
+          }}
+          className="group rounded-lg border border-slate-200 bg-white p-4 text-left transition-colors hover:border-indigo-300 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-indigo-700 cursor-pointer"
+        >
+          <div className="flex items-center justify-between gap-1 text-xs text-slate-500 dark:text-slate-400">
+            <span>Tổng đơn bán hàng (SO)</span>
+            <ArrowUpRight className="h-3.5 w-3.5 opacity-60 group-hover:text-indigo-600 dark:group-hover:text-indigo-400" />
+          </div>
           <div className="mt-1 font-mono-num text-xl font-semibold tabular-nums text-slate-900 dark:text-slate-100">
             {salesOrders.length} đơn
           </div>
-        </div>
-        <div className="rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-          <div className="text-xs text-slate-500 dark:text-slate-400">Doanh số FMCG & Chuỗi</div>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            if (salesTab !== 'sales_detail') {
+              setSalesTab('sales_detail');
+            } else if (salesOrders[0]) {
+              openErpRecordDirect({ target: { type: 'so', id: salesOrders[0].id } });
+            }
+          }}
+          className="group rounded-lg border border-slate-200 bg-white p-4 text-left transition-colors hover:border-emerald-300 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-emerald-700 cursor-pointer"
+        >
+          <div className="flex items-center justify-between gap-1 text-xs text-slate-500 dark:text-slate-400">
+            <span>Doanh số FMCG &amp; Chuỗi</span>
+            <ArrowUpRight className="h-3.5 w-3.5 opacity-60 group-hover:text-emerald-600 dark:group-hover:text-emerald-400" />
+          </div>
           <div className="mt-1 font-mono-num text-xl font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
             {fmtVnd(totalRevenue)}
           </div>
-        </div>
-        <div className="rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-          <div className="text-xs text-slate-500 dark:text-slate-400">Công nợ Phải thu (TK 131)</div>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            const firstAr = debtEntries.find(
+              (d) => d.type === 'receivable' && d.remainingAmountVnd > 0
+            );
+            if (firstAr) {
+              openErpRecordDirect({
+                target: { type: 'debt', id: firstAr.id },
+                fallbackModule: 'accounting_gl',
+              });
+            } else {
+              setSalesTab('customer_aging');
+            }
+          }}
+          className="group rounded-lg border border-slate-200 bg-white p-4 text-left transition-colors hover:border-amber-300 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-amber-700 cursor-pointer"
+        >
+          <div className="flex items-center justify-between gap-1 text-xs text-slate-500 dark:text-slate-400">
+            <span>Công nợ Phải thu (TK 131)</span>
+            <ArrowUpRight className="h-3.5 w-3.5 opacity-60 group-hover:text-amber-600 dark:group-hover:text-amber-400" />
+          </div>
           <div className="mt-1 font-mono-num text-xl font-semibold tabular-nums text-amber-600 dark:text-amber-400">
             {fmtVnd(openReceivables)}
           </div>
-        </div>
-        <div className="rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-          <div className="text-xs text-slate-500 dark:text-slate-400">Đơn chờ Kho xuất FEFO</div>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            const pendingTr = (state.warehouseTransfers || []).find(
+              (t) => t.direction === 'outbound_so' && t.status === 'pending'
+            );
+            if (pendingTr) {
+              openErpRecordDirect({
+                target: { type: 'transfer', id: pendingTr.id },
+                fallbackModule: 'warehouse_wms',
+              });
+              return;
+            }
+            const pendSo = salesOrders.find(
+              (s) => s.status === 'confirmed' && s.deliveryStatus !== 'delivered'
+            );
+            if (pendSo) {
+              openErpRecordDirect({ target: { type: 'so', id: pendSo.id } });
+              return;
+            }
+            onNavigateModule('warehouse_wms');
+          }}
+          className="group rounded-lg border border-slate-200 bg-white p-4 text-left transition-colors hover:border-sky-300 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-sky-700 cursor-pointer"
+        >
+          <div className="flex items-center justify-between gap-1 text-xs text-slate-500 dark:text-slate-400">
+            <span>Đơn chờ Kho xuất FEFO</span>
+            <ArrowUpRight className="h-3.5 w-3.5 opacity-60 group-hover:text-sky-600 dark:group-hover:text-sky-400" />
+          </div>
           <div className="mt-1 font-mono-num text-xl font-semibold tabular-nums text-sky-700 dark:text-sky-400">
             {pendingDeliveries} đơn
           </div>
-        </div>
+        </button>
       </div>
 
       {/* Sub-tabs */}
@@ -545,9 +620,9 @@ export const ErpSalesFmcgPanel: React.FC<ErpSalesFmcgPanelProps> = ({
                   <div className="mt-2.5 pt-2 border-t border-slate-100 dark:border-slate-800/80">
                     <ErpStagePipeline
                       currentKey={
-                        so.paymentStatus === 'paid'
+                        so.paymentStatus === 'paid' && so.deliveryStatus === 'delivered'
                           ? 'paid'
-                          : so.deliveryStatus === 'delivered'
+                          : so.deliveryStatus === 'delivered' || so.deliveryStatus === 'partial'
                             ? 'delivered'
                             : so.status === 'confirmed'
                               ? 'confirmed'
@@ -555,9 +630,13 @@ export const ErpSalesFmcgPanel: React.FC<ErpSalesFmcgPanelProps> = ({
                       }
                       steps={[
                         { key: 'draft', label: 'Nháp' },
-                        { key: 'confirmed', label: 'Báo Kho & Công nợ 131' },
-                        { key: 'delivered', label: 'Kho đã xuất FEFO' },
-                        { key: 'paid', label: 'Đã thu tiền' },
+                        { key: 'confirmed', label: 'Chờ kho xuất' },
+                        {
+                          key: 'delivered',
+                          label:
+                            so.deliveryStatus === 'partial' ? 'Xuất 1 phần & AR 131' : 'Đã xuất & AR 131',
+                        },
+                        { key: 'paid', label: 'Đã thu đủ' },
                       ]}
                     />
                   </div>
@@ -573,6 +652,9 @@ export const ErpSalesFmcgPanel: React.FC<ErpSalesFmcgPanelProps> = ({
                     const cogsJe = so.cogsJournalCode
                       ? soGraph.journals.find((j) => j.code === so.cogsJournalCode)
                       : undefined;
+                    const soDepositTotal = (state.orderDeposits || [])
+                      .filter((d) => d.docType === 'so' && (d.docId === so.id || d.docCode === so.code))
+                      .reduce((s, d) => s + (d.amountVnd || 0), 0);
                     return (
                       <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 text-[11px] dark:border-slate-800">
                         <div className="flex flex-wrap items-center gap-2.5">
@@ -593,8 +675,17 @@ export const ErpSalesFmcgPanel: React.FC<ErpSalesFmcgPanelProps> = ({
                             >
                               <Truck className="h-3.5 w-3.5" />
                               Kho: {so.warehouseTransferCode} (
-                              {so.deliveryStatus === 'delivered' ? 'Đã xuất trừ tồn' : 'Chờ thủ kho xuất'})
+                              {so.deliveryStatus === 'delivered'
+                                ? 'Đã xuất trừ tồn'
+                                : so.deliveryStatus === 'partial'
+                                  ? 'Đã xuất 1 phần'
+                                  : 'Chờ thủ kho xuất'})
                             </button>
+                          )}
+                          {soDepositTotal > 0 && (
+                            <span className="font-mono-num font-semibold text-indigo-700 dark:text-indigo-400">
+                              Đã cọc: {fmtVnd(soDepositTotal)}
+                            </span>
                           )}
                           {(linkedDebt || so.arCode) && (
                             <button
@@ -610,6 +701,7 @@ export const ErpSalesFmcgPanel: React.FC<ErpSalesFmcgPanelProps> = ({
                             >
                               <Scale className="h-3.5 w-3.5" />
                               AR 131: {linkedDebt?.code || so.arCode}
+                              {linkedDebt ? ` (Còn ${fmtVnd(linkedDebt.remainingAmountVnd)})` : ''}
                             </button>
                           )}
                           {revJe && (

@@ -23,7 +23,13 @@ import type {
   ErpWarehouseTransfer,
 } from './src/types/erpTypes';
 import { getDefaultErpSuiteState, type ErpRouterDeps } from './serverErpRoutes.js';
-import { deductStockFefo, hydrateSupplyChainState } from './serverErpSupplyChainRoutes.js';
+import {
+  computeActualSalesValuation,
+  deductStockFefo,
+  getAvailableValidStockBySku,
+  hydrateSupplyChainState,
+  reconcileOrderDebtAndDeposits,
+} from './serverErpSupplyChainRoutes.js';
 import { hydrateCashTreasuryState } from './serverErpCashRoutes.js';
 import { hydrateChainRetailState } from './serverErpChainRetailRoutes.js';
 import { hydrateChainFinanceState } from './serverErpChainFinanceRoutes.js';
@@ -1273,6 +1279,14 @@ export function registerErpProcSalesProRoutes(
     const session = deps.requireMemberSession(req, res);
     if (!session) return;
     const state = readFullState();
+    const today = todayStr();
+    if (isAccountingPeriodLocked(state, today)) {
+      res.status(423).json({
+        error: `Kỳ kế toán ${today.slice(0, 7)} đã khóa sổ. Không thể xuất kho giao đợt mới.`,
+      });
+      return;
+    }
+
     const orders = state.salesOrders || [];
     const idx = orders.findIndex((o) => o.id === req.params.id);
     if (idx < 0) {
@@ -1284,30 +1298,129 @@ export function registerErpProcSalesProRoutes(
       res.status(400).json({ error: 'Đơn hàng này đã giao hoàn tất.' });
       return;
     }
+    if (so.status === 'draft' || so.status === 'cancelled') {
+      res.status(400).json({ error: 'Chỉ được giao đợt cho đơn hàng đã xác nhận.' });
+      return;
+    }
 
     const deliverPct = clampNum(req.body?.deliverPct ?? 70, 10, 100);
     const actor = session.payload.fullName || 'Thủ kho Xuất hàng';
     const nowIso = new Date().toISOString();
-    const today = todayStr();
+    const catalog = state.productCatalog || [];
+
+    // Compute already-delivered qty per SKU from prior done outbound transfers
+    const prevDoneBySku = new Map<string, number>();
+    for (const tr of state.warehouseTransfers || []) {
+      if (
+        tr.direction === 'outbound_so' &&
+        tr.status === 'done' &&
+        (tr.sourceDocId === so.id || tr.sourceDocCode === so.code)
+      ) {
+        for (const tl of tr.lines || []) {
+          const k = tl.sku.toUpperCase();
+          prevDoneBySku.set(k, (prevDoneBySku.get(k) || 0) + Math.max(0, Number(tl.doneQty) || 0));
+        }
+      }
+    }
+
+    // Valuation before this shipment (for incremental Revenue GL)
+    const prevVal = computeActualSalesValuation(state, so);
+
+    // Plan shipment lines from remaining undelivered physical qty
+    const plannedLines: Array<{
+      line: (typeof so.lines)[number];
+      shipNow: number;
+      remain: number;
+    }> = [];
+    const reqBySku = new Map<string, { sku: string; productName: string; unit: string; reqQty: number }>();
+
+    for (const line of so.lines || []) {
+      const prod = catalog.find((p) => p.sku.toUpperCase() === line.sku.toUpperCase());
+      if (prod?.productType === 'service') continue;
+      const totalNeed = (line.qty || 0) + (line.bonusQty || 0);
+      const k = line.sku.toUpperCase();
+      const prevUsed = Math.min(totalNeed, prevDoneBySku.get(k) || 0);
+      prevDoneBySku.set(k, Math.max(0, (prevDoneBySku.get(k) || 0) - prevUsed));
+      const remainingNeed = Math.max(0, totalNeed - prevUsed);
+      if (remainingNeed <= 0) continue;
+
+      const shipNow =
+        deliverPct >= 100
+          ? remainingNeed
+          : Math.max(1, Math.min(remainingNeed, Math.floor((remainingNeed * deliverPct) / 100)));
+      const remain = Math.max(0, remainingNeed - shipNow);
+      plannedLines.push({ line, shipNow, remain });
+
+      const curReq = reqBySku.get(k);
+      if (curReq) {
+        curReq.reqQty += shipNow;
+      } else {
+        reqBySku.set(k, {
+          sku: line.sku,
+          productName: line.productName,
+          unit: line.unit,
+          reqQty: shipNow,
+        });
+      }
+    }
+
+    if (plannedLines.length === 0) {
+      res.status(400).json({ error: 'Đơn hàng không còn số lượng vật tư cần giao thêm.' });
+      return;
+    }
+
+    // Atomic Pre-Shipment Stock Check BEFORE touching any lot
+    const shortages: string[] = [];
+    for (const item of reqBySku.values()) {
+      const avail = getAvailableValidStockBySku(state, item.sku, so.warehouseId);
+      if (item.reqQty > avail.totalAllQty + 0.0001) {
+        shortages.push(
+          `${item.sku} (${item.productName}): cần giao ${item.reqQty} ${item.unit}, tồn khả dụng còn hạn chỉ còn ${avail.totalAllQty} ${item.unit}`
+        );
+      }
+    }
+    if (shortages.length > 0) {
+      res.status(400).json({
+        error: `Không đủ tồn kho hợp lệ để xuất giao đợt: ${shortages.join(' • ')}. Vui lòng giảm tỷ lệ giao hoặc nhập thêm hàng trước.`,
+      });
+      return;
+    }
+
+    const wts = [...(state.warehouseTransfers || [])];
+    const shipCode = `PX-DOT-${String(wts.length + 1).padStart(3, '0')}`;
+
+    // Cancel any existing pending outbound transfer(s) for this SO so there are ZERO duplicate pending transfers
+    for (const tr of wts) {
+      if (
+        tr.direction === 'outbound_so' &&
+        tr.status === 'pending' &&
+        (tr.sourceDocId === so.id || tr.sourceDocCode === so.code)
+      ) {
+        tr.status = 'cancelled';
+        tr.note = `${tr.note ? `${tr.note} • ` : ''}Đã thay thế bởi phiếu giao đợt ${shipCode}`;
+      }
+    }
 
     const deliveredLines: ErpWarehouseTransfer['lines'] = [];
     const backorderLines: ErpWarehouseTransfer['lines'] = [];
+    let totalCogsVnd = 0;
 
-    for (const line of so.lines) {
-      const totalNeed = line.qty + line.bonusQty;
-      const shipNow = deliverPct >= 100 ? totalNeed : Math.max(1, Math.floor((totalNeed * deliverPct) / 100));
-      const remain = Math.max(0, totalNeed - shipNow);
-
-      deductStockFefo(state, {
+    for (const { line, shipNow, remain } of plannedLines) {
+      const resFefo = deductStockFefo(state, {
         warehouseId: so.warehouseId,
         sku: line.sku,
         qtyToDeduct: shipNow,
         moveType: 'out_so',
-        referenceCode: so.code,
+        referenceCode: shipCode,
         partnerName: so.customerName,
         actorName: actor,
         note: `Giao đợt (${deliverPct}%) theo đơn ${so.code}`,
       });
+      totalCogsVnd += resFefo.totalCogsVnd;
+      const effectiveUnitCost =
+        resFefo.totalDeducted > 0
+          ? Math.round(resFefo.totalCogsVnd / resFefo.totalDeducted)
+          : Math.round(line.unitPriceVnd * 0.68);
 
       deliveredLines.push({
         id: uid('wtl'),
@@ -1316,7 +1429,7 @@ export function registerErpProcSalesProRoutes(
         unit: line.unit,
         demandQty: shipNow,
         doneQty: shipNow,
-        unitCostVnd: Math.round(line.unitPriceVnd * 0.68),
+        unitCostVnd: effectiveUnitCost,
       });
 
       if (remain > 0) {
@@ -1327,13 +1440,47 @@ export function registerErpProcSalesProRoutes(
           unit: line.unit,
           demandQty: remain,
           doneQty: 0,
-          unitCostVnd: Math.round(line.unitPriceVnd * 0.68),
+          unitCostVnd: effectiveUnitCost,
         });
       }
     }
 
-    const wts = [...(state.warehouseTransfers || [])];
-    const shipCode = `PX-DOT-${String(wts.length + 1).padStart(3, '0')}`;
+    // Post COGS GL (Nợ 632 / Có 156) for exact FEFO cost
+    let cogsJeCode: string | undefined;
+    if (totalCogsVnd > 0) {
+      cogsJeCode = `BT-GV-${String(state.journalEntries.length + 1).padStart(4, '0')}`;
+      state.journalEntries = [
+        {
+          id: uid('je'),
+          code: cogsJeCode,
+          date: today,
+          reference: shipCode,
+          source: 'sales' as const,
+          description: `Xuất kho giao đợt ${shipCode} (SO ${so.code}) — Giá vốn hàng bán`,
+          lines: [
+            {
+              accountCode: '632',
+              accountName: 'Giá vốn hàng bán',
+              debitVnd: totalCogsVnd,
+              creditVnd: 0,
+              memo: `${so.code} (${so.customerName})`,
+            },
+            {
+              accountCode: '156',
+              accountName: 'Hàng hóa',
+              debitVnd: 0,
+              creditVnd: totalCogsVnd,
+              memo: so.warehouseName,
+            },
+          ],
+          totalVnd: totalCogsVnd,
+          createdBy: actor,
+          createdAt: nowIso,
+        },
+        ...state.journalEntries,
+      ].slice(0, 800);
+    }
+
     wts.unshift({
       id: uid('wt'),
       code: shipCode,
@@ -1348,8 +1495,9 @@ export function registerErpProcSalesProRoutes(
       scheduledDate: today,
       validatedAt: nowIso,
       validatedBy: actor,
+      journalCode: cogsJeCode,
       lines: deliveredLines,
-      note: `Giao hàng một phần (${deliverPct}%) cho ${so.code}`,
+      note: `Giao hàng từng phần (${deliverPct}%) cho ${so.code}`,
       createdAt: nowIso,
     });
 
@@ -1375,16 +1523,94 @@ export function registerErpProcSalesProRoutes(
     }
 
     state.warehouseTransfers = wts.slice(0, 250);
-    state.salesOrders = orders.map((o, i) =>
-      i === idx
-        ? {
-            ...o,
-            deliveryStatus: backorderLines.length > 0 ? 'dispatched' : 'delivered',
-            status: backorderLines.length > 0 ? 'confirmed' : 'delivered',
-            warehouseTransferCode: backorderCode || shipCode,
-          }
-        : o
-    );
+
+    // Compute new cumulative actual valuation & post incremental Revenue GL (Nợ 131 / Có 511 + Có 3331)
+    const afterVal = computeActualSalesValuation(state, so);
+    const deltaSubtotal = Math.max(0, afterVal.actualSubtotalVnd - prevVal.actualSubtotalVnd);
+    const deltaTax = Math.max(0, afterVal.actualTaxVnd - prevVal.actualTaxVnd);
+    const deltaTotal = deltaSubtotal + deltaTax;
+
+    if (deltaTotal > 0) {
+      const revJeCode = `BT-DT-${String(state.journalEntries.length + 1).padStart(4, '0')}`;
+      const revLines: Array<{
+        accountCode: string;
+        accountName: string;
+        debitVnd: number;
+        creditVnd: number;
+        memo: string;
+      }> = [
+        {
+          accountCode: '131',
+          accountName: 'Phải thu của khách hàng',
+          debitVnd: deltaTotal,
+          creditVnd: 0,
+          memo: `${so.customerName} (${shipCode})`,
+        },
+        {
+          accountCode: '511',
+          accountName: 'Doanh thu bán hàng và cung cấp dịch vụ',
+          debitVnd: 0,
+          creditVnd: deltaSubtotal,
+          memo: `${so.code} — Thực xuất ${shipCode}`,
+        },
+      ];
+      if (deltaTax > 0) {
+        revLines.push({
+          accountCode: '3331',
+          accountName: 'Thuế GTGT phải nộp',
+          debitVnd: 0,
+          creditVnd: deltaTax,
+          memo: `VAT ${so.vatRatePct}% ${shipCode}`,
+        });
+      }
+      state.journalEntries = [
+        {
+          id: uid('je'),
+          code: revJeCode,
+          date: today,
+          reference: so.code,
+          source: 'sales' as const,
+          description: `Ghi nhận Doanh thu theo thực xuất ${shipCode} (${so.code} — ${so.customerName})`,
+          lines: revLines,
+          totalVnd: deltaTotal,
+          createdBy: actor,
+          createdAt: nowIso,
+        },
+        ...state.journalEntries,
+      ].slice(0, 800);
+      so.revenueJournalCode = revJeCode;
+    }
+    if (cogsJeCode) {
+      so.cogsJournalCode = cogsJeCode;
+    }
+
+    so.deliveredQtyTotal = afterVal.deliveredPhysicalQty;
+    so.orderedQtyTotal = afterVal.orderedPhysicalQty;
+    so.actualDeliveredTotalVnd = afterVal.actualTotalVnd;
+    so.deliveryStatus =
+      afterVal.deliveredPhysicalQty >= afterVal.orderedPhysicalQty && backorderLines.length === 0
+        ? 'delivered'
+        : 'partial';
+    so.warehouseTransferCode = backorderCode || shipCode;
+
+    // Reconcile AR 131 strictly on actual delivered value & auto-net prior deposits
+    const dueDays = so.paymentTerms === 'net_30' ? 30 : so.paymentTerms === 'net_15' ? 15 : 7;
+    const arDebt = reconcileOrderDebtAndDeposits(state, {
+      docType: 'so',
+      so,
+      actualTotalVnd: afterVal.actualTotalVnd,
+      orderedTotalVnd: so.totalVnd,
+      partnerName: so.customerName,
+      partnerChannel: so.channel,
+      dueDate: plusDays(dueDays),
+      today,
+    });
+
+    if (so.deliveryStatus === 'delivered') {
+      so.status = so.paymentStatus === 'paid' ? 'paid' : 'delivered';
+    } else {
+      so.status = 'confirmed';
+    }
 
     appendLog(
       state,
@@ -1392,8 +1618,8 @@ export function registerErpProcSalesProRoutes(
       so.code,
       actor,
       backorderCode
-        ? `Giao trước ${deliverPct}% đơn ${so.code} (${shipCode}) & tự tách phiếu Backorder ${backorderCode}.`
-        : `Giao đủ 100% đơn ${so.code} (${shipCode}).`
+        ? `Giao trước ${deliverPct}% đơn ${so.code} (${shipCode}) → Ghi Doanh thu & AR 131 theo thực xuất (${afterVal.actualTotalVnd.toLocaleString('vi-VN')} đ${arDebt ? `, còn phải thu ${arDebt.remainingAmountVnd.toLocaleString('vi-VN')} đ` : ''}) & tách Backorder ${backorderCode}.`
+        : `Giao đủ 100% đơn ${so.code} (${shipCode}) → Ghi Doanh thu & AR 131 theo thực xuất (${afterVal.actualTotalVnd.toLocaleString('vi-VN')} đ).`
     );
     saveFullState(state);
     res.json({ ok: true, shipCode, backorderCode, state });

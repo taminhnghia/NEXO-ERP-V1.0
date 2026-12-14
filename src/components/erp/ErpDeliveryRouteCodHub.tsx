@@ -29,6 +29,7 @@ import type {
   ErpSubModuleId,
   ErpSuiteState,
 } from '../../types/erpTypes';
+import { ErpDocLink } from '../../utils/erpDirectLink';
 import {
   DELIVERY_VEHICLE_PROFILES,
   optimizeDeliveryRouteFree,
@@ -930,9 +931,14 @@ export const ErpDeliveryRouteCodHub: React.FC<ErpDeliveryRouteCodHubProps> = ({
               {draftStops.map((s, idx) => (
                 <div key={s.id} className="flex items-center justify-between gap-2 py-2 text-xs">
                   <div className="min-w-0">
-                    <div className="font-medium text-slate-900 dark:text-white truncate">
-                      {idx + 1}. {s.customerName}
-                      {s.orderCode ? ` · ${s.orderCode}` : ''}
+                    <div className="flex flex-wrap items-center gap-1 font-medium text-slate-900 dark:text-white">
+                      <span className="truncate">{idx + 1}. {s.customerName}</span>
+                      {s.orderCode ? (
+                        <>
+                          <span className="text-slate-400">·</span>
+                          <ErpDocLink code={s.orderCode} fallbackModule="sales_fmcg" className="text-[11px]" />
+                        </>
+                      ) : null}
                     </div>
                     <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                       {s.address} · COD: <span className="font-mono tabular-nums">{fmtVnd(s.codExpectedVnd)}</span>
@@ -1233,7 +1239,11 @@ export const ErpDeliveryRouteCodHub: React.FC<ErpDeliveryRouteCodHubProps> = ({
                         <td className="py-3 pl-4 font-mono">
                           <div className="font-semibold text-slate-900 dark:text-white">#{stp.sequence}</div>
                           <div className="text-[11px] text-indigo-700 dark:text-indigo-400">
-                            {stp.orderCode || 'Giao lẻ'}
+                            {stp.orderCode ? (
+                              <ErpDocLink code={stp.orderCode} fallbackModule="sales_fmcg" className="text-[11px]" />
+                            ) : (
+                              'Giao lẻ'
+                            )}
                           </div>
                         </td>
                         <td className="py-3 px-2">
@@ -1871,8 +1881,15 @@ export const ErpDeliveryRouteCodHub: React.FC<ErpDeliveryRouteCodHubProps> = ({
                         <tr key={d.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
                           <td className="py-2.5 pr-2">
                             <div className="font-semibold text-slate-900 dark:text-white">{d.partnerName}</div>
-                            <div className="font-mono text-[11px] text-slate-500">
-                              {d.code} · Đơn gốc: {d.sourceDocCode}
+                            <div className="flex flex-wrap items-center gap-1 font-mono text-[11px] text-slate-500">
+                              <ErpDocLink
+                                code={d.code}
+                                target={{ type: 'debt', id: d.id }}
+                                fallbackModule="accounting_gl"
+                                className="text-[11px]"
+                              />
+                              <span>· Đơn gốc:</span>
+                              <ErpDocLink code={d.sourceDocCode} fallbackModule="sales_fmcg" className="text-[11px]" />
                             </div>
                           </td>
                           <td className="py-2.5 px-2 font-mono">

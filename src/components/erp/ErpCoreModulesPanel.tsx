@@ -36,6 +36,8 @@ import { CompactTabBar, ErpStagePipeline } from '../ui/CompactTabBar';
 import { ErpFilterToolbar, type ErpViewMode } from '../ui/ErpFilterToolbar';
 import type { ErpDetailTarget } from './ErpRecordDetailDrawer';
 import { ErpHrEmployeeDirectoryTab } from './ErpHrEmployeeDirectoryTab';
+import { openEmployeeProfileModal } from '../../utils/erpEmployeeOrgChart';
+import { ErpDocLink } from '../../utils/erpDirectLink';
 import {
   ErpPurchasingProTabs,
   type PurchasingProTabId,
@@ -963,8 +965,9 @@ export const ErpCoreModulesPanel: React.FC<ErpCoreModulesPanelProps> = ({
                   {state.qcChecks.map((qc) => (
                     <tr key={qc.id}>
                       <td className="px-3.5 py-3">
-                        <div className="font-mono-num font-semibold text-slate-900 dark:text-slate-100">
-                          {qc.code} · {qc.referenceCode}
+                        <div className="flex flex-wrap items-center gap-1 font-mono-num font-semibold text-slate-900 dark:text-slate-100">
+                          <span>{qc.code} ·</span>
+                          <ErpDocLink code={qc.referenceCode} fallbackModule="mrp_qc" className="text-xs" />
                         </div>
                         <div className="text-slate-700 dark:text-slate-300">{qc.itemName}</div>
                         <div className="text-[11px] text-slate-500">{qc.inspector}</div>
@@ -1491,7 +1494,10 @@ export const ErpCoreModulesPanel: React.FC<ErpCoreModulesPanelProps> = ({
                                     · ← CT gốc: {d.sourceDocCode}
                                   </button>
                                 ) : (
-                                  <span>· CT gốc: {d.sourceDocCode}</span>
+                                  <span className="inline-flex items-center gap-1">
+                                    <span>· CT gốc:</span>
+                                    <ErpDocLink code={d.sourceDocCode} className="text-[11px]" />
+                                  </span>
                                 );
                               })()}
                               {d.partnerChannel && <span>· {d.partnerChannel}</span>}
@@ -2436,7 +2442,7 @@ export const ErpCoreModulesPanel: React.FC<ErpCoreModulesPanelProps> = ({
         items={[
           {
             id: 'profiles',
-            label: 'Hồ sơ Nhân sự Odoo (Đồng bộ NV)',
+            label: 'Hồ sơ Nhân sự (Đồng bộ NV)',
             shortLabel: 'Hồ sơ NV',
             count: (state.employeeProfiles || []).length,
             icon: Users,
@@ -2569,7 +2575,14 @@ export const ErpCoreModulesPanel: React.FC<ErpCoreModulesPanelProps> = ({
                 {state.leaveRequests.map((lv) => (
                   <tr key={lv.id}>
                     <td className="px-3.5 py-3">
-                      <div className="font-semibold text-slate-900 dark:text-slate-100">{lv.employeeName}</div>
+                      <button
+                        type="button"
+                        onClick={() => openEmployeeProfileModal({ name: lv.employeeName })}
+                        className="text-left font-semibold text-indigo-700 hover:underline dark:text-indigo-400 cursor-pointer"
+                        title="Bấm xem hồ sơ nhân sự & sơ đồ cấp trên/cấp dưới"
+                      >
+                        {lv.employeeName}
+                      </button>
                       <div className="text-[11px] text-slate-500">
                         {lv.department} · {lv.fromDate} → {lv.toDate} ({lv.days} ngày)
                       </div>
@@ -2743,11 +2756,28 @@ export const ErpCoreModulesPanel: React.FC<ErpCoreModulesPanelProps> = ({
                 {state.employeeContracts.map((ec) => (
                   <tr key={ec.id}>
                     <td className="px-3.5 py-3">
-                      <div className="font-semibold text-slate-900 dark:text-slate-100">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openEmployeeProfileModal({
+                            employeeCode: ec.employeeCode,
+                            name: ec.fullName,
+                          })
+                        }
+                        className="text-left font-semibold text-indigo-700 hover:underline dark:text-indigo-400 cursor-pointer"
+                        title="Bấm xem hồ sơ nhân sự & sơ đồ cấp trên/cấp dưới"
+                      >
                         {ec.employeeCode} · {ec.fullName}
-                      </div>
+                      </button>
                       <div className="text-[11px] text-slate-500">
-                        {ec.title} · {ec.department} · QL: {ec.managerName}
+                        {ec.title} · {ec.department} · QL:{' '}
+                        <button
+                          type="button"
+                          onClick={() => openEmployeeProfileModal({ name: ec.managerName })}
+                          className="hover:text-indigo-700 hover:underline dark:hover:text-indigo-400 cursor-pointer"
+                        >
+                          {ec.managerName}
+                        </button>
                       </div>
                     </td>
                     <td className="px-3.5 py-3">
@@ -2995,10 +3025,24 @@ export const ErpCoreModulesPanel: React.FC<ErpCoreModulesPanelProps> = ({
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <div>
                     <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                      {a.employeeName} · {a.period}
+                      <button
+                        type="button"
+                        onClick={() => openEmployeeProfileModal({ name: a.employeeName })}
+                        className="text-indigo-700 hover:underline dark:text-indigo-400 cursor-pointer"
+                      >
+                        {a.employeeName}
+                      </button>{' '}
+                      · {a.period}
                     </div>
                     <div className="text-xs text-slate-500">
-                      {a.department} · Người đánh giá: {a.reviewer}
+                      {a.department} · Người đánh giá:{' '}
+                      <button
+                        type="button"
+                        onClick={() => openEmployeeProfileModal({ name: a.reviewer })}
+                        className="hover:text-indigo-700 hover:underline dark:hover:text-indigo-400 cursor-pointer"
+                      >
+                        {a.reviewer}
+                      </button>
                     </div>
                   </div>
                   <div className="font-mono-num text-lg font-bold tabular-nums text-emerald-700 dark:text-emerald-400">

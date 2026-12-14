@@ -27,6 +27,7 @@ import {
 import { memberAuthFetch } from '../../utils/memberAuth';
 import { safeReadApiJson } from '../../utils/safeApiJson';
 import { printCompanyRbacDemoSpec } from '../../utils/erpPrintDocuments';
+import { openEmployeeProfileModal } from '../../utils/erpEmployeeOrgChart';
 
 interface ErpCompanyRbacDemoPanelProps {
   state: ErpSuiteState;
@@ -193,7 +194,7 @@ export const ErpCompanyRbacDemoPanel: React.FC<ErpCompanyRbacDemoPanelProps> = (
             Bộ 34 Tài khoản Tổ chức Công ty & Ma trận Phân quyền Demo (8 Khối Phòng ban)
           </h3>
           <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            Đủ mọi chức danh từ CEO, BOD, CFO, Kế toán trưởng/TH/Thuế, HR/Tiền lương/Pháp chế/Kiểm soát, Kho vận/Thủ kho/Giao nhận, Marketing/Branding/Trade/E-Com/Creator/Content đến RSM/ASM/Sales Sup/Exec/Salesman/Sales Admin · Mật khẩu Demo:{' '}
+            Bấm trực tiếp vào <strong className="text-indigo-700 dark:text-indigo-400">Họ tên nhân sự</strong> bất kỳ để mở Hồ sơ Nhân sự chi tiết &amp; Sơ đồ Tổ chức cấp trên / cấp dưới · Mật khẩu Demo:{' '}
             <code className="font-mono font-semibold text-indigo-700 dark:text-indigo-400">
               {DEMO_DEFAULT_PASSWORD_DISPLAY}
             </code>
@@ -329,12 +330,34 @@ export const ErpCompanyRbacDemoPanel: React.FC<ErpCompanyRbacDemoPanelProps> = (
                     </div>
                   </td>
                   <td className="py-2.5 px-2 align-top">
-                    <div className="font-medium text-slate-900 dark:text-white">{acc.fullName}</div>
-                    <div className="font-mono text-[11px] text-indigo-700 dark:text-indigo-400">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openEmployeeProfileModal({
+                          employeeCode: acc.employeeCode,
+                          name: acc.fullName,
+                          email: acc.email,
+                          username: acc.username,
+                          roleId: acc.roleId,
+                        })
+                      }
+                      title="Bấm để xem Hồ sơ Nhân sự chi tiết & Sơ đồ Tổ chức"
+                      className="text-left font-semibold text-indigo-700 hover:text-indigo-900 hover:underline dark:text-indigo-400 dark:hover:text-indigo-300 cursor-pointer"
+                    >
+                      {acc.fullName}
+                    </button>
+                    <div className="font-mono text-[11px] text-slate-600 dark:text-slate-300">
                       {acc.email}
                     </div>
                     <div className="text-[10px] text-slate-500">
-                      {isProv ? 'Đã kích hoạt trên máy chủ' : 'Chưa khởi tạo'} · Báo cáo: {acc.reportsTo}
+                      {isProv ? 'Đã kích hoạt trên máy chủ' : 'Chưa khởi tạo'} · Báo cáo:{' '}
+                      <button
+                        type="button"
+                        onClick={() => openEmployeeProfileModal({ name: acc.reportsTo })}
+                        className="font-medium text-slate-700 hover:text-indigo-700 hover:underline dark:text-slate-300 dark:hover:text-indigo-400 cursor-pointer"
+                      >
+                        {acc.reportsTo}
+                      </button>
                     </div>
                   </td>
                   <td className="py-2.5 px-2 align-top font-mono text-[11px] tabular-nums">

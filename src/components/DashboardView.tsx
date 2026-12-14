@@ -50,6 +50,8 @@ import { useOfflineSyncQueue } from '../utils/offlineSyncQueue';
 import { VoiceAssistantBar } from './VoiceAssistantBar';
 import { DailySalesSprintBar } from './DailySalesSprintBar';
 import { StoreLaunchOnboardingCard } from './StoreLaunchOnboardingCard';
+import { DashboardOdooRoleStrip } from './erp/ErpRoleHomeDashboard';
+import type { ErpSubModuleId } from '../types/erpTypes';
 
 interface DashboardViewProps {
   uid: string;
@@ -69,6 +71,8 @@ interface DashboardViewProps {
   loadingSample: boolean;
   onOpenTvWarRoom?: () => void;
   onOpenDailyBrief?: () => void;
+  onOpenErpModule?: (sub: ErpSubModuleId) => void;
+  onOpenRoleDashboard?: () => void;
 }
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
@@ -89,6 +93,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   loadingSample,
   onOpenTvWarRoom,
   onOpenDailyBrief,
+  onOpenErpModule,
+  onOpenRoleDashboard,
 }) => {
   const t = getT(lang);
 
@@ -424,6 +430,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           )}
         </div>
       </div>
+
+      {/* Personalized Odoo Role Dashboard Launcher & App Icon Strip */}
+      {onOpenErpModule && onOpenRoleDashboard && (
+        <DashboardOdooRoleStrip
+          isManager={effectiveRole === 'manager'}
+          onLaunchErpModule={onOpenErpModule}
+          onOpenFullRoleDashboard={onOpenRoleDashboard}
+        />
+      )}
 
       {/* AI Morning Briefing (30s Voice) & Natural Voice Command Bar */}
       <VoiceAssistantBar

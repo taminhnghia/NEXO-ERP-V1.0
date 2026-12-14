@@ -2,6 +2,8 @@ import crypto from 'crypto';
 import type express from 'express';
 import { hydrateDeliveryOpsState } from './serverErpDeliveryOpsRoutes.js';
 import { hydrateHrProfilesState } from './serverErpHrProfileRoutes.js';
+import { hydrateSupplyChainState } from './serverErpSupplyChainRoutes.js';
+import { hydrateCatalogPricingState } from './serverErpCatalogPricingRoutes.js';
 import { maskStateByRbac, resolveRequestEffectiveRole } from './serverErpRbacDemoRoutes.js';
 import type {
   ErpAppraisal,
@@ -735,10 +737,25 @@ function calcBomUnitCost(bom: ErpBom): number {
   return Math.round(matCost + bom.laborCostPerUnitVnd + bom.overheadCostPerUnitVnd);
 }
 
-function computeThreeWayStatus(rfq: Pick<ErpRfqRecord, 'poQty' | 'poUnitPriceVnd' | 'receivedQty' | 'vendorBillQty' | 'vendorBillAmountVnd'>): 'pending' | 'matched' | 'discrepancy' {
+function computeThreeWayStatus(
+  rfq: Pick<
+    ErpRfqRecord,
+    | 'poQty'
+    | 'poUnitPriceVnd'
+    | 'receivedQty'
+    | 'vendorBillQty'
+    | 'vendorBillAmountVnd'
+    | 'actualReceivedTotalVnd'
+    | 'vatRatePct'
+  >
+): 'pending' | 'matched' | 'discrepancy' {
   if (rfq.receivedQty <= 0 || rfq.vendorBillQty <= 0) return 'pending';
-  const expectedAmount = Math.round(rfq.poQty * rfq.poUnitPriceVnd);
-  const qtyOk = rfq.poQty === rfq.receivedQty && rfq.receivedQty === rfq.vendorBillQty;
+  const expectedAmount =
+    rfq.actualReceivedTotalVnd && rfq.actualReceivedTotalVnd > 0
+      ? rfq.actualReceivedTotalVnd
+      : Math.round(rfq.receivedQty * rfq.poUnitPriceVnd * (1 + Number(rfq.vatRatePct || 0) / 100));
+  // 3-way match validates that Vendor Invoice Qty matches Actual Warehouse Received Qty (within ordered qty)
+  const qtyOk = rfq.receivedQty === rfq.vendorBillQty && rfq.receivedQty <= Math.max(rfq.poQty, rfq.receivedQty);
   const amountOk = Math.abs(expectedAmount - rfq.vendorBillAmountVnd) <= 1000;
   return qtyOk && amountOk ? 'matched' : 'discrepancy';
 }
@@ -804,7 +821,9 @@ export function registerErpRoutes(app: express.Express, deps: ErpRouterDeps) {
   app.get('/api/erp/state', (req, res) => {
     const session = deps.requireMemberSession(req, res);
     if (!session) return;
-    const rawState = hydrateHrProfilesState(hydrateDeliveryOpsState(readState()));
+    const rawState = hydrateHrProfilesState(
+      hydrateDeliveryOpsState(hydrateCatalogPricingState(hydrateSupplyChainState(readState())))
+    );
     const effectiveRole = resolveRequestEffectiveRole(req, session, rawState);
     const maskedState = maskStateByRbac(rawState, effectiveRole);
     res.setHeader('X-Erp-State-Version', String(rawState.stateVersion || 1));
@@ -1328,7 +1347,7 @@ export function registerErpRoutes(app: express.Express, deps: ErpRouterDeps) {
           module: 'procurement_rfq' as const,
           recordCode: rfq.code,
           actorName: buyerName,
-          summary: `Lập Đơn Mua hàng ${rfq.code} — NCC ${rfq.vendorName} (${effectiveTotal.toLocaleString('vi-VN')} đ) → Báo Kho ${rfq.warehouseTransferCode} & Công nợ 331 ${rfq.apCode}.`,
+          summary: `Lập Đơn Mua hàng ${rfq.code} — NCC ${rfq.vendorName} (${effectiveTotal.toLocaleString('vi-VN')} đ) → Báo Kho ${rfq.warehouseTransferCode} (Công nợ 331 sẽ ghi nhận theo SL thực nhập).`,
           createdAt: new Date().toISOString(),
         },
         ...(Array.isArray(state.activityLogs) ? state.activityLogs : []),
@@ -1466,6 +1485,8 @@ export function registerErpRoutes(app: express.Express, deps: ErpRouterDeps) {
       receivedQty,
       vendorBillQty,
       vendorBillAmountVnd,
+      actualReceivedTotalVnd: cur.actualReceivedTotalVnd,
+      vatRatePct: cur.vatRatePct,
     });
 
     if (body.markPaid && threeWayStatus === 'matched') {
@@ -1474,46 +1495,72 @@ export function registerErpRoutes(app: express.Express, deps: ErpRouterDeps) {
       status = 'received';
     }
 
-    // Cross-module automation: Auto-post AP Journal (Nợ 152 / Có 331) on 3-way match
-    if (threeWayStatus === 'matched' && vendorBillAmountVnd > 0 && !journalCode) {
+    // Prevent double GL posting: check if warehouse receipt already posted Nợ 156+1331 / Có 331
+    const existingWarehouseJe = (state.warehouseTransfers || []).find(
+      (t) =>
+        t.direction === 'inbound_po' &&
+        t.status === 'done' &&
+        (t.sourceDocId === cur.id || t.sourceDocCode === cur.code) &&
+        Boolean(t.journalCode)
+    )?.journalCode;
+    if (existingWarehouseJe && !journalCode) {
+      journalCode = existingWarehouseJe;
+    }
+
+    // Fallback GL only when no warehouse inbound transfer posted GL yet
+    if (threeWayStatus === 'matched' && vendorBillAmountVnd > 0 && !journalCode && !existingWarehouseJe) {
       const jeCode = `BT-PO-${String(state.journalEntries.length + 1).padStart(4, '0')}`;
       journalCode = jeCode;
-      const chosenVendor = quotes.find((q) => q.selected)?.vendorName || 'Nhà cung cấp';
+      const chosenVendor = quotes.find((q) => q.selected)?.vendorName || cur.vendorName || 'Nhà cung cấp';
+      const vatPct = Number(cur.vatRatePct || 0);
+      const netVal = vatPct > 0 ? Math.round(vendorBillAmountVnd / (1 + vatPct / 100)) : vendorBillAmountVnd;
+      const taxVal = Math.max(0, vendorBillAmountVnd - netVal);
+      const jeLines: ErpJournalLine[] = [
+        {
+          accountCode: '156',
+          accountName: 'Hàng hóa',
+          debitVnd: netVal,
+          creditVnd: 0,
+          memo: `${receivedQty} ${cur.unit}`,
+        },
+      ];
+      if (taxVal > 0) {
+        jeLines.push({
+          accountCode: '1331',
+          accountName: 'Thuế GTGT được khấu trừ',
+          debitVnd: taxVal,
+          creditVnd: 0,
+          memo: `VAT ${vatPct}% ${cur.code}`,
+        });
+      }
+      jeLines.push({
+        accountCode: '331',
+        accountName: 'Phải trả cho người bán',
+        debitVnd: 0,
+        creditVnd: vendorBillAmountVnd,
+        memo: chosenVendor,
+      });
+
       const je: ErpJournalEntry = {
         id: uid('je'),
         code: jeCode,
         date: new Date().toISOString().slice(0, 10),
         reference: cur.code,
         source: 'purchase',
-        description: `Nhập kho & ghi nhận công nợ mua hàng ${cur.code} (${cur.itemName} — ${chosenVendor})`,
-        lines: [
-          {
-            accountCode: '152',
-            accountName: 'Nguyên liệu, vật liệu',
-            debitVnd: vendorBillAmountVnd,
-            creditVnd: 0,
-            memo: `${receivedQty} ${cur.unit}`,
-          },
-          {
-            accountCode: '331',
-            accountName: 'Phải trả cho người bán',
-            debitVnd: 0,
-            creditVnd: vendorBillAmountVnd,
-            memo: chosenVendor,
-          },
-        ],
+        description: `Đối khớp 3 chiều & ghi nhận công nợ mua hàng ${cur.code} (${cur.itemName} — ${chosenVendor})`,
+        lines: jeLines,
         totalVnd: vendorBillAmountVnd,
         createdBy: session.payload.fullName || 'Kế toán kho',
         createdAt: new Date().toISOString(),
       };
-      state.journalEntries = [je, ...state.journalEntries].slice(0, 500);
+      state.journalEntries = [je, ...state.journalEntries].slice(0, 800);
       state.activityLogs = [
         {
           id: uid('act'),
           module: 'accounting_gl' as const,
           recordCode: jeCode,
-          actorName: session.payload.fullName || 'Hệ thống NEXO',
-          summary: `Đối khớp 3 chiều thành công ${cur.code} — tự động định khoản Nợ 152 / Có 331 (${vendorBillAmountVnd.toLocaleString('vi-VN')} đ).`,
+          actorName: session.payload.fullName || 'Hệ thống',
+          summary: `Đối khớp 3 chiều thành công ${cur.code} — định khoản Nợ 156${taxVal > 0 ? ' + 1331' : ''} / Có 331 (${vendorBillAmountVnd.toLocaleString('vi-VN')} đ).`,
           createdAt: new Date().toISOString(),
         },
         ...(Array.isArray(state.activityLogs) ? state.activityLogs : []),

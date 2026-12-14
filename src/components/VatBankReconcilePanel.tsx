@@ -140,13 +140,13 @@ export const VatBankReconcilePanel: React.FC<VatBankReconcilePanelProps> = ({
     }));
     const wb = XLSX.utils.book_new();
     const ws = XLSX.utils.json_to_sheet(rows);
-    XLSX.utils.book_append_sheet(wb, ws, 'BangKe_BanRa_MISA_HTKK');
-    XLSX.writeFile(wb, `KovaCRM-BangKe-VAT-MISA-HTKK-${new Date().toISOString().slice(0, 10)}.xlsx`);
+    XLSX.utils.book_append_sheet(wb, ws, 'BangKe_BanRa_HTKK');
+    XLSX.writeFile(wb, `NEXO-BangKe-VAT-HTKK-${new Date().toISOString().slice(0, 10)}.xlsx`);
     flash(
       'ok',
       isVi
-        ? `Đã xuất Bảng kê Hóa đơn đầu ra chuẩn MISA/HTKK (${rows.length} dòng).`
-        : `Exported MISA/HTKK VAT ledger (${rows.length} rows).`
+        ? `Đã xuất Bảng kê Hóa đơn đầu ra chuẩn HTKK / NĐ123 (${rows.length} dòng).`
+        : `Exported HTKK VAT ledger (${rows.length} rows).`
     );
   };
 
@@ -664,7 +664,7 @@ export const VatBankReconcilePanel: React.FC<VatBankReconcilePanelProps> = ({
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 text-xs font-semibold hover:bg-emerald-100 disabled:opacity-50 cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5" />
-                {isVi ? 'Xuất Bảng kê MISA / HTKK (.xlsx)' : 'Export MISA / Tax Excel'}
+                {isVi ? 'Xuất Bảng kê Thuế HTKK (.xlsx)' : 'Export VAT Tax Excel (.xlsx)'}
               </button>
               <button
                 type="button"

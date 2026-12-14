@@ -22,13 +22,14 @@ type ShardName =
   | 'wms_acct_pro'
   | 'governance'
   | 'industry'
-  | 'collab';
+  | 'collab'
+  | 'catalog_master'
+  | 'inventory_lots';
 
 const SHARD_KEYS: Record<ShardName, Array<keyof ErpSuiteState>> = {
   core_ops: ['boms', 'manufacturingOrders', 'qcChecks', 'glAccounts', 'journalEntries', 'rfqs'],
   supply_chain: [
     'warehouses',
-    'stockLots',
     'stockMoves',
     'warehouseTransfers',
     'salesOrders',
@@ -81,7 +82,6 @@ const SHARD_KEYS: Record<ShardName, Array<keyof ErpSuiteState>> = {
     'salesPricelists',
     'salesReturns',
     'salesCommissionRules',
-    'productCatalog',
     'channelPriceConfigs',
     'orderTemplates',
     'orderDeposits',
@@ -141,6 +141,8 @@ const SHARD_KEYS: Record<ShardName, Array<keyof ErpSuiteState>> = {
     'esgMetrics',
     'studioApps',
   ],
+  catalog_master: ['productCatalog'],
+  inventory_lots: ['stockLots'],
 };
 
 function sanitizeId(raw: string): string {
@@ -168,7 +170,7 @@ function sanitizeForFirestore(value: unknown, depth = 0, insideArray = false): u
     return value;
   }
   if (Array.isArray(value)) {
-    const items = value.slice(0, 200).map((item) => sanitizeForFirestore(item, depth + 1, true));
+    const items = value.slice(0, 600).map((item) => sanitizeForFirestore(item, depth + 1, true));
     if (insideArray) {
       return { __nexoNestedArray: true, items };
     }

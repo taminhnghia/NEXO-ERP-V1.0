@@ -147,7 +147,7 @@ export const ApexVoiceMultiAgentTab: React.FC<ApexTabProps> = ({ state, busyKey,
           <div>
             <div className="inline-flex items-center gap-1.5 text-[11px] font-mono font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
               <Bot className="w-3.5 h-3.5" />
-              <span>SAP JOULE LIVE / MULTI-AGENT OPS</span>
+              <span>NEXO VOICE LIVE / MULTI-AGENT OPS</span>
             </div>
             <h3 className="text-base font-extrabold text-slate-900 dark:text-white mt-0.5">
               Phòng Điều hành Giọng nói Trực tiếp
@@ -394,7 +394,7 @@ export const ApexDynamicPricingTab: React.FC<ApexTabProps> = ({ state, busyKey, 
           <div>
             <div className="inline-flex items-center gap-1.5 text-[11px] font-mono font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">
               <Tag className="w-3.5 h-3.5" />
-              <span>ORACLE RETAIL / AI ELASTICITY ENGINE</span>
+              <span>NEXO RETAIL / AI ELASTICITY ENGINE</span>
             </div>
             <h3 className="text-base font-extrabold text-slate-900 dark:text-white mt-0.5">
               Tối ưu Giá Động &amp; Xả Lô Cận Date FEFO
@@ -777,7 +777,7 @@ export const ApexVisionIotTab: React.FC<ApexTabProps> = ({ state, busyKey, onApi
           <div>
             <div className="inline-flex items-center gap-1.5 text-[11px] font-mono font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
               <Cpu className="w-3.5 h-3.5" />
-              <span>SAP ASSET / IOT PREDICTIVE MAINTENANCE</span>
+              <span>NEXO ASSET / IOT PREDICTIVE MAINTENANCE</span>
             </div>
             <h3 className="text-base font-extrabold text-slate-900 dark:text-white mt-0.5">
               Giám sát Cảm biến IoT &amp; Dự báo Hỏng Thiết bị Trước Sự cố

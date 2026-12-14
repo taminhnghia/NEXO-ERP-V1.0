@@ -16,6 +16,7 @@ import type {
 import { memberAuthFetch } from '../../utils/memberAuth';
 import { safeReadApiJson } from '../../utils/safeApiJson';
 import type { ErpDetailTarget } from './ErpRecordDetailDrawer';
+import { ErpDocLink } from '../../utils/erpDirectLink';
 
 interface ErpCustomerArAgingTabProps {
   state: ErpSuiteState;
@@ -429,7 +430,14 @@ export const ErpCustomerArAgingTab: React.FC<ErpCustomerArAgingTabProps> = ({
                                   const isPaying = payDebtId === d.id;
                                   return (
                                     <tr key={d.id}>
-                                      <td className="px-3 py-2 font-mono-num font-semibold">{d.code}</td>
+                                      <td className="px-3 py-2 font-mono-num font-semibold">
+                                        <ErpDocLink
+                                          code={d.code}
+                                          target={{ type: 'debt', id: d.id }}
+                                          fallbackModule="accounting_gl"
+                                          className="text-[11px]"
+                                        />
+                                      </td>
                                       <td className="px-3 py-2">
                                         {linkedSo ? (
                                           <button
@@ -440,7 +448,11 @@ export const ErpCustomerArAgingTab: React.FC<ErpCustomerArAgingTabProps> = ({
                                             {d.sourceDocCode}
                                           </button>
                                         ) : (
-                                          <span className="font-mono-num text-slate-600">{d.sourceDocCode}</span>
+                                          <ErpDocLink
+                                            code={d.sourceDocCode}
+                                            fallbackModule="sales_fmcg"
+                                            className="text-[11px]"
+                                          />
                                         )}
                                       </td>
                                       <td className="px-3 py-2 font-mono-num">

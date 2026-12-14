@@ -19,10 +19,21 @@ import type {
   ErpSuiteState,
 } from './src/types/erpTypes';
 import type { ErpRouterDeps } from './serverErpRoutes.js';
-import { hydrateSupplyChainState } from './serverErpSupplyChainRoutes.js';
+import {
+  computeActualPurchaseValuation,
+  computeActualSalesValuation,
+  hydrateSupplyChainState,
+  reconcileOrderDebtAndDeposits,
+} from './serverErpSupplyChainRoutes.js';
 import { hydrateProcSalesProState } from './serverErpProcSalesProRoutes.js';
 import { hydrateWmsAcctProState } from './serverErpWmsAcctProRoutes.js';
 import { recordCashMovementFromExternal } from './serverErpCashRoutes.js';
+import { isAccountingPeriodLocked } from './serverErpStoreOmniRoutes.js';
+import {
+  buildRoarCoffeeProductCatalog,
+  mergeRoarCoffeeCatalogIntoProducts,
+  mergeRoarCoffeeLotsIntoStock,
+} from './serverRoarCoffeeCatalog.js';
 
 function uid(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`;
@@ -93,6 +104,7 @@ export function getDefaultCatalogPricingSlice(): Pick<
   const currentPeriod = now.slice(0, 7);
   return {
     productCatalog: [
+      ...buildRoarCoffeeProductCatalog(now),
       {
         id: 'prod_tra_dao_24',
         sku: 'FMCG-TRA-DAO-24',
@@ -486,12 +498,14 @@ export function getDefaultCatalogPricingSlice(): Pick<
 
 export function hydrateCatalogPricingState(state: ErpSuiteState): ErpSuiteState {
   const defaults = getDefaultCatalogPricingSlice();
+  const baseCatalog =
+    Array.isArray(state.productCatalog) && state.productCatalog.length > 0
+      ? state.productCatalog
+      : defaults.productCatalog;
+  const mergedCatalog = mergeRoarCoffeeCatalogIntoProducts(baseCatalog, false).catalog;
   return {
     ...state,
-    productCatalog:
-      Array.isArray(state.productCatalog) && state.productCatalog.length > 0
-        ? state.productCatalog
-        : defaults.productCatalog,
+    productCatalog: mergedCatalog,
     channelPriceConfigs:
       Array.isArray(state.channelPriceConfigs) && state.channelPriceConfigs.length > 0
         ? state.channelPriceConfigs
@@ -599,7 +613,7 @@ export function registerErpCatalogPricingRoutes(app: express.Express, deps: ErpR
       updatedAt: nowIso,
     };
 
-    state.productCatalog = [product, ...catalog].slice(0, 500);
+    state.productCatalog = [product, ...catalog].slice(0, 800);
 
     // Optional: create initial stock lot when adding a storable/consumable product
     const initialQty = Math.round(clampNum(body.initialQty, 0, 1_000_000));
@@ -640,7 +654,7 @@ export function registerErpCatalogPricingRoutes(app: express.Express, deps: ErpR
           updatedAt: nowIso,
         },
         ...(state.stockLots || []),
-      ].slice(0, 500);
+      ].slice(0, 800);
     }
 
     appendLog(
@@ -680,6 +694,40 @@ export function registerErpCatalogPricingRoutes(app: express.Express, deps: ErpR
 
     saveFullState(state);
     res.json({ ok: true, product: prod, state });
+  });
+
+  app.post('/api/erp/catalog/sync-roar-coffee', (req, res) => {
+    const session = deps.requireMemberSession(req, res);
+    if (!session) return;
+    const state = readFullState();
+    const forceRefresh = req.body?.forceRefresh !== false;
+    const merged = mergeRoarCoffeeCatalogIntoProducts(state.productCatalog, forceRefresh);
+    state.productCatalog = merged.catalog.slice(0, 800);
+
+    const primaryWh = (state.warehouses || [])[0] || {
+      id: 'wh_dc_hcm',
+      name: 'Kho Tổng Trung tâm (DC TP.HCM)',
+    };
+    const mergedLots = mergeRoarCoffeeLotsIntoStock(state.stockLots, primaryWh.id, primaryWh.name);
+    state.stockLots = mergedLots.stockLots.slice(0, 800);
+
+    appendLog(
+      state,
+      'warehouse_wms',
+      'ROAR-CATALOG',
+      session.payload.fullName || 'Quản trị Sản phẩm',
+      `Đồng bộ Danh mục ROAR Coffee Vietnam (${merged.totalRoarSkus} SKU / 96 sản phẩm): thêm mới ${merged.addedCount} SKU, cập nhật ${merged.updatedCount} SKU, khởi tạo ${mergedLots.addedCount} lô tồn kho.`
+    );
+
+    saveFullState(state);
+    res.json({
+      ok: true,
+      totalRoarSkus: merged.totalRoarSkus,
+      addedCount: merged.addedCount,
+      updatedCount: merged.updatedCount,
+      lotsAddedCount: mergedLots.addedCount,
+      state,
+    });
   });
 
   // =========================================================================
@@ -1118,7 +1166,14 @@ export function registerErpCatalogPricingRoutes(app: express.Express, deps: ErpR
 
     const state = readFullState();
     const today = todayStr();
-    const actor = session.payload.fullName || 'Kế toán NEXO';
+    if (isAccountingPeriodLocked(state, today)) {
+      res.status(423).json({
+        error: `Kỳ kế toán ${today.slice(0, 7)} đã khóa sổ. Không thể ghi nhận thu/chi cọc mới.`,
+      });
+      return;
+    }
+
+    const actor = session.payload.fullName || 'Kế toán';
     let docCode = '';
     let partnerName = '';
     let debtCode = '';
@@ -1129,12 +1184,46 @@ export function registerErpCatalogPricingRoutes(app: express.Express, deps: ErpR
         res.status(404).json({ error: 'Không tìm thấy Đơn Bán hàng (SO).' });
         return;
       }
+      if (so.status === 'cancelled') {
+        res.status(400).json({ error: 'Không thể thu cọc cho đơn hàng đã hủy.' });
+        return;
+      }
       docCode = so.code;
       partnerName = so.customerName;
       debtCode = so.arCode || '';
-      const debt = (state.debtEntries || []).find(
+      const existingDebt = (state.debtEntries || []).find(
         (d) => d.type === 'receivable' && (d.code === so.arCode || d.sourceDocCode === so.code)
       );
+
+      // Compute total already collected (deposits + direct debt payments deduped by journalCode)
+      const existingDeps = (state.orderDeposits || []).filter(
+        (d) => d.docType === 'so' && (d.docId === so.id || d.docCode === so.code)
+      );
+      const depJournalSet = new Set(existingDeps.map((d) => d.journalCode).filter(Boolean));
+      const existingDepTotal = existingDeps.reduce((s, d) => s + Math.max(0, Number(d.amountVnd) || 0), 0);
+      const existingDirectPay = (existingDebt?.payments || [])
+        .filter((p) => !p.journalCode || !depJournalSet.has(p.journalCode))
+        .reduce((s, p) => s + Math.max(0, Number(p.amountVnd) || 0), 0);
+      const totalAlreadyPaid = existingDepTotal + existingDirectPay;
+
+      const salesVal = computeActualSalesValuation(state, so);
+      const isDeliveryClosed =
+        so.deliveryStatus === 'delivered' ||
+        (salesVal.hasPhysicalLines && salesVal.deliveredPhysicalQty >= salesVal.orderedPhysicalQty && salesVal.orderedPhysicalQty > 0);
+      const maxAllowedTotal = isDeliveryClosed
+        ? salesVal.actualTotalVnd
+        : Math.max(so.totalVnd, salesVal.actualTotalVnd);
+      const remainingCap = Math.max(0, maxAllowedTotal - totalAlreadyPaid);
+      if (amountVnd > remainingCap) {
+        res.status(400).json({
+          error:
+            remainingCap <= 0
+              ? `Đơn hàng ${so.code} đã thu đủ (${totalAlreadyPaid.toLocaleString('vi-VN')} đ / ${maxAllowedTotal.toLocaleString('vi-VN')} đ).`
+              : `Số tiền thu cọc (${amountVnd.toLocaleString('vi-VN')} đ) vượt quá phần còn lại của đơn (${remainingCap.toLocaleString('vi-VN')} đ).`,
+        });
+        return;
+      }
+
       const jeCode = `BT-COC-${String(state.journalEntries.length + 1).padStart(4, '0')}`;
       const je: ErpJournalEntry = {
         id: uid('je'),
@@ -1142,7 +1231,7 @@ export function registerErpCatalogPricingRoutes(app: express.Express, deps: ErpR
         date: today,
         reference: so.code,
         source: 'sales',
-        description: `Thu tiền cọc / thanh toán đợt cho ${so.code} — ${so.customerName}`,
+        description: `Thu tiền cọc / ứng trước cho ${so.code} — ${so.customerName}`,
         lines: [
           {
             accountCode: method === 'cash' ? '111' : '112',
@@ -1153,7 +1242,7 @@ export function registerErpCatalogPricingRoutes(app: express.Express, deps: ErpR
           },
           {
             accountCode: '131',
-            accountName: 'Phải thu của khách hàng (Ứng trước / Thanh toán)',
+            accountName: 'Phải thu của khách hàng (Cọc / Ứng trước)',
             debitVnd: 0,
             creditVnd: amountVnd,
             memo: so.code,
@@ -1163,29 +1252,7 @@ export function registerErpCatalogPricingRoutes(app: express.Express, deps: ErpR
         createdBy: actor,
         createdAt: new Date().toISOString(),
       };
-      state.journalEntries = [je, ...state.journalEntries].slice(0, 500);
-
-      if (debt) {
-        const applied = Math.min(amountVnd, debt.remainingAmountVnd);
-        debt.paidAmountVnd += applied;
-        debt.remainingAmountVnd = Math.max(0, debt.totalAmountVnd - debt.paidAmountVnd);
-        debt.status = debt.remainingAmountVnd <= 0 ? 'paid' : 'partial';
-        debt.payments.push({
-          id: uid('pay'),
-          date: today,
-          amountVnd: applied,
-          method,
-          journalCode: jeCode,
-          actor,
-          note: note || `Đặt cọc / thanh toán từng phần ${so.code}`,
-        });
-        so.paymentStatus = debt.remainingAmountVnd <= 0 ? 'paid' : 'partial';
-        if (so.paymentStatus === 'paid' && so.deliveryStatus === 'delivered') {
-          so.status = 'paid';
-        }
-      } else {
-        so.paymentStatus = amountVnd >= so.totalVnd ? 'paid' : 'partial';
-      }
+      state.journalEntries = [je, ...state.journalEntries].slice(0, 800);
 
       recordCashMovementFromExternal(state, {
         direction: 'in',
@@ -1196,7 +1263,7 @@ export function registerErpCatalogPricingRoutes(app: express.Express, deps: ErpR
         linkedDebtCode: debtCode || undefined,
         linkedDocCode: docCode,
         journalCode: jeCode,
-        description: note || `Thu tiền cọc / thanh toán đợt đơn ${docCode}`,
+        description: note || `Thu tiền cọc / ứng trước đơn ${docCode}`,
         actorName: actor,
       });
 
@@ -1217,19 +1284,42 @@ export function registerErpCatalogPricingRoutes(app: express.Express, deps: ErpR
         createdAt: new Date().toISOString(),
       };
       state.orderDeposits = [dep, ...(state.orderDeposits || [])].slice(0, 300);
+
+      if (existingDebt || salesVal.actualTotalVnd > 0) {
+        const reconciled = reconcileOrderDebtAndDeposits(state, {
+          docType: 'so',
+          so,
+          actualTotalVnd: salesVal.actualTotalVnd,
+          orderedTotalVnd: so.totalVnd,
+          partnerName: so.customerName,
+          partnerChannel: so.channel,
+          dueDate: existingDebt?.dueDate || daysOffset(15),
+          today,
+        });
+        if (reconciled) {
+          dep.debtCode = reconciled.code;
+        }
+      } else {
+        const newDepTotal = existingDepTotal + amountVnd;
+        so.depositPaidVnd = newDepTotal;
+        so.paymentStatus = newDepTotal >= so.totalVnd ? 'paid' : 'partial';
+      }
+
       appendLog(
         state,
         'sales_fmcg',
         docCode,
         actor,
-        `Ghi nhận thu cọc / thanh toán đợt ${amountVnd.toLocaleString('vi-VN')} đ (${method === 'cash' ? 'Tiền mặt' : 'Chuyển khoản'}) cho ${docCode}.`
+        existingDebt
+          ? `Thu cọc / thanh toán đợt ${amountVnd.toLocaleString('vi-VN')} đ (${method === 'cash' ? 'Tiền mặt' : 'Chuyển khoản'}) cho ${docCode} và tự động cấn trừ vào AR 131.`
+          : `Thu cọc trước khi xuất kho ${amountVnd.toLocaleString('vi-VN')} đ (${method === 'cash' ? 'Tiền mặt' : 'Chuyển khoản'}) cho ${docCode} — sẽ tự động cấn trừ khi kho xác nhận thực xuất.`
       );
       saveFullState(state);
       res.status(201).json({ ok: true, deposit: dep, state });
       return;
     }
 
-    // PO Vendor Deposit / Partial Payment
+    // PO Vendor Deposit / Prepayment
     const po = (state.rfqs || []).find((r) => r.id === docId);
     if (!po) {
       res.status(404).json({ error: 'Không tìm thấy Đơn Mua hàng (PO).' });
@@ -1238,9 +1328,45 @@ export function registerErpCatalogPricingRoutes(app: express.Express, deps: ErpR
     docCode = po.code;
     partnerName = po.vendorName || po.quotes.find((q) => q.selected)?.vendorName || 'Nhà cung cấp';
     debtCode = po.apCode || '';
-    const debt = (state.debtEntries || []).find(
+    const existingDebt = (state.debtEntries || []).find(
       (d) => d.type === 'payable' && (d.code === po.apCode || d.sourceDocCode === po.code)
     );
+
+    const existingDeps = (state.orderDeposits || []).filter(
+      (d) => d.docType === 'po' && (d.docId === po.id || d.docCode === po.code)
+    );
+    const depJournalSet = new Set(existingDeps.map((d) => d.journalCode).filter(Boolean));
+    const existingDepTotal = existingDeps.reduce((s, d) => s + Math.max(0, Number(d.amountVnd) || 0), 0);
+    const existingDirectPay = (existingDebt?.payments || [])
+      .filter((p) => !p.journalCode || !depJournalSet.has(p.journalCode))
+      .reduce((s, p) => s + Math.max(0, Number(p.amountVnd) || 0), 0);
+    const totalAlreadyPaid = existingDepTotal + existingDirectPay;
+
+    const poVal = computeActualPurchaseValuation(state, po);
+    const orderedPoTotalVnd =
+      po.totalVnd ||
+      Math.round(
+        (po.poQty || po.requestedQty || 0) *
+          (po.poUnitPriceVnd || 0) *
+          (1 + Number(po.vatRatePct || 0) / 100)
+      );
+    const isReceiptClosed =
+      po.status === 'matched_paid' ||
+      (poVal.orderedQty > 0 && poVal.receivedQty >= poVal.orderedQty);
+    const maxAllowedTotal = isReceiptClosed
+      ? poVal.actualTotalVnd
+      : Math.max(orderedPoTotalVnd, poVal.actualTotalVnd);
+    const remainingCap = Math.max(0, maxAllowedTotal - totalAlreadyPaid);
+    if (maxAllowedTotal > 0 && amountVnd > remainingCap) {
+      res.status(400).json({
+        error:
+          remainingCap <= 0
+            ? `Đơn mua ${po.code} đã thanh toán đủ (${totalAlreadyPaid.toLocaleString('vi-VN')} đ / ${maxAllowedTotal.toLocaleString('vi-VN')} đ).`
+            : `Số tiền trả trước (${amountVnd.toLocaleString('vi-VN')} đ) vượt quá phần còn lại của đơn mua (${remainingCap.toLocaleString('vi-VN')} đ).`,
+      });
+      return;
+    }
+
     const jeCode = `BT-UNC-${String(state.journalEntries.length + 1).padStart(4, '0')}`;
     const je: ErpJournalEntry = {
       id: uid('je'),
@@ -1269,23 +1395,7 @@ export function registerErpCatalogPricingRoutes(app: express.Express, deps: ErpR
       createdBy: actor,
       createdAt: new Date().toISOString(),
     };
-    state.journalEntries = [je, ...state.journalEntries].slice(0, 500);
-
-    if (debt) {
-      const applied = Math.min(amountVnd, debt.remainingAmountVnd);
-      debt.paidAmountVnd += applied;
-      debt.remainingAmountVnd = Math.max(0, debt.totalAmountVnd - debt.paidAmountVnd);
-      debt.status = debt.remainingAmountVnd <= 0 ? 'paid' : 'partial';
-      debt.payments.push({
-        id: uid('pay'),
-        date: today,
-        amountVnd: applied,
-        method,
-        journalCode: jeCode,
-        actor,
-        note: note || `Trả trước / thanh toán đợt ${po.code}`,
-      });
-    }
+    state.journalEntries = [je, ...state.journalEntries].slice(0, 800);
 
     recordCashMovementFromExternal(state, {
       direction: 'out',
@@ -1317,12 +1427,33 @@ export function registerErpCatalogPricingRoutes(app: express.Express, deps: ErpR
       createdAt: new Date().toISOString(),
     };
     state.orderDeposits = [dep, ...(state.orderDeposits || [])].slice(0, 300);
+
+    if (existingDebt || poVal.actualTotalVnd > 0) {
+      const reconciled = reconcileOrderDebtAndDeposits(state, {
+        docType: 'po',
+        rfq: po,
+        actualTotalVnd: poVal.actualTotalVnd,
+        orderedTotalVnd: orderedPoTotalVnd,
+        partnerName,
+        partnerChannel: 'Nhà cung cấp',
+        dueDate: existingDebt?.dueDate || daysOffset(15),
+        today,
+      });
+      if (reconciled) {
+        dep.debtCode = reconciled.code;
+      }
+    } else {
+      po.depositPaidVnd = existingDepTotal + amountVnd;
+    }
+
     appendLog(
       state,
       'procurement_rfq',
       docCode,
       actor,
-      `Chi đặt cọc / trả trước ${amountVnd.toLocaleString('vi-VN')} đ cho NCC ${partnerName} (${docCode}).`
+      existingDebt
+        ? `Chi ứng trước / thanh toán đợt ${amountVnd.toLocaleString('vi-VN')} đ cho NCC ${partnerName} (${docCode}) và tự động cấn trừ vào AP 331.`
+        : `Chi đặt cọc / trả trước khi nhập kho ${amountVnd.toLocaleString('vi-VN')} đ cho NCC ${partnerName} (${docCode}) — sẽ tự động cấn trừ vào AP 331 theo SL thực nhập.`
     );
     saveFullState(state);
     res.status(201).json({ ok: true, deposit: dep, state });

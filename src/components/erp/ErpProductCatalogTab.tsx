@@ -11,6 +11,7 @@ import {
   Package,
   Pencil,
   Plus,
+  RefreshCw,
   Save,
   Search,
   X,
@@ -21,6 +22,7 @@ import type {
   ErpSubModuleId,
   ErpSuiteState,
 } from '../../types/erpTypes';
+import { ROAR_COFFEE_CATEGORIES } from '../../data/roarCoffeeCategories';
 import { memberAuthFetch } from '../../utils/memberAuth';
 import { safeReadApiJson } from '../../utils/safeApiJson';
 import type { ErpDetailTarget } from './ErpRecordDetailDrawer';
@@ -79,7 +81,10 @@ export const ErpProductCatalogTab: React.FC<ErpProductCatalogTabProps> = ({
   onOpenDetail,
 }) => {
   const [typeFilter, setTypeFilter] = useState<'all' | ErpProductType>('all');
+  const [groupFilter, setGroupFilter] = useState<string>('all');
   const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(50);
   const [showCreate, setShowCreate] = useState(false);
   const [expandedSku, setExpandedSku] = useState<string | null>(null);
   const [editingProdId, setEditingProdId] = useState<string | null>(null);
@@ -162,22 +167,52 @@ export const ErpProductCatalogTab: React.FC<ErpProductCatalogTabProps> = ({
     return map;
   }, [stockLots]);
 
+  const groupCounts = useMemo(() => {
+    const countsMap = new Map<string, number>();
+    let otherCount = 0;
+    for (const p of catalog) {
+      if (p.catalogGroupKey) {
+        countsMap.set(p.catalogGroupKey, (countsMap.get(p.catalogGroupKey) || 0) + 1);
+      } else {
+        otherCount += 1;
+      }
+    }
+    return { countsMap, otherCount };
+  }, [catalog]);
+
   const filteredCatalog = useMemo(() => {
     const q = search.trim().toLowerCase();
     return catalog.filter((p) => {
       if (typeFilter !== 'all' && p.productType !== typeFilter) return false;
+      if (groupFilter === 'other') {
+        if (p.catalogGroupKey) return false;
+      } else if (groupFilter !== 'all') {
+        if (p.catalogGroupKey !== groupFilter) return false;
+      }
       if (
         q &&
         !p.sku.toLowerCase().includes(q) &&
         !p.name.toLowerCase().includes(q) &&
+        !(p.nameEn || '').toLowerCase().includes(q) &&
         !(p.barcode || '').toLowerCase().includes(q) &&
+        !(p.catalogGroup || '').toLowerCase().includes(q) &&
+        !(p.subCategory || '').toLowerCase().includes(q) &&
+        !(p.originRegion || '').toLowerCase().includes(q) &&
         !(p.defaultVendor || '').toLowerCase().includes(q)
       ) {
         return false;
       }
       return true;
     });
-  }, [catalog, typeFilter, search]);
+  }, [catalog, typeFilter, groupFilter, search]);
+
+  const totalPages = pageSize > 0 ? Math.max(1, Math.ceil(filteredCatalog.length / pageSize)) : 1;
+  const safePage = Math.min(page, totalPages);
+  const visibleCatalog = useMemo(() => {
+    if (pageSize <= 0) return filteredCatalog;
+    const start = (safePage - 1) * pageSize;
+    return filteredCatalog.slice(start, start + pageSize);
+  }, [filteredCatalog, safePage, pageSize]);
 
   const counts = useMemo(() => {
     let storable = 0;
@@ -277,6 +312,39 @@ export const ErpProductCatalogTab: React.FC<ErpProductCatalogTabProps> = ({
     }
   };
 
+  const handleSyncRoarCoffee = async () => {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const res = await memberAuthFetch('/api/erp/catalog/sync-roar-coffee', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ forceRefresh: true }),
+      });
+      const { data, errorText } = await safeReadApiJson<{
+        state?: ErpSuiteState;
+        totalRoarSkus?: number;
+        addedCount?: number;
+        updatedCount?: number;
+        lotsAddedCount?: number;
+        error?: string;
+      }>(res);
+      if (errorText || !res.ok) {
+        setNotice({ type: 'err', text: errorText || 'Không thể đồng bộ danh mục ROAR Coffee.' });
+        return;
+      }
+      if (data?.state) onStateChange(data.state);
+      setNotice({
+        type: 'ok',
+        text: `Đã đồng bộ Danh mục ROAR Coffee Vietnam (${data?.totalRoarSkus || 279} SKU): thêm ${data?.addedCount || 0} SKU, cập nhật ${data?.updatedCount || 0} SKU, khởi tạo ${data?.lotsAddedCount || 0} lô tồn kho.`,
+      });
+    } catch {
+      setNotice({ type: 'err', text: 'Lỗi kết nối máy chủ ERP khi đồng bộ danh mục ROAR Coffee.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const exportCatalogExcel = () => {
     const rows = filteredCatalog.map((p) => {
       const lotInfo = lotsBySku.get(p.sku.toUpperCase());
@@ -286,13 +354,18 @@ export const ErpProductCatalogTab: React.FC<ErpProductCatalogTabProps> = ({
           : 0;
       return {
         'Mã SKU': p.sku,
-        'Mã vạch (Barcode)': p.barcode,
+        'Mã vạch GS1-13': p.barcode,
         'Tên sản phẩm / Dịch vụ': p.name,
+        'Tên tiếng Anh': p.nameEn || '',
+        'Thương hiệu': p.brand || '',
+        'Danh mục ROAR': p.catalogGroup || PRODUCT_CATEGORY_LABELS[p.category],
+        'Phân khúc': p.subCategory || '',
+        'Xuất xứ': p.originRegion || '',
         'Phân loại': PRODUCT_TYPE_META[p.productType].label,
-        'Nhóm hàng': PRODUCT_CATEGORY_LABELS[p.category],
         'ĐVT': p.unit,
         'Giá vốn chuẩn (VNĐ)': p.standardCostVnd,
         'Giá niêm yết (VNĐ)': p.baseListPriceVnd,
+        'Giá tham chiếu (USD)': p.priceUsd ?? '',
         'Biên LN niêm yết (%)': marginPct,
         'Thuế VAT (%)': p.defaultVatPct,
         'Tồn khả dụng': p.productType === 'service' ? 'Không quản tồn' : lotInfo?.validQty || 0,
@@ -304,7 +377,7 @@ export const ErpProductCatalogTab: React.FC<ErpProductCatalogTabProps> = ({
     const ws = XLSX.utils.json_to_sheet(rows);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'DanhMuc_SanPham');
-    XLSX.writeFile(wb, `NEXO_DanhMuc_SanPham_Lo_${today}.xlsx`);
+    XLSX.writeFile(wb, `ROAR_Coffee_DanhMuc_SanPham_${today}.xlsx`);
   };
 
   // Interlink helper: find linked SOs and POs for a SKU
@@ -394,7 +467,10 @@ export const ErpProductCatalogTab: React.FC<ErpProductCatalogTabProps> = ({
               <button
                 key={f.id}
                 type="button"
-                onClick={() => setTypeFilter(f.id)}
+                onClick={() => {
+                  setTypeFilter(f.id);
+                  setPage(1);
+                }}
                 className={`rounded-md px-2.5 py-1 text-xs font-medium whitespace-nowrap cursor-pointer ${
                   typeFilter === f.id
                     ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-900 dark:text-white'
@@ -405,19 +481,55 @@ export const ErpProductCatalogTab: React.FC<ErpProductCatalogTabProps> = ({
               </button>
             ))}
           </div>
+
+          <select
+            value={groupFilter}
+            onChange={(e) => {
+              setGroupFilter(e.target.value);
+              setPage(1);
+            }}
+            aria-label="Lọc theo danh mục ROAR Coffee"
+            className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 focus:border-slate-400 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+          >
+            <option value="all">Tất cả danh mục ({catalog.length} SKU)</option>
+            {ROAR_COFFEE_CATEGORIES.map((cat) => {
+              const cnt = groupCounts.countsMap.get(cat.key) || 0;
+              return (
+                <option key={cat.key} value={cat.key}>
+                  ROAR · {cat.labelVi} ({cnt})
+                </option>
+              );
+            })}
+            {groupCounts.otherCount > 0 && (
+              <option value="other">Sản phẩm & Dịch vụ khác ({groupCounts.otherCount})</option>
+            )}
+          </select>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <div className="relative">
             <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
             <input
               type="text"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Tìm SKU, Barcode, tên SP..."
-              className="h-9 w-56 rounded-lg border border-slate-200 bg-white pl-8 pr-3 text-xs text-slate-900 focus:border-slate-400 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
+              placeholder="Tìm SKU, GS1-13, tên SP, xuất xứ..."
+              className="h-9 w-60 rounded-lg border border-slate-200 bg-white pl-8 pr-3 text-xs text-slate-900 focus:border-slate-400 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
             />
           </div>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={handleSyncRoarCoffee}
+            title="Cập nhật & đồng bộ toàn bộ 96 sản phẩm / 279 SKU chuẩn GS1-13 của ROAR Coffee Vietnam"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 text-xs font-semibold text-amber-900 hover:bg-amber-100 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200 dark:hover:bg-amber-900/50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${busy ? 'animate-spin' : ''}`} />
+            Đồng bộ ROAR Coffee
+          </button>
           <button
             type="button"
             onClick={exportCatalogExcel}
@@ -737,14 +849,14 @@ export const ErpProductCatalogTab: React.FC<ErpProductCatalogTabProps> = ({
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
-            {filteredCatalog.length === 0 ? (
+            {visibleCatalog.length === 0 ? (
               <tr>
                 <td colSpan={7} className="px-4 py-8 text-center text-slate-400">
                   Không tìm thấy sản phẩm nào khớp bộ lọc.
                 </td>
               </tr>
             ) : (
-              filteredCatalog.map((prod) => {
+              visibleCatalog.map((prod) => {
                 const lotInfo = lotsBySku.get(prod.sku.toUpperCase());
                 const validQty = lotInfo?.validQty || 0;
                 const isLow = prod.productType !== 'service' && prod.minStockQty > 0 && validQty < prod.minStockQty;
@@ -760,28 +872,51 @@ export const ErpProductCatalogTab: React.FC<ErpProductCatalogTabProps> = ({
                   <React.Fragment key={prod.id}>
                     <tr className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
                       <td className="px-3.5 py-3">
-                        <div className="font-semibold text-slate-900 dark:text-slate-100">{prod.name}</div>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-                          <span className="font-mono-num font-semibold text-slate-700 dark:text-slate-300">
-                            {prod.sku}
-                          </span>
-                          <span>·</span>
-                          <span className="inline-flex items-center gap-1 font-mono-num">
-                            <Barcode className="h-3 w-3 opacity-60" />
-                            {prod.barcode}
-                          </span>
-                          <span>·</span>
-                          <span>ĐVT: {prod.unit}</span>
-                          <span>·</span>
-                          <span>VAT {prod.defaultVatPct}%</span>
+                        <div className="flex items-start gap-2.5">
+                          {prod.imageUrl && (
+                            <img
+                              src={prod.imageUrl}
+                              alt={prod.name}
+                              loading="lazy"
+                              onError={(e) => {
+                                (e.currentTarget as HTMLImageElement).style.display = 'none';
+                              }}
+                              className="h-9 w-9 shrink-0 rounded-md border border-slate-200 bg-slate-50 object-cover dark:border-slate-700 dark:bg-slate-800"
+                            />
+                          )}
+                          <div className="min-w-0">
+                            <div className="font-semibold text-slate-900 dark:text-slate-100">{prod.name}</div>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                              <span className="font-mono-num font-semibold text-slate-700 dark:text-slate-300">
+                                {prod.sku}
+                              </span>
+                              <span>·</span>
+                              <span className="inline-flex items-center gap-1 font-mono-num">
+                                <Barcode className="h-3 w-3 opacity-60" />
+                                {prod.barcode}
+                              </span>
+                              <span>·</span>
+                              <span>ĐVT: {prod.unit}</span>
+                              <span>·</span>
+                              <span>VAT {prod.defaultVatPct}%</span>
+                              {prod.originRegion && (
+                                <>
+                                  <span>·</span>
+                                  <span>{prod.originRegion}</span>
+                                </>
+                              )}
+                            </div>
+                          </div>
                         </div>
                       </td>
                       <td className="px-3 py-3">
                         <div className={`font-semibold ${PRODUCT_TYPE_META[prod.productType].tone}`}>
-                          {PRODUCT_TYPE_META[prod.productType].shortLabel}
+                          {prod.catalogGroup || PRODUCT_TYPE_META[prod.productType].shortLabel}
                         </div>
                         <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                          {PRODUCT_CATEGORY_LABELS[prod.category]}
+                          {prod.subCategory
+                            ? `${prod.subCategory} · ${PRODUCT_TYPE_META[prod.productType].shortLabel}`
+                            : PRODUCT_CATEGORY_LABELS[prod.category]}
                         </div>
                       </td>
                       <td className="px-3 py-3 text-right font-mono-num tabular-nums text-slate-700 dark:text-slate-300">
@@ -809,7 +944,14 @@ export const ErpProductCatalogTab: React.FC<ErpProductCatalogTabProps> = ({
                             className="h-7 w-24 rounded border border-slate-300 bg-white px-2 text-right text-xs font-mono-num dark:border-slate-700 dark:bg-slate-950"
                           />
                         ) : (
-                          fmtVnd(prod.baseListPriceVnd)
+                          <div>
+                            <div>{fmtVnd(prod.baseListPriceVnd)}</div>
+                            {typeof prod.priceUsd === 'number' && prod.priceUsd > 0 && (
+                              <div className="text-[10px] font-normal text-slate-400">
+                                ~${prod.priceUsd.toFixed(2)} USD
+                              </div>
+                            )}
+                          </div>
                         )}
                       </td>
                       <td className="px-3 py-3 text-right font-mono-num font-semibold tabular-nums">
@@ -1076,6 +1218,62 @@ export const ErpProductCatalogTab: React.FC<ErpProductCatalogTabProps> = ({
             )}
           </tbody>
         </table>
+
+        {filteredCatalog.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-400">
+            <div>
+              Đang hiển thị{' '}
+              <span className="font-mono-num font-semibold text-slate-900 dark:text-slate-100">
+                {pageSize > 0
+                  ? `${(safePage - 1) * pageSize + 1}–${Math.min(safePage * pageSize, filteredCatalog.length)}`
+                  : `1–${filteredCatalog.length}`}
+              </span>{' '}
+              trên tổng{' '}
+              <span className="font-mono-num font-semibold text-slate-900 dark:text-slate-100">
+                {filteredCatalog.length}
+              </span>{' '}
+              SKU
+            </div>
+            <div className="flex items-center gap-2">
+              <select
+                value={pageSize}
+                onChange={(e) => {
+                  setPageSize(Number(e.target.value));
+                  setPage(1);
+                }}
+                className="h-7 rounded-md border border-slate-200 bg-white px-2 text-[11px] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              >
+                <option value={25}>25 / trang</option>
+                <option value={50}>50 / trang</option>
+                <option value={100}>100 / trang</option>
+                <option value={0}>Xem tất cả</option>
+              </select>
+              {pageSize > 0 && totalPages > 1 && (
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    disabled={safePage <= 1}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    className="h-7 rounded-md border border-slate-200 bg-white px-2.5 text-[11px] font-medium hover:bg-slate-100 disabled:opacity-40 cursor-pointer dark:border-slate-700 dark:bg-slate-900"
+                  >
+                    Trước
+                  </button>
+                  <span className="px-1.5 font-mono-num text-[11px]">
+                    {safePage} / {totalPages}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={safePage >= totalPages}
+                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                    className="h-7 rounded-md border border-slate-200 bg-white px-2.5 text-[11px] font-medium hover:bg-slate-100 disabled:opacity-40 cursor-pointer dark:border-slate-700 dark:bg-slate-900"
+                  >
+                    Sau
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
       {counts.lowStock > 0 && onNavigateModule && (

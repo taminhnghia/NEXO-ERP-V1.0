@@ -34,6 +34,7 @@ import {
 import { CompactTabBar } from '../ui/CompactTabBar';
 import type { ErpDetailTarget } from './ErpRecordDetailDrawer';
 import { resolveTargetByCode } from './erpOrderLinkResolver';
+import { ErpDocLink } from '../../utils/erpDirectLink';
 
 interface ErpCashTreasuryPanelProps {
   state: ErpSuiteState;
@@ -1661,8 +1662,16 @@ export const ErpCashTreasuryPanel: React.FC<ErpCashTreasuryPanelProps> = ({
                             <div className="font-semibold text-slate-900 dark:text-white truncate">
                               {d.partnerName}
                             </div>
-                            <div className="font-mono-num text-[11px] text-slate-500">
-                              {d.code} · {d.sourceDocCode} · Hạn: {d.dueDate}
+                            <div className="flex flex-wrap items-center gap-1 font-mono-num text-[11px] text-slate-500">
+                              <ErpDocLink
+                                code={d.code}
+                                target={{ type: 'debt', id: d.id }}
+                                fallbackModule="accounting_gl"
+                                className="text-[11px]"
+                              />
+                              <span>·</span>
+                              <ErpDocLink code={d.sourceDocCode} fallbackModule="sales_fmcg" className="text-[11px]" />
+                              <span>· Hạn: {d.dueDate}</span>
                             </div>
                           </div>
                           <div className="text-right shrink-0">
@@ -1739,8 +1748,16 @@ export const ErpCashTreasuryPanel: React.FC<ErpCashTreasuryPanelProps> = ({
                             <div className="font-semibold text-slate-900 dark:text-white truncate">
                               {d.partnerName}
                             </div>
-                            <div className="font-mono-num text-[11px] text-slate-500">
-                              {d.code} · {d.sourceDocCode} · Hạn: {d.dueDate}
+                            <div className="flex flex-wrap items-center gap-1 font-mono-num text-[11px] text-slate-500">
+                              <ErpDocLink
+                                code={d.code}
+                                target={{ type: 'debt', id: d.id }}
+                                fallbackModule="accounting_gl"
+                                className="text-[11px]"
+                              />
+                              <span>·</span>
+                              <ErpDocLink code={d.sourceDocCode} fallbackModule="procurement_rfq" className="text-[11px]" />
+                              <span>· Hạn: {d.dueDate}</span>
                             </div>
                           </div>
                           <div className="text-right shrink-0">

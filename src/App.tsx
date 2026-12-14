@@ -289,6 +289,7 @@ function KovaCRMWorkspace() {
   const [theme, setTheme] = useState<ThemeMode>('light');
   const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
   const [erpSubModule, setErpSubModule] = useState<ErpSubModuleId>('enterprise_suite');
+  const [erpStartOnRoleHome, setErpStartOnRoleHome] = useState<boolean>(true);
   const [pendingMeetRoomId, setPendingMeetRoomId] = useState<string | null>(() => {
     const params = new URLSearchParams(window.location.search);
     const meet = params.get('meet');
@@ -2539,6 +2540,15 @@ function KovaCRMWorkspace() {
                 loadingSample={loadingSample}
                 onOpenTvWarRoom={() => setTvWarRoomOpen(true)}
                 onOpenDailyBrief={() => setDailyBriefOpen(true)}
+                onOpenErpModule={(sub) => {
+                  setErpStartOnRoleHome(false);
+                  setErpSubModule(sub);
+                  setActiveTab('erp');
+                }}
+                onOpenRoleDashboard={() => {
+                  setErpStartOnRoleHome(true);
+                  setActiveTab('erp');
+                }}
               />
             )}
 
@@ -2657,8 +2667,12 @@ function KovaCRMWorkspace() {
             {activeTab === 'erp' && (
               <ErpSuiteWorkspaceView
                 activeSubModule={erpSubModule}
-                onSelectSubModule={(sub) => setErpSubModule(sub)}
+                onSelectSubModule={(sub) => {
+                  setErpStartOnRoleHome(false);
+                  setErpSubModule(sub);
+                }}
                 modulesConfig={erpModulesConfig}
+                defaultRoleHomeOpen={erpStartOnRoleHome}
                 onOpenAppLauncher={() => setErpLauncherOpen(true)}
                 isManager={effectiveRole === 'manager' || isSuperAdmin}
                 currentUserName={activeDisplayName}
@@ -2881,10 +2895,11 @@ function KovaCRMWorkspace() {
             onConfigUpdated={(next) => setErpModulesConfig(next)}
             canConfigure={effectiveRole === 'manager' || isSuperAdmin}
             onSelectTarget={(target) => {
-              setActiveTab(target.tab);
               if (target.erpSubModule) {
+                setErpStartOnRoleHome(false);
                 setErpSubModule(target.erpSubModule);
               }
+              setActiveTab(target.tab);
               if (target.subTab) {
                 emitSubTabJump({ tab: target.tab, subTab: target.subTab });
               }

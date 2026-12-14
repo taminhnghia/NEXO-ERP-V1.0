@@ -61,7 +61,7 @@ export const ApexEdiContractTab: React.FC<ApexTabProps> = ({ state, busyKey, onA
           <div>
             <div className="inline-flex items-center gap-1.5 text-[11px] font-mono font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
               <Truck className="w-3.5 h-3.5" />
-              <span>COUPA / ARIBA · SUPPLIER EDI &amp; ASN PORTAL</span>
+              <span>NEXO SUPPLY · SUPPLIER EDI &amp; ASN PORTAL</span>
             </div>
             <h3 className="text-base font-extrabold text-slate-900 dark:text-white mt-0.5">
               Phiếu Báo Giao Hàng Trước (ASN) &amp; Nhập Kho WMS Không Nhập Tay
@@ -371,7 +371,7 @@ export const ApexAbacSandboxTab: React.FC<ApexTabProps> = ({ state, busyKey, onA
           <div>
             <div className="inline-flex items-center gap-1.5 text-[11px] font-mono font-bold uppercase tracking-wider text-rose-600 dark:text-rose-400">
               <Shield className="w-3.5 h-3.5" />
-              <span>RIPPLING / NETSUITE · ZERO-TRUST ABAC ENGINE</span>
+              <span>NEXO SECURITY · ZERO-TRUST ABAC ENGINE</span>
             </div>
             <h3 className="text-base font-extrabold text-slate-900 dark:text-white mt-0.5">
               Phân quyền Động theo Thuộc tính (Vai trò · Chi nhánh · Giá trị · Khung giờ)

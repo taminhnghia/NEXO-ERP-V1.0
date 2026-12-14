@@ -176,8 +176,11 @@ export const ErpModuleDashboard: React.FC<ErpModuleDashboardProps> = ({
                 { label: 'Lô cận date ≤30n', value: `${expiringLots.length} lô` },
                 { label: 'Thẻ kho XNT', value: `${(state.stockMoves || []).length} dòng` },
               ],
-              ctaLabel: 'Mở Sổ cái Kho',
-              onCtaClick: () => onNavigateModule('accounting_gl'),
+              ctaLabel: transfers[0] ? `Mở ${transfers[0].code}` : 'Mở Sổ cái Kho',
+              onCtaClick: () =>
+                transfers[0]
+                  ? onOpenDetail({ type: 'transfer', id: transfers[0].id })
+                  : onNavigateModule('accounting_gl'),
             },
           ],
         };
@@ -273,8 +276,14 @@ export const ErpModuleDashboard: React.FC<ErpModuleDashboardProps> = ({
         const pendingDelivery = salesOrders.filter(
           (s) => s.status === 'confirmed' && s.deliveryStatus !== 'delivered'
         );
+        const pendingOutTr = transfers.find(
+          (t) => t.direction === 'outbound_so' && t.status === 'pending'
+        );
         const unpaidSo = salesOrders.filter(
           (s) => s.status !== 'draft' && s.paymentStatus !== 'paid'
+        );
+        const firstOpenAr = debts.find(
+          (d) => d.type === 'receivable' && d.remainingAmountVnd > 0
         );
         const totalRevenue = salesOrders.reduce((s, o) => s + o.totalVnd, 0);
         const linkedPoCount = rfqs.filter((r) =>
@@ -296,9 +305,17 @@ export const ErpModuleDashboard: React.FC<ErpModuleDashboardProps> = ({
                 { label: 'Báo giá mở', value: `${(state.salesQuotations || []).length}` },
                 { label: 'Bảng giá tầng', value: `${(state.salesPricelists || []).length}` },
               ],
-              ctaLabel: draftSo[0] ? `Duyệt ${draftSo[0].code}` : undefined,
+              ctaLabel: draftSo[0]
+                ? `Duyệt ${draftSo[0].code}`
+                : salesOrders[0]
+                  ? `Mở ${salesOrders[0].code}`
+                  : undefined,
               onCtaClick: () =>
-                draftSo[0] ? onOpenDetail({ type: 'so', id: draftSo[0].id }) : undefined,
+                draftSo[0]
+                  ? onOpenDetail({ type: 'so', id: draftSo[0].id })
+                  : salesOrders[0]
+                    ? onOpenDetail({ type: 'so', id: salesOrders[0].id })
+                    : undefined,
             },
             {
               id: 'so_ship',
@@ -311,11 +328,17 @@ export const ErpModuleDashboard: React.FC<ErpModuleDashboardProps> = ({
                 { label: 'Đã giao đủ', value: `${salesOrders.filter((s) => s.deliveryStatus === 'delivered').length}` },
                 { label: 'PO mua bù gắn SO', value: `${linkedPoCount}` },
               ],
-              ctaLabel: pendingDelivery[0] ? `Mở ${pendingDelivery[0].code}` : 'Mở Kho WMS',
+              ctaLabel: pendingOutTr
+                ? `Mở phiếu kho ${pendingOutTr.code}`
+                : pendingDelivery[0]
+                  ? `Mở ${pendingDelivery[0].code}`
+                  : 'Mở Kho WMS',
               onCtaClick: () =>
-                pendingDelivery[0]
-                  ? onOpenDetail({ type: 'so', id: pendingDelivery[0].id })
-                  : onNavigateModule('warehouse_wms'),
+                pendingOutTr
+                  ? onOpenDetail({ type: 'transfer', id: pendingOutTr.id })
+                  : pendingDelivery[0]
+                    ? onOpenDetail({ type: 'so', id: pendingDelivery[0].id })
+                    : onNavigateModule('warehouse_wms'),
             },
             {
               id: 'so_collect',
@@ -328,8 +351,11 @@ export const ErpModuleDashboard: React.FC<ErpModuleDashboardProps> = ({
                 { label: 'Đã thu đủ', value: `${salesOrders.filter((s) => s.paymentStatus === 'paid').length}` },
                 { label: 'Tiền cọc đã thu', value: `${(state.orderDeposits || []).filter((d) => d.docType === 'so').length} đợt` },
               ],
-              ctaLabel: 'Mở Công nợ 131',
-              onCtaClick: () => onNavigateModule('accounting_gl'),
+              ctaLabel: firstOpenAr ? `Mở ${firstOpenAr.code} (AR 131)` : 'Mở Công nợ 131',
+              onCtaClick: () =>
+                firstOpenAr
+                  ? onOpenDetail({ type: 'debt', id: firstOpenAr.id })
+                  : onNavigateModule('accounting_gl'),
             },
             {
               id: 'so_rev',
@@ -354,6 +380,9 @@ export const ErpModuleDashboard: React.FC<ErpModuleDashboardProps> = ({
         const comparing = rfqs.filter((r) => r.status === 'comparing');
         const issued = rfqs.filter((r) => r.status === 'po_issued');
         const received = rfqs.filter((r) => r.status === 'received');
+        const pendingInTr = transfers.find(
+          (t) => t.direction === 'inbound_po' && t.status === 'pending'
+        );
         const totalPoVal = rfqs.reduce(
           (s, r) => s + (r.totalVnd || r.poQty * r.poUnitPriceVnd),
           0
@@ -375,9 +404,17 @@ export const ErpModuleDashboard: React.FC<ErpModuleDashboardProps> = ({
                 { label: 'Đề xuất PR', value: `${(state.purchaseRequisitions || []).length}` },
                 { label: 'Bảng giá HĐ NCC', value: `${(state.vendorPricelists || []).length}` },
               ],
-              ctaLabel: comparing[0] ? `Mở ${comparing[0].code}` : undefined,
+              ctaLabel: comparing[0]
+                ? `Mở ${comparing[0].code}`
+                : rfqs[0]
+                  ? `Xem ${rfqs[0].code}`
+                  : undefined,
               onCtaClick: () =>
-                comparing[0] ? onOpenDetail({ type: 'rfq', id: comparing[0].id }) : undefined,
+                comparing[0]
+                  ? onOpenDetail({ type: 'rfq', id: comparing[0].id })
+                  : rfqs[0]
+                    ? onOpenDetail({ type: 'rfq', id: rfqs[0].id })
+                    : undefined,
             },
             {
               id: 'po_inbound',
@@ -390,11 +427,17 @@ export const ErpModuleDashboard: React.FC<ErpModuleDashboardProps> = ({
                 { label: 'Đã nhận kho', value: `${received.length + rfqs.filter((r) => r.status === 'matched_paid').length}` },
                 { label: 'Tổng giá trị PO', value: fmtCompactVnd(totalPoVal) },
               ],
-              ctaLabel: issued[0] ? `Xem ${issued[0].code}` : 'Mở Kho Nhập',
+              ctaLabel: pendingInTr
+                ? `Mở phiếu nhập ${pendingInTr.code}`
+                : issued[0]
+                  ? `Xem ${issued[0].code}`
+                  : 'Mở Kho Nhập',
               onCtaClick: () =>
-                issued[0]
-                  ? onOpenDetail({ type: 'rfq', id: issued[0].id })
-                  : onNavigateModule('warehouse_wms'),
+                pendingInTr
+                  ? onOpenDetail({ type: 'transfer', id: pendingInTr.id })
+                  : issued[0]
+                    ? onOpenDetail({ type: 'rfq', id: issued[0].id })
+                    : onNavigateModule('warehouse_wms'),
             },
             {
               id: 'po_3way',
@@ -407,9 +450,17 @@ export const ErpModuleDashboard: React.FC<ErpModuleDashboardProps> = ({
                 { label: 'Đã khớp 100%', value: `${rfqs.filter((r) => r.threeWayStatus === 'matched').length}` },
                 { label: 'Landed Cost', value: `${(state.landedCosts || []).length}` },
               ],
-              ctaLabel: received[0] ? `Khớp ${received[0].code}` : undefined,
+              ctaLabel: received[0]
+                ? `Khớp ${received[0].code}`
+                : rfqs[0]
+                  ? `Xem ${rfqs[0].code}`
+                  : undefined,
               onCtaClick: () =>
-                received[0] ? onOpenDetail({ type: 'rfq', id: received[0].id }) : undefined,
+                received[0]
+                  ? onOpenDetail({ type: 'rfq', id: received[0].id })
+                  : rfqs[0]
+                    ? onOpenDetail({ type: 'rfq', id: rfqs[0].id })
+                    : undefined,
             },
             {
               id: 'po_ap',
@@ -1137,66 +1188,82 @@ export const ErpModuleDashboard: React.FC<ErpModuleDashboardProps> = ({
 
       {!collapsed && (
         <div className="grid grid-cols-1 gap-3 p-3.5 sm:grid-cols-2 xl:grid-cols-4 bg-slate-50/40 dark:bg-slate-950/30">
-          {cards.map((card) => (
-            <div
-              key={card.id}
-              className={`flex flex-col justify-between rounded-lg border border-slate-200 border-t-2 ${card.accentTop} bg-white p-3.5 transition-colors hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-slate-700`}
-            >
-              <div>
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                      {card.title}
-                    </div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                      {card.subtitle}
-                    </div>
-                  </div>
-                  {card.id.includes('_in') ? (
-                    <ArrowDownLeft className="h-4 w-4 text-emerald-600 shrink-0" />
-                  ) : card.id.includes('_out') ? (
-                    <ArrowUpRight className="h-4 w-4 text-sky-600 shrink-0" />
-                  ) : null}
-                </div>
-
-                <div
-                  className={`mt-2.5 font-mono-num text-lg font-bold tabular-nums tracking-tight ${
-                    TONE_CLS[card.primaryTone || 'default']
-                  }`}
-                >
-                  {card.primaryValue}
-                </div>
-
-                <div className="mt-2.5 grid grid-cols-2 gap-2 border-t border-slate-100 pt-2 text-[11px] dark:border-slate-800">
-                  {card.metrics.map((m, idx) => (
-                    <div key={idx} className="min-w-0">
-                      <div className="text-slate-500 dark:text-slate-400 truncate">{m.label}</div>
-                      <div className="font-mono-num font-semibold text-slate-800 dark:text-slate-200 tabular-nums truncate">
-                        {m.value}
+          {cards.map((card) => {
+            const clickable = Boolean(card.onCtaClick);
+            return (
+              <div
+                key={card.id}
+                role={clickable ? 'button' : undefined}
+                tabIndex={clickable ? 0 : undefined}
+                onClick={clickable ? card.onCtaClick : undefined}
+                onKeyDown={
+                  clickable
+                    ? (e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          card.onCtaClick?.();
+                        }
+                      }
+                    : undefined
+                }
+                className={`group flex flex-col justify-between rounded-lg border border-slate-200 border-t-2 ${card.accentTop} bg-white p-3.5 transition-colors dark:border-slate-800 dark:bg-slate-900 ${
+                  clickable
+                    ? 'hover:border-indigo-300 dark:hover:border-indigo-700 cursor-pointer'
+                    : 'hover:border-slate-300 dark:hover:border-slate-700'
+                }`}
+              >
+                <div>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                        {card.title}
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                        {card.subtitle}
                       </div>
                     </div>
-                  ))}
-                </div>
-              </div>
+                    {card.id.includes('_in') ? (
+                      <ArrowDownLeft className="h-4 w-4 text-emerald-600 shrink-0" />
+                    ) : card.id.includes('_out') ? (
+                      <ArrowUpRight className="h-4 w-4 text-sky-600 shrink-0" />
+                    ) : null}
+                  </div>
 
-              {card.ctaLabel && card.onCtaClick && (
-                <div className="mt-3 pt-2 border-t border-slate-100 dark:border-slate-800">
-                  <button
-                    type="button"
-                    onClick={card.onCtaClick}
-                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-800 hover:text-sky-700 whitespace-nowrap cursor-pointer dark:text-slate-200 dark:hover:text-sky-400"
+                  <div
+                    className={`mt-2.5 font-mono-num text-lg font-bold tabular-nums tracking-tight ${
+                      TONE_CLS[card.primaryTone || 'default']
+                    }`}
                   >
-                    <span>{card.ctaLabel}</span>
-                    {card.ctaLabel.startsWith('Mở') || card.ctaLabel.startsWith('Xem') ? (
-                      <ExternalLink className="h-3 w-3 opacity-70" />
-                    ) : (
-                      <ArrowRight className="h-3 w-3 opacity-70" />
-                    )}
-                  </button>
+                    {card.primaryValue}
+                  </div>
+
+                  <div className="mt-2.5 grid grid-cols-2 gap-2 border-t border-slate-100 pt-2 text-[11px] dark:border-slate-800">
+                    {card.metrics.map((m, idx) => (
+                      <div key={idx} className="min-w-0">
+                        <div className="text-slate-500 dark:text-slate-400 truncate">{m.label}</div>
+                        <div className="font-mono-num font-semibold text-slate-800 dark:text-slate-200 tabular-nums truncate">
+                          {m.value}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 </div>
-              )}
-            </div>
-          ))}
+
+                {card.ctaLabel && card.onCtaClick && (
+                  <div className="mt-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-700 group-hover:text-indigo-900 whitespace-nowrap dark:text-indigo-400 dark:group-hover:text-indigo-300">
+                      <span>{card.ctaLabel}</span>
+                      {card.ctaLabel.startsWith('Mở') || card.ctaLabel.startsWith('Xem') ? (
+                        <ExternalLink className="h-3 w-3 opacity-80" />
+                      ) : (
+                        <ArrowRight className="h-3 w-3 opacity-80 transition-transform group-hover:translate-x-0.5" />
+                      )}
+                    </span>
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
     </section>

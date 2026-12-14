@@ -178,6 +178,7 @@ export const ErpRecordDetailDrawer: React.FC<ErpRecordDetailDrawerProps> = ({
   const [trNote, setTrNote] = useState('');
   const [trLineDrafts, setTrLineDrafts] = useState<Record<string, TransferLineDraft>>({});
   const [trTab, setTrTab] = useState<'operations' | 'logistics' | 'moves'>('operations');
+  const [trCreateBackorder, setTrCreateBackorder] = useState(false);
 
   // Barcode / QR Picking & Receiving Scanner states
   const [scanInput, setScanInput] = useState('');
@@ -248,6 +249,7 @@ export const ErpRecordDetailDrawer: React.FC<ErpRecordDetailDrawerProps> = ({
       };
     }
     setTrLineDrafts(map);
+    setTrCreateBackorder(false);
     setTrTab('operations');
   }, [activeTransfer?.id, activeTransfer?.status]);
 
@@ -380,6 +382,26 @@ export const ErpRecordDetailDrawer: React.FC<ErpRecordDetailDrawerProps> = ({
   const warehouseBinsForTransfer = transfer
     ? (state.warehouseBins || []).filter((b) => b.warehouseId === transfer.warehouseId)
     : [];
+
+  const getValidAvailableStock = (sku: string, warehouseId?: string): { inWh: number; total: number } => {
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const key = sku.toUpperCase();
+    let inWh = 0;
+    let total = 0;
+    for (const lot of state.stockLots || []) {
+      if (lot.sku.toUpperCase() !== key) continue;
+      if (lot.qtyOnHand <= 0) continue;
+      if (lot.expiryDate && lot.expiryDate < todayIso) continue;
+      total += lot.qtyOnHand;
+      if (warehouseId && lot.warehouseId === warehouseId) {
+        inWh += lot.qtyOnHand;
+      }
+    }
+    return {
+      inWh: Math.round(inWh * 1000) / 1000,
+      total: Math.round(total * 1000) / 1000,
+    };
+  };
 
   const runAction = async (
     url: string,
@@ -1426,12 +1448,46 @@ export const ErpRecordDetailDrawer: React.FC<ErpRecordDetailDrawerProps> = ({
                               };
                             }
                             setTrLineDrafts(filled);
-                            setNotice({ type: 'ok', text: 'Đã điền đủ SL Thực hiện = SL Yêu cầu cho tất cả dòng.' });
+                            setNotice({ type: 'ok', text: 'Đã điền đủ SL Thực hiện = SL Đặt cho tất cả dòng.' });
                           }}
                           className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                         >
                           Đặt đủ SL
                         </button>
+                        {(transfer.direction === 'outbound_so' || transfer.direction === 'internal_transfer') && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => {
+                              const fitted: Record<string, TransferLineDraft> = {};
+                              let anyShort = false;
+                              for (const l of transfer.lines) {
+                                const cur = trLineDrafts[l.id];
+                                const avail = getValidAvailableStock(l.sku, transfer.warehouseId).total;
+                                const qty = Math.min(l.demandQty, Math.floor(avail));
+                                if (qty < l.demandQty) anyShort = true;
+                                fitted[l.id] = {
+                                  doneQty: qty,
+                                  lotNumber: cur?.lotNumber ?? l.lotNumber ?? '',
+                                  mfgDate: cur?.mfgDate ?? l.mfgDate ?? new Date().toISOString().slice(0, 10),
+                                  expiryDate: cur?.expiryDate ?? l.expiryDate ?? '',
+                                  binCode: cur?.binCode ?? l.binCode ?? '',
+                                };
+                              }
+                              setTrLineDrafts(fitted);
+                              if (anyShort) setTrCreateBackorder(true);
+                              setNotice({
+                                type: 'ok',
+                                text: anyShort
+                                  ? 'Đã khớp SL thực xuất theo tồn kho khả dụng (còn hạn) và bật sẵn tách Backorder phần thiếu.'
+                                  : 'Tồn kho khả dụng đủ 100% cho tất cả dòng hàng.',
+                              });
+                            }}
+                            className="inline-flex h-8 items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2.5 text-xs font-medium text-sky-800 hover:bg-sky-100 cursor-pointer dark:border-sky-800 dark:bg-sky-950/50 dark:text-sky-300"
+                          >
+                            Khớp tồn thực tế
+                          </button>
+                        )}
                         <button
                           type="button"
                           disabled={busy}
@@ -1440,7 +1496,7 @@ export const ErpRecordDetailDrawer: React.FC<ErpRecordDetailDrawerProps> = ({
                               const d = trLineDrafts[l.id];
                               return {
                                 id: l.id,
-                                doneQty: d?.doneQty ?? l.doneQty,
+                                doneQty: d !== undefined ? d.doneQty : l.doneQty,
                                 lotNumber: d?.lotNumber ?? l.lotNumber,
                                 mfgDate: d?.mfgDate ?? l.mfgDate,
                                 expiryDate: d?.expiryDate ?? l.expiryDate,
@@ -1477,7 +1533,7 @@ export const ErpRecordDetailDrawer: React.FC<ErpRecordDetailDrawerProps> = ({
                               const d = trLineDrafts[l.id];
                               return {
                                 id: l.id,
-                                doneQty: d?.doneQty ?? l.demandQty,
+                                doneQty: d !== undefined ? d.doneQty : l.demandQty,
                                 lotNumber: d?.lotNumber ?? l.lotNumber,
                                 mfgDate: d?.mfgDate ?? l.mfgDate,
                                 expiryDate: d?.expiryDate ?? l.expiryDate,
@@ -1486,14 +1542,14 @@ export const ErpRecordDetailDrawer: React.FC<ErpRecordDetailDrawerProps> = ({
                             await runAction(
                               `/api/erp/wms/transfers/${transfer.id}/validate`,
                               'POST',
-                              { lines: payloadLines },
-                              `Đã xác nhận hoàn tất phiếu kho ${transfer.code}, cập nhật thẻ kho XNT & bút toán Kế toán.`
+                              { lines: payloadLines, createBackorder: trCreateBackorder },
+                              `Đã xác nhận thực tế phiếu kho ${transfer.code}, cập nhật thẻ kho XNT, công nợ & bút toán Kế toán.`
                             );
                           }}
                           className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50 whitespace-nowrap cursor-pointer dark:bg-slate-100 dark:text-slate-900"
                         >
                           <CheckCircle2 className="h-3.5 w-3.5" />
-                          Xác nhận Kho & Ghi sổ
+                          Xác nhận Thực tế & Ghi sổ
                         </button>
                       </>
                     )}
@@ -1672,6 +1728,100 @@ export const ErpRecordDetailDrawer: React.FC<ErpRecordDetailDrawerProps> = ({
                           )}
                         </div>
                       )}
+                      {transfer.status === 'pending' &&
+                        (() => {
+                          const isOutOrInt =
+                            transfer.direction === 'outbound_so' ||
+                            transfer.direction === 'internal_transfer';
+                          const trDeposits = (state.orderDeposits || [])
+                            .filter(
+                              (d) =>
+                                (transfer.sourceDocType === 'so' &&
+                                  d.docType === 'so' &&
+                                  (d.docId === transfer.sourceDocId || d.docCode === transfer.sourceDocCode)) ||
+                                (transfer.sourceDocType === 'po' &&
+                                  d.docType === 'po' &&
+                                  (d.docId === transfer.sourceDocId || d.docCode === transfer.sourceDocCode))
+                            )
+                            .reduce((s, d) => s + (d.amountVnd || 0), 0);
+
+                          const shortages = isOutOrInt
+                            ? transfer.lines
+                                .map((l) => {
+                                  const qty = trLineDrafts[l.id]?.doneQty ?? l.demandQty;
+                                  const avail = getValidAvailableStock(l.sku, transfer.warehouseId).total;
+                                  return { line: l, qty, avail };
+                                })
+                                .filter((x) => x.qty > x.avail + 0.0001)
+                            : [];
+                          const hasPartial = transfer.lines.some((l) => {
+                            const qty = trLineDrafts[l.id]?.doneQty ?? l.demandQty;
+                            return qty < l.demandQty;
+                          });
+
+                          return (
+                            <>
+                              {trDeposits > 0 && (
+                                <div className="rounded-lg border border-indigo-200 bg-indigo-50/70 px-3 py-2 text-xs text-indigo-900 dark:border-indigo-900 dark:bg-indigo-950/40 dark:text-indigo-200">
+                                  <strong>
+                                    {transfer.sourceDocType === 'so' ? 'Khách hàng đã đặt cọc:' : 'Đã chi tạm ứng NCC:'}
+                                  </strong>{' '}
+                                  <span className="font-mono-num font-bold">{fmtVnd(trDeposits)}</span> — Hệ thống sẽ tự động cấn trừ vào công nợ{' '}
+                                  {transfer.sourceDocType === 'so' ? 'AR 131' : 'AP 331'} dựa trên số lượng thực tế xác nhận dưới đây.
+                                </div>
+                              )}
+                              {shortages.length > 0 && (
+                                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">
+                                  <span>
+                                    <strong>Chặn xuất vượt tồn:</strong>{' '}
+                                    {shortages
+                                      .map((s) => `${s.line.sku} (muốn xuất ${s.qty}, tồn còn hạn ${s.avail})`)
+                                      .join(' · ')}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const fitted: Record<string, TransferLineDraft> = { ...trLineDrafts };
+                                      for (const l of transfer.lines) {
+                                        const cur = fitted[l.id];
+                                        const avail = getValidAvailableStock(l.sku, transfer.warehouseId).total;
+                                        fitted[l.id] = {
+                                          doneQty: Math.min(l.demandQty, Math.floor(avail)),
+                                          lotNumber: cur?.lotNumber ?? l.lotNumber ?? '',
+                                          mfgDate: cur?.mfgDate ?? l.mfgDate ?? new Date().toISOString().slice(0, 10),
+                                          expiryDate: cur?.expiryDate ?? l.expiryDate ?? '',
+                                          binCode: cur?.binCode ?? l.binCode ?? '',
+                                        };
+                                      }
+                                      setTrLineDrafts(fitted);
+                                      setTrCreateBackorder(true);
+                                    }}
+                                    className="rounded-md bg-rose-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-800 cursor-pointer shrink-0"
+                                  >
+                                    Tự khớp theo tồn thực tế
+                                  </button>
+                                </div>
+                              )}
+                              {hasPartial &&
+                                (transfer.direction === 'inbound_po' || transfer.direction === 'outbound_so') && (
+                                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+                                    <span>
+                                      Thực tế ít hơn số lượng đặt — Công nợ & Doanh thu/Giá trị nhập chỉ hạch toán đúng phần thực tế.
+                                    </span>
+                                    <label className="inline-flex items-center gap-1.5 font-semibold cursor-pointer select-none shrink-0">
+                                      <input
+                                        type="checkbox"
+                                        checked={trCreateBackorder}
+                                        onChange={(e) => setTrCreateBackorder(e.target.checked)}
+                                        className="rounded border-amber-400"
+                                      />
+                                      Tách phiếu phần thiếu (Backorder)
+                                    </label>
+                                  </div>
+                                )}
+                            </>
+                          );
+                        })()}
                     <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800">
                       <table className="w-full text-left text-xs">
                         <thead className="bg-slate-50 text-[11px] text-slate-500 dark:bg-slate-950">
@@ -1680,6 +1830,10 @@ export const ErpRecordDetailDrawer: React.FC<ErpRecordDetailDrawerProps> = ({
                             <th className="px-2 py-2 font-medium">Kệ / Bin</th>
                             <th className="px-2 py-2 font-medium">Số Lô (Lot)</th>
                             <th className="px-2 py-2 font-medium">Hạn SD</th>
+                            {(transfer.direction === 'outbound_so' || transfer.direction === 'internal_transfer') &&
+                              transfer.status === 'pending' && (
+                                <th className="px-2 py-2 text-right font-medium">Tồn khả dụng</th>
+                              )}
                             <th className="px-2 py-2 text-right font-medium">Yêu cầu</th>
                             <th className="px-2 py-2 text-right font-medium">Thực hiện</th>
                             <th className="px-2.5 py-2 text-right font-medium">Giá trị vốn</th>
@@ -1688,16 +1842,23 @@ export const ErpRecordDetailDrawer: React.FC<ErpRecordDetailDrawerProps> = ({
                         <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
                           {transfer.lines.map((l) => {
                             const d = trLineDrafts[l.id] || {
-                              doneQty: l.doneQty || l.demandQty,
+                              doneQty: l.doneQty > 0 ? l.doneQty : l.demandQty,
                               lotNumber: l.lotNumber || '',
                               mfgDate: l.mfgDate || '',
                               expiryDate: l.expiryDate || '',
                               binCode: l.binCode || '',
                             };
                             const editable = transfer.status === 'pending';
-                            const effQty = editable ? d.doneQty : l.doneQty || l.demandQty;
+                            const isOutOrInt =
+                              transfer.direction === 'outbound_so' ||
+                              transfer.direction === 'internal_transfer';
+                            const effQty = editable ? d.doneQty : l.doneQty;
+                            const avail = isOutOrInt
+                              ? getValidAvailableStock(l.sku, transfer.warehouseId).total
+                              : 0;
+                            const isShort = editable && isOutOrInt && effQty > avail + 0.0001;
                             return (
-                              <tr key={l.id}>
+                              <tr key={l.id} className={isShort ? 'bg-rose-50/50 dark:bg-rose-950/20' : ''}>
                                 <td className="px-2.5 py-2">
                                   <div className="font-mono-num font-semibold text-slate-900 dark:text-slate-100">
                                     {l.sku}
@@ -1764,6 +1925,19 @@ export const ErpRecordDetailDrawer: React.FC<ErpRecordDetailDrawerProps> = ({
                                     </span>
                                   )}
                                 </td>
+                                {isOutOrInt && editable && (
+                                  <td className="px-2 py-2 text-right font-mono-num tabular-nums">
+                                    <span
+                                      className={
+                                        isShort
+                                          ? 'font-bold text-rose-600 dark:text-rose-400'
+                                          : 'font-semibold text-emerald-700 dark:text-emerald-400'
+                                      }
+                                    >
+                                      {avail.toLocaleString('vi-VN')} {l.unit}
+                                    </span>
+                                  </td>
+                                )}
                                 <td className="px-2 py-2 text-right font-mono-num tabular-nums">
                                   {l.demandQty.toLocaleString('vi-VN')} {l.unit}
                                 </td>
@@ -1772,17 +1946,24 @@ export const ErpRecordDetailDrawer: React.FC<ErpRecordDetailDrawerProps> = ({
                                     <input
                                       type="number"
                                       min={0}
+                                      max={isOutOrInt ? l.demandQty : undefined}
                                       value={d.doneQty}
-                                      onChange={(e) =>
+                                      onChange={(e) => {
+                                        const raw = Math.max(0, Number(e.target.value) || 0);
+                                        const bounded = isOutOrInt ? Math.min(l.demandQty, raw) : raw;
                                         setTrLineDrafts((p) => ({
                                           ...p,
                                           [l.id]: {
                                             ...d,
-                                            doneQty: Math.max(0, Number(e.target.value) || 0),
+                                            doneQty: bounded,
                                           },
-                                        }))
-                                      }
-                                      className="h-7 w-16 rounded border border-slate-200 bg-white px-1.5 text-right font-mono-num text-[11px] dark:border-slate-700 dark:bg-slate-900"
+                                        }));
+                                      }}
+                                      className={`h-7 w-16 rounded border px-1.5 text-right font-mono-num text-[11px] dark:bg-slate-900 ${
+                                        isShort
+                                          ? 'border-rose-400 bg-rose-50 text-rose-800 dark:border-rose-700 dark:text-rose-300'
+                                          : 'border-slate-200 bg-white dark:border-slate-700'
+                                      }`}
                                     />
                                   ) : (
                                     <span className="font-mono-num font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
@@ -1946,9 +2127,9 @@ export const ErpRecordDetailDrawer: React.FC<ErpRecordDetailDrawerProps> = ({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <ErpStagePipeline
                     currentKey={
-                      salesOrder.paymentStatus === 'paid'
+                      salesOrder.paymentStatus === 'paid' && salesOrder.deliveryStatus === 'delivered'
                         ? 'paid'
-                        : salesOrder.deliveryStatus === 'delivered'
+                        : salesOrder.deliveryStatus === 'delivered' || salesOrder.deliveryStatus === 'partial'
                           ? 'delivered'
                           : salesOrder.status === 'confirmed'
                             ? 'confirmed'
@@ -1956,9 +2137,12 @@ export const ErpRecordDetailDrawer: React.FC<ErpRecordDetailDrawerProps> = ({
                     }
                     steps={[
                       { key: 'draft', label: 'Nháp' },
-                      { key: 'confirmed', label: 'Báo Kho & AR 131' },
-                      { key: 'delivered', label: 'Đã xuất FEFO' },
-                      { key: 'paid', label: 'Đã thu tiền' },
+                      { key: 'confirmed', label: 'Chờ kho xuất' },
+                      {
+                        key: 'delivered',
+                        label: salesOrder.deliveryStatus === 'partial' ? 'Xuất 1 phần & AR 131' : 'Đã xuất & AR 131',
+                      },
+                      { key: 'paid', label: 'Đã thu đủ' },
                     ]}
                   />
 
@@ -1988,7 +2172,7 @@ export const ErpRecordDetailDrawer: React.FC<ErpRecordDetailDrawerProps> = ({
                             `/api/erp/sales-orders/${salesOrder.id}/confirm`,
                             'POST',
                             {},
-                            `Đã xác nhận đơn ${salesOrder.code}, đẩy phiếu xuất kho FEFO & Công nợ AR 131.`
+                            `Đã xác nhận đơn ${salesOrder.code} và tạo lệnh chờ xuất kho FEFO (Doanh thu & AR 131 sẽ ghi nhận theo SL thực xuất).`
                           )
                         }
                         className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white hover:bg-slate-800 cursor-pointer dark:bg-slate-100 dark:text-slate-900"
@@ -2131,78 +2315,171 @@ export const ErpRecordDetailDrawer: React.FC<ErpRecordDetailDrawerProps> = ({
                   </div>
                 </div>
 
-                {/* Partial Deposits / Prepayments on SO (TK 131 + Cashbook + GL) */}
+                {/* Partial Deposits / Prepayments & 4-Metric Actual Reconciliation on SO */}
                 {(() => {
                   const soDeposits = (state.orderDeposits || []).filter(
                     (d) => d.docType === 'so' && (d.docId === salesOrder.id || d.docCode === salesOrder.code)
                   );
+                  const linkedAr = (state.debtEntries || []).find(
+                    (d) =>
+                      d.type === 'receivable' &&
+                      (d.code === salesOrder.arCode || d.sourceDocCode === salesOrder.code)
+                  );
                   const totalDeposited = soDeposits.reduce((s, d) => s + d.amountVnd, 0);
+                  const actualBilled = linkedAr?.totalAmountVnd ?? salesOrder.actualDeliveredTotalVnd ?? 0;
+                  const totalPaid = linkedAr ? linkedAr.paidAmountVnd : totalDeposited;
+                  const remainingActual = linkedAr
+                    ? linkedAr.remainingAmountVnd
+                    : Math.max(0, salesOrder.totalVnd - totalDeposited);
+                  const overpaidRefund = linkedAr?.overpaidAmountVnd ?? salesOrder.overpaidRefundVnd ?? 0;
+                  const hasShipped =
+                    salesOrder.deliveryStatus === 'delivered' ||
+                    salesOrder.deliveryStatus === 'partial' ||
+                    actualBilled > 0;
+
                   return (
                     <div className="rounded-lg border border-slate-200 p-3 text-xs space-y-2.5 dark:border-slate-800">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
                           <div className="font-semibold text-slate-900 dark:text-white">
-                            Đặt cọc & Thanh toán từng phần (TK 131 · Sổ quỹ)
+                            Đối soát Đặt cọc & Thực xuất thu tiền (TK 131 · Sổ quỹ)
                           </div>
                           <div className="text-[11px] text-slate-500">
-                            Đã thu cọc/đợt:{' '}
-                            <span className="font-mono-num font-semibold text-emerald-700 dark:text-emerald-400">
-                              {fmtVnd(totalDeposited)}
-                            </span>{' '}
-                            / {fmtVnd(salesOrder.totalVnd)}
+                            {hasShipped
+                              ? 'Công nợ phải thu được tính chính xác theo số lượng thực xuất và tự động trừ tiền cọc.'
+                              : 'Có thể thu tiền cọc / trả trước ngay bây giờ — tự động cấn trừ khi kho xác nhận thực xuất.'}
                           </div>
                         </div>
-                        {salesOrder.paymentStatus !== 'paid' && (
+                        {salesOrder.status !== 'cancelled' && remainingActual > 0 && (
                           <button
                             type="button"
                             onClick={() => {
                               setShowDepositForm((v) => !v);
                               if (!depAmount) {
-                                setDepAmount(String(Math.round(salesOrder.totalVnd * 0.3)));
+                                setDepAmount(
+                                  String(
+                                    hasShipped
+                                      ? remainingActual
+                                      : Math.round(salesOrder.totalVnd * 0.3)
+                                  )
+                                );
                               }
                             }}
                             className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                           >
                             <Banknote className="h-3.5 w-3.5" />
-                            {showDepositForm ? 'Đóng form' : 'Thu cọc / Thanh toán đợt'}
+                            {showDepositForm ? 'Đóng form' : hasShipped ? 'Thu tiền đợt' : 'Thu tiền cọc / Trả trước'}
                           </button>
                         )}
                       </div>
 
+                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                        <div className="rounded-md border border-slate-200 bg-slate-50/70 p-2 dark:border-slate-800 dark:bg-slate-950/60">
+                          <div className="text-[10px] text-slate-500">Giá trị đặt hàng</div>
+                          <div className="mt-0.5 font-mono-num font-bold tabular-nums text-slate-900 dark:text-white">
+                            {fmtVnd(salesOrder.totalVnd)}
+                          </div>
+                        </div>
+                        <div className="rounded-md border border-slate-200 bg-slate-50/70 p-2 dark:border-slate-800 dark:bg-slate-950/60">
+                          <div className="text-[10px] text-slate-500">Thực xuất (AR 131)</div>
+                          <div className="mt-0.5 font-mono-num font-bold tabular-nums text-sky-700 dark:text-sky-400">
+                            {hasShipped ? fmtVnd(actualBilled) : 'Chưa xuất kho'}
+                          </div>
+                        </div>
+                        <div className="rounded-md border border-slate-200 bg-slate-50/70 p-2 dark:border-slate-800 dark:bg-slate-950/60">
+                          <div className="text-[10px] text-slate-500">Đã cọc / Đã thu</div>
+                          <div className="mt-0.5 font-mono-num font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
+                            {fmtVnd(totalPaid)}
+                          </div>
+                        </div>
+                        <div
+                          className={`rounded-md border p-2 ${
+                            overpaidRefund > 0
+                              ? 'border-amber-200 bg-amber-50/70 dark:border-amber-900 dark:bg-amber-950/30'
+                              : 'border-slate-200 bg-slate-50/70 dark:border-slate-800 dark:bg-slate-950/60'
+                          }`}
+                        >
+                          <div className="text-[10px] text-slate-500">
+                            {overpaidRefund > 0
+                              ? 'Cọc thừa cần hoàn/cấn trừ'
+                              : hasShipped
+                                ? 'Còn phải thu thực tế'
+                                : 'Dự kiến còn lại'}
+                          </div>
+                          <div
+                            className={`mt-0.5 font-mono-num font-bold tabular-nums ${
+                              overpaidRefund > 0
+                                ? 'text-amber-700 dark:text-amber-400'
+                                : remainingActual > 0
+                                  ? 'text-rose-700 dark:text-rose-400'
+                                  : 'text-emerald-700 dark:text-emerald-400'
+                            }`}
+                          >
+                            {overpaidRefund > 0 ? fmtVnd(overpaidRefund) : fmtVnd(remainingActual)}
+                          </div>
+                        </div>
+                      </div>
+
                       {showDepositForm && (
-                        <div className="grid grid-cols-1 gap-2 rounded-lg border border-slate-200 bg-slate-50/70 p-2.5 sm:grid-cols-12 dark:border-slate-800 dark:bg-slate-950/60">
-                          <input
-                            type="number"
-                            min={1000}
-                            step={10000}
-                            value={depAmount}
-                            onChange={(e) => setDepAmount(e.target.value)}
-                            placeholder="Số tiền (VNĐ)"
-                            className="sm:col-span-4 h-8 rounded border border-slate-200 bg-white px-2 font-mono-num text-xs dark:border-slate-700 dark:bg-slate-900"
-                          />
-                          <select
-                            value={depMethod}
-                            onChange={(e) => setDepMethod(e.target.value as 'bank' | 'cash')}
-                            className="sm:col-span-3 h-8 rounded border border-slate-200 bg-white px-2 text-xs dark:border-slate-700 dark:bg-slate-900"
-                          >
-                            <option value="bank">Chuyển khoản (112)</option>
-                            <option value="cash">Tiền mặt (111)</option>
-                          </select>
-                          <input
-                            type="text"
-                            value={depNote}
-                            onChange={(e) => setDepNote(e.target.value)}
-                            placeholder="Ghi chú (VD: Cọc 30%)"
-                            className="sm:col-span-3 h-8 rounded border border-slate-200 bg-white px-2 text-xs dark:border-slate-700 dark:bg-slate-900"
-                          />
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => handleRecordDeposit('so', salesOrder.id, salesOrder.code)}
-                            className="sm:col-span-2 h-8 rounded bg-slate-900 px-2.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50 cursor-pointer dark:bg-slate-100 dark:text-slate-900"
-                          >
-                            Ghi sổ
-                          </button>
+                        <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50/70 p-2.5 dark:border-slate-800 dark:bg-slate-950/60">
+                          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                            <span className="text-slate-500">Chọn nhanh:</span>
+                            {[
+                              { label: 'Cọc 30%', val: Math.round(salesOrder.totalVnd * 0.3), note: 'Thu tiền cọc 30%' },
+                              { label: 'Cọc 50%', val: Math.round(salesOrder.totalVnd * 0.5), note: 'Thu tiền cọc 50%' },
+                              {
+                                label: hasShipped ? 'Thu đủ phần còn lại' : 'Trả trước 100%',
+                                val: remainingActual,
+                                note: hasShipped ? 'Thanh toán phần còn lại theo thực xuất' : 'Khách trả trước 100%',
+                              },
+                            ].map((preset) => (
+                              <button
+                                key={preset.label}
+                                type="button"
+                                onClick={() => {
+                                  setDepAmount(String(Math.min(remainingActual, preset.val)));
+                                  setDepNote(preset.note);
+                                }}
+                                className="rounded border border-slate-200 bg-white px-2 py-0.5 font-medium text-slate-700 hover:bg-slate-100 cursor-pointer dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                              >
+                                {preset.label}
+                              </button>
+                            ))}
+                          </div>
+                          <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
+                            <input
+                              type="number"
+                              min={1000}
+                              step={10000}
+                              value={depAmount}
+                              onChange={(e) => setDepAmount(e.target.value)}
+                              placeholder="Số tiền (VNĐ)"
+                              className="sm:col-span-4 h-8 rounded border border-slate-200 bg-white px-2 font-mono-num text-xs dark:border-slate-700 dark:bg-slate-900"
+                            />
+                            <select
+                              value={depMethod}
+                              onChange={(e) => setDepMethod(e.target.value as 'bank' | 'cash')}
+                              className="sm:col-span-3 h-8 rounded border border-slate-200 bg-white px-2 text-xs dark:border-slate-700 dark:bg-slate-900"
+                            >
+                              <option value="bank">Chuyển khoản (112)</option>
+                              <option value="cash">Tiền mặt (111)</option>
+                            </select>
+                            <input
+                              type="text"
+                              value={depNote}
+                              onChange={(e) => setDepNote(e.target.value)}
+                              placeholder="Ghi chú (VD: Cọc 30%)"
+                              className="sm:col-span-3 h-8 rounded border border-slate-200 bg-white px-2 text-xs dark:border-slate-700 dark:bg-slate-900"
+                            />
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => handleRecordDeposit('so', salesOrder.id, salesOrder.code)}
+                              className="sm:col-span-2 h-8 rounded bg-slate-900 px-2.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50 cursor-pointer dark:bg-slate-100 dark:text-slate-900"
+                            >
+                              Ghi sổ
+                            </button>
+                          </div>
                         </div>
                       )}
 
@@ -2228,7 +2505,7 @@ export const ErpRecordDetailDrawer: React.FC<ErpRecordDetailDrawerProps> = ({
                   );
                 })()}
 
-                {/* 4-Way Odoo Traceability Panel for Sales Order */}
+                {/* 4-Way Traceability Panel for Sales Order */}
                 <ErpOrderTraceabilityPanel
                   mode="so"
                   salesOrder={salesOrder}
@@ -2589,79 +2866,169 @@ export const ErpRecordDetailDrawer: React.FC<ErpRecordDetailDrawerProps> = ({
                   </div>
                 )}
 
-                {/* Partial Vendor Deposit / Prepayment on PO (TK 331 + Cashbook + GL) */}
+                {/* Partial Vendor Deposit / Prepayment & 4-Metric Actual Reconciliation on PO */}
                 {(() => {
                   const poDeposits = (state.orderDeposits || []).filter(
                     (d) => d.docType === 'po' && (d.docId === rfq.id || d.docCode === rfq.code)
                   );
+                  const linkedAp = (state.debtEntries || []).find(
+                    (d) => d.type === 'payable' && (d.code === rfq.apCode || d.sourceDocCode === rfq.code)
+                  );
                   const totalDeposited = poDeposits.reduce((s, d) => s + d.amountVnd, 0);
-                  const poTotal = rfq.totalVnd || rfq.poQty * rfq.poUnitPriceVnd;
+                  const poTotal =
+                    rfq.totalVnd ||
+                    Math.round(rfq.poQty * rfq.poUnitPriceVnd * (1 + Number(rfq.vatRatePct || 0) / 100));
+                  const actualReceived = linkedAp?.totalAmountVnd ?? rfq.actualReceivedTotalVnd ?? 0;
+                  const totalPaid = linkedAp ? linkedAp.paidAmountVnd : totalDeposited;
+                  const remainingActual = linkedAp
+                    ? linkedAp.remainingAmountVnd
+                    : Math.max(0, poTotal - totalDeposited);
+                  const overpaidCredit = linkedAp?.overpaidAmountVnd ?? rfq.overpaidCreditVnd ?? 0;
+                  const hasReceived = rfq.receivedQty > 0 || actualReceived > 0;
+
                   return (
                     <div className="rounded-lg border border-slate-200 p-3 text-xs space-y-2.5 dark:border-slate-800">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
                           <div className="font-semibold text-slate-900 dark:text-white">
-                            Tạm ứng / Thanh toán NCC theo đợt (TK 331 · Sổ quỹ)
+                            Đối soát Tạm ứng & Thực nhập trả NCC (TK 331 · Sổ quỹ)
                           </div>
                           <div className="text-[11px] text-slate-500">
-                            Đã chi tạm ứng/đợt:{' '}
-                            <span className="font-mono-num font-semibold text-rose-700 dark:text-rose-400">
-                              {fmtVnd(totalDeposited)}
-                            </span>{' '}
-                            / {fmtVnd(poTotal)}
+                            {hasReceived
+                              ? 'Công nợ phải trả NCC được ghi nhận đúng theo số lượng thực nhập kho và tự động cấn trừ tiền cọc.'
+                              : 'Có thể chi cọc / trả trước cho NCC trước khi nhận hàng — tự động trừ vào AP 331 khi kho xác nhận thực nhập.'}
                           </div>
                         </div>
-                        {rfq.status !== 'matched_paid' && (
+                        {rfq.status !== 'matched_paid' && remainingActual > 0 && (
                           <button
                             type="button"
                             onClick={() => {
                               setShowDepositForm((v) => !v);
                               if (!depAmount) {
-                                setDepAmount(String(Math.round(poTotal * 0.3)));
+                                setDepAmount(
+                                  String(hasReceived ? remainingActual : Math.round(poTotal * 0.3))
+                                );
                               }
                             }}
                             className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                           >
                             <Banknote className="h-3.5 w-3.5" />
-                            {showDepositForm ? 'Đóng form' : 'Chi tạm ứng / Trả đợt NCC'}
+                            {showDepositForm
+                              ? 'Đóng form'
+                              : hasReceived
+                                ? 'Trả tiền NCC'
+                                : 'Chi cọc / Trả trước NCC'}
                           </button>
                         )}
                       </div>
 
+                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                        <div className="rounded-md border border-slate-200 bg-slate-50/70 p-2 dark:border-slate-800 dark:bg-slate-950/60">
+                          <div className="text-[10px] text-slate-500">Giá trị đặt PO</div>
+                          <div className="mt-0.5 font-mono-num font-bold tabular-nums text-slate-900 dark:text-white">
+                            {fmtVnd(poTotal)}
+                          </div>
+                        </div>
+                        <div className="rounded-md border border-slate-200 bg-slate-50/70 p-2 dark:border-slate-800 dark:bg-slate-950/60">
+                          <div className="text-[10px] text-slate-500">Thực nhập (AP 331)</div>
+                          <div className="mt-0.5 font-mono-num font-bold tabular-nums text-sky-700 dark:text-sky-400">
+                            {hasReceived ? fmtVnd(actualReceived) : 'Chưa nhập kho'}
+                          </div>
+                        </div>
+                        <div className="rounded-md border border-slate-200 bg-slate-50/70 p-2 dark:border-slate-800 dark:bg-slate-950/60">
+                          <div className="text-[10px] text-slate-500">Đã ứng / Đã trả NCC</div>
+                          <div className="mt-0.5 font-mono-num font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
+                            {fmtVnd(totalPaid)}
+                          </div>
+                        </div>
+                        <div
+                          className={`rounded-md border p-2 ${
+                            overpaidCredit > 0
+                              ? 'border-amber-200 bg-amber-50/70 dark:border-amber-900 dark:bg-amber-950/30'
+                              : 'border-slate-200 bg-slate-50/70 dark:border-slate-800 dark:bg-slate-950/60'
+                          }`}
+                        >
+                          <div className="text-[10px] text-slate-500">
+                            {overpaidCredit > 0
+                              ? 'Ứng thừa NCC cần hoàn'
+                              : hasReceived
+                                ? 'Còn phải trả thực tế'
+                                : 'Dự kiến còn lại'}
+                          </div>
+                          <div
+                            className={`mt-0.5 font-mono-num font-bold tabular-nums ${
+                              overpaidCredit > 0
+                                ? 'text-amber-700 dark:text-amber-400'
+                                : remainingActual > 0
+                                  ? 'text-rose-700 dark:text-rose-400'
+                                  : 'text-emerald-700 dark:text-emerald-400'
+                            }`}
+                          >
+                            {overpaidCredit > 0 ? fmtVnd(overpaidCredit) : fmtVnd(remainingActual)}
+                          </div>
+                        </div>
+                      </div>
+
                       {showDepositForm && (
-                        <div className="grid grid-cols-1 gap-2 rounded-lg border border-slate-200 bg-slate-50/70 p-2.5 sm:grid-cols-12 dark:border-slate-800 dark:bg-slate-950/60">
-                          <input
-                            type="number"
-                            min={1000}
-                            step={10000}
-                            value={depAmount}
-                            onChange={(e) => setDepAmount(e.target.value)}
-                            placeholder="Số tiền chi (VNĐ)"
-                            className="sm:col-span-4 h-8 rounded border border-slate-200 bg-white px-2 font-mono-num text-xs dark:border-slate-700 dark:bg-slate-900"
-                          />
-                          <select
-                            value={depMethod}
-                            onChange={(e) => setDepMethod(e.target.value as 'bank' | 'cash')}
-                            className="sm:col-span-3 h-8 rounded border border-slate-200 bg-white px-2 text-xs dark:border-slate-700 dark:bg-slate-900"
-                          >
-                            <option value="bank">Chuyển khoản (112)</option>
-                            <option value="cash">Tiền mặt (111)</option>
-                          </select>
-                          <input
-                            type="text"
-                            value={depNote}
-                            onChange={(e) => setDepNote(e.target.value)}
-                            placeholder="Ghi chú (VD: Tạm ứng 30%)"
-                            className="sm:col-span-3 h-8 rounded border border-slate-200 bg-white px-2 text-xs dark:border-slate-700 dark:bg-slate-900"
-                          />
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => handleRecordDeposit('po', rfq.id, rfq.code)}
-                            className="sm:col-span-2 h-8 rounded bg-slate-900 px-2.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50 cursor-pointer dark:bg-slate-100 dark:text-slate-900"
-                          >
-                            Chi sổ
-                          </button>
+                        <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50/70 p-2.5 dark:border-slate-800 dark:bg-slate-950/60">
+                          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                            <span className="text-slate-500">Chọn nhanh:</span>
+                            {[
+                              { label: 'Cọc 30%', val: Math.round(poTotal * 0.3), note: 'Chi cọc 30% cho NCC' },
+                              { label: 'Cọc 50%', val: Math.round(poTotal * 0.5), note: 'Chi cọc 50% cho NCC' },
+                              {
+                                label: hasReceived ? 'Trả đủ phần còn lại' : 'Trả trước 100%',
+                                val: remainingActual,
+                                note: hasReceived ? 'Thanh toán phần còn lại theo thực nhập' : 'Trả trước 100% cho NCC',
+                              },
+                            ].map((preset) => (
+                              <button
+                                key={preset.label}
+                                type="button"
+                                onClick={() => {
+                                  setDepAmount(String(Math.min(remainingActual, preset.val)));
+                                  setDepNote(preset.note);
+                                }}
+                                className="rounded border border-slate-200 bg-white px-2 py-0.5 font-medium text-slate-700 hover:bg-slate-100 cursor-pointer dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                              >
+                                {preset.label}
+                              </button>
+                            ))}
+                          </div>
+                          <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
+                            <input
+                              type="number"
+                              min={1000}
+                              step={10000}
+                              value={depAmount}
+                              onChange={(e) => setDepAmount(e.target.value)}
+                              placeholder="Số tiền chi (VNĐ)"
+                              className="sm:col-span-4 h-8 rounded border border-slate-200 bg-white px-2 font-mono-num text-xs dark:border-slate-700 dark:bg-slate-900"
+                            />
+                            <select
+                              value={depMethod}
+                              onChange={(e) => setDepMethod(e.target.value as 'bank' | 'cash')}
+                              className="sm:col-span-3 h-8 rounded border border-slate-200 bg-white px-2 text-xs dark:border-slate-700 dark:bg-slate-900"
+                            >
+                              <option value="bank">Chuyển khoản (112)</option>
+                              <option value="cash">Tiền mặt (111)</option>
+                            </select>
+                            <input
+                              type="text"
+                              value={depNote}
+                              onChange={(e) => setDepNote(e.target.value)}
+                              placeholder="Ghi chú (VD: Tạm ứng 30%)"
+                              className="sm:col-span-3 h-8 rounded border border-slate-200 bg-white px-2 text-xs dark:border-slate-700 dark:bg-slate-900"
+                            />
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => handleRecordDeposit('po', rfq.id, rfq.code)}
+                              className="sm:col-span-2 h-8 rounded bg-slate-900 px-2.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50 cursor-pointer dark:bg-slate-100 dark:text-slate-900"
+                            >
+                              Chi sổ
+                            </button>
+                          </div>
                         </div>
                       )}
 
@@ -2687,7 +3054,7 @@ export const ErpRecordDetailDrawer: React.FC<ErpRecordDetailDrawerProps> = ({
                   );
                 })()}
 
-                {/* 4-Way Odoo Traceability Panel for Purchase Order */}
+                {/* 4-Way Traceability Panel for Purchase Order */}
                 <ErpOrderTraceabilityPanel
                   mode="po"
                   purchaseOrder={rfq}

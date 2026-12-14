@@ -111,7 +111,29 @@ export function resolveEffectiveErpRbac(
   };
 }
 
+/**
+ * Everyday company-wide modules available to EVERY employee regardless of department
+ * (Leave/HRM self-service, Internal Chat & Video, Approvals, e-Sign, Knowledge & LMS,
+ * Events & Surveys, Shared Docs/Sheets, Shift Planning & Referrals, Timesheet).
+ */
+export const UNIVERSAL_EMPLOYEE_MODULES: ErpSubModuleId[] = [
+  'hrm_suite',
+  'discuss',
+  'approvals',
+  'esign',
+  'knowledge_lms',
+  'events_surveys',
+  'docs_sheets_esg',
+  'planning_referrals',
+  'timesheet_budget',
+];
+
+export function isUniversalEmployeeModule(moduleId: ErpSubModuleId): boolean {
+  return UNIVERSAL_EMPLOYEE_MODULES.includes(moduleId);
+}
+
 export function isModuleAllowedForRbac(rbac: EffectiveErpRbac, moduleId: ErpSubModuleId): boolean {
+  if (UNIVERSAL_EMPLOYEE_MODULES.includes(moduleId)) return true;
   if (!rbac.allowedModules || rbac.allowedModules.length === 0) return true;
   if ((rbac.allowedModules as string[]).includes('ALL')) return true;
   return (rbac.allowedModules as ErpSubModuleId[]).includes(moduleId);

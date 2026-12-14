@@ -2125,6 +2125,7 @@ export function registerErpExtendedRoutes(app: express.Express, deps: ErpRouterD
       'salesPricelists',
       'salesReturns',
       'salesCommissionRules',
+      'productCatalog',
       'warehouseBins',
       'uomConversions',
       'stockReservations',
@@ -2134,13 +2135,14 @@ export function registerErpExtendedRoutes(app: express.Express, deps: ErpRouterD
       'employeeAdvances',
       'periodClosings',
     ];
-    const next: ErpSuiteState = { ...current };
+    let next: ErpSuiteState = { ...current };
     for (const key of allowedArrayKeys) {
       const candidate = (incoming as Record<string, unknown>)[key];
       if (Array.isArray(candidate) && candidate.length > 0) {
-        (next as unknown as Record<string, unknown>)[key] = candidate.slice(0, 500);
+        (next as unknown as Record<string, unknown>)[key] = candidate.slice(0, 800);
       }
     }
+    next = hydrateCatalogPricingState(hydrateSupplyChainState(next));
     saveFullState(next);
     res.json({ ok: true, state: next });
   });

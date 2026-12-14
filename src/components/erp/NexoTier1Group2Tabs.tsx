@@ -369,7 +369,7 @@ export const Tier1EcommerceApiTab: React.FC<Tier1TabProps> = ({ state, busy, onA
               required
               value={keyName}
               onChange={(e) => setKeyName(e.target.value)}
-              placeholder="Tên ứng dụng kết nối (VD: SAP Connector / App Mobile)"
+              placeholder="Tên ứng dụng kết nối (VD: ERP Connector / App Mobile)"
               className="flex-1 h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3"
             />
             <button

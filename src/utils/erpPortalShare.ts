@@ -123,14 +123,19 @@ export function createSalesOrderPortalPayload(
   so: ErpSalesOrder,
   linkedDebt?: ErpDebtEntry
 ): ErpPortalDocumentPayload {
+  const effectiveTotalVnd =
+    linkedDebt?.totalAmountVnd ?? so.actualDeliveredTotalVnd ?? so.totalVnd;
   const paidVnd =
     linkedDebt?.paidAmountVnd ??
-    (so.paymentStatus === 'paid' ? so.totalVnd : 0);
-  const remainingVnd = Math.max(0, so.totalVnd - paidVnd);
+    so.depositPaidVnd ??
+    (so.paymentStatus === 'paid' ? effectiveTotalVnd : 0);
+  const remainingVnd = linkedDebt
+    ? linkedDebt.remainingAmountVnd
+    : Math.max(0, effectiveTotalVnd - paidVnd);
   const stageIndex =
-    so.paymentStatus === 'paid'
+    so.paymentStatus === 'paid' && so.deliveryStatus === 'delivered'
       ? 3
-      : so.deliveryStatus === 'delivered'
+      : so.deliveryStatus === 'delivered' || so.deliveryStatus === 'partial'
         ? 2
         : so.status === 'confirmed'
           ? 1
@@ -138,13 +143,15 @@ export function createSalesOrderPortalPayload(
   const statusLabel =
     so.status === 'cancelled'
       ? 'Đã hủy'
-      : so.paymentStatus === 'paid'
+      : so.paymentStatus === 'paid' && so.deliveryStatus === 'delivered'
         ? 'Đã hoàn tất & thanh toán 100%'
         : so.deliveryStatus === 'delivered'
-          ? 'Đã giao hàng — chờ thanh toán'
-          : so.status === 'confirmed'
-            ? 'Đã xác nhận đơn — đang soạn kho'
-            : 'Bản nháp / Chờ xác nhận';
+          ? 'Đã giao hàng — chờ thanh toán theo thực xuất'
+          : so.deliveryStatus === 'partial'
+            ? 'Đã giao một phần — đối soát theo thực xuất'
+            : so.status === 'confirmed'
+              ? 'Đã xác nhận đơn — đang soạn kho'
+              : 'Bản nháp / Chờ xác nhận';
 
   return {
     v: 1,

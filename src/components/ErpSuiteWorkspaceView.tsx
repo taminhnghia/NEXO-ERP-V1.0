@@ -23,6 +23,7 @@ import {
   FileSpreadsheet,
   Grid2x2,
   HardDrive,
+  Home,
   MapPin,
   MessageSquare,
   Plus,
@@ -83,6 +84,17 @@ const ErpNexoHorizonSuitePanel = lazy(() => import('./erp/ErpNexoHorizonSuitePan
 import { ERP_QUICK_CREATE_LABEL, ErpQuickCreateModal } from './erp/ErpQuickCreateModal';
 import { ErpCommandPalette } from './erp/ErpCommandPalette';
 import { ErpRecordDetailDrawer, type ErpDetailTarget } from './erp/ErpRecordDetailDrawer';
+import { resolveTargetByCode } from './erp/erpOrderLinkResolver';
+import {
+  ERP_DIRECT_NAVIGATE_MODULE_EVENT,
+  ERP_DIRECT_OPEN_RECORD_EVENT,
+  canRbacOpenDetailTarget,
+  openErpRecordDirect,
+  type ErpDirectRecordRequest,
+} from '../utils/erpDirectLink';
+import { ErpEmployeeProfileModal } from './erp/ErpEmployeeProfileModal';
+import { ErpRoleHomeDashboard } from './erp/ErpRoleHomeDashboard';
+import { ERP_OPEN_ROLE_HOME_EVENT } from '../data/erpRoleDashboardConfig';
 import { ErpModuleDashboard } from './erp/ErpModuleDashboard';
 import { ErpDriveBackupModal } from './erp/ErpDriveBackupModal';
 import {
@@ -460,9 +472,9 @@ const ERP_MODULES: ErpModuleTabDef[] = [
   {
     id: 'hrm_suite',
     group: 'core',
-    label: 'Nhân sự (HRM)',
-    shortLabel: 'Nhân sự',
-    subtitle: 'Nghỉ phép, hợp đồng lao động, tuyển dụng Kanban & đánh giá 360°',
+    label: 'Ngày nghỉ & Nhân sự (HRM)',
+    shortLabel: 'Ngày nghỉ & NS',
+    subtitle: 'Đơn nghỉ phép, hồ sơ 34 nhân sự, sơ đồ tổ chức, hợp đồng lao động & đánh giá 360°',
     icon: Users,
   },
   {
@@ -524,8 +536,8 @@ const ERP_MODULES: ErpModuleTabDef[] = [
   {
     id: 'knowledge_lms',
     group: 'collab',
-    label: 'Kiến thức & Đào tạo',
-    shortLabel: 'Kiến thức',
+    label: 'Kiến thức SOP & Học tập (LMS)',
+    shortLabel: 'Kiến thức & Học tập',
     subtitle: 'Kho tài liệu SOP nội bộ & khóa học eLearning chấm điểm trắc nghiệm',
     icon: BookOpen,
   },
@@ -533,7 +545,7 @@ const ERP_MODULES: ErpModuleTabDef[] = [
     id: 'events_surveys',
     group: 'collab',
     label: 'Sự kiện & Khảo sát',
-    shortLabel: 'Sự kiện',
+    shortLabel: 'Sự kiện & Khảo sát',
     subtitle: 'Quản lý khách mời, check-in vé QR 1 chạm & thống kê khảo sát',
     icon: CalendarDays,
   },
@@ -552,6 +564,7 @@ interface ErpSuiteWorkspaceViewProps {
   onNavigateWorkspaceTab?: (tab: WorkspaceNavTarget) => void;
   mobileInterlinkOpen?: boolean;
   onMobileInterlinkOpenChange?: (open: boolean) => void;
+  defaultRoleHomeOpen?: boolean;
 }
 
 export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
@@ -567,7 +580,12 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
   onNavigateWorkspaceTab,
   mobileInterlinkOpen,
   onMobileInterlinkOpenChange,
+  defaultRoleHomeOpen = true,
 }) => {
+  const [roleHomeOpen, setRoleHomeOpen] = useState<boolean>(defaultRoleHomeOpen);
+  useEffect(() => {
+    setRoleHomeOpen(defaultRoleHomeOpen);
+  }, [defaultRoleHomeOpen]);
   const [state, setState] = useState<ErpSuiteState | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -586,6 +604,8 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
     'all' | 'warehouse' | 'debt' | 'approval' | 'order'
   >('all');
   const [detailTarget, setDetailTarget] = useState<ErpDetailTarget | null>(null);
+  const [linkPermissionNotice, setLinkPermissionNotice] = useState<string | null>(null);
+  const noticeTimerRef = useRef<number | null>(null);
   const [localInterlinkSheetOpen, setLocalInterlinkSheetOpen] = useState(false);
   const [recentModules, setRecentModules] = useState<ErpSubModuleId[]>(() => readRecentErpModules());
   const [navHistory, setNavHistory] = useState<{ stack: ErpSubModuleId[]; index: number }>({
@@ -741,14 +761,125 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
   useEffect(() => {
     return subscribeDemoRoleChange(() => {
       setDemoRoleTick((t) => t + 1);
+      setRoleHomeOpen(true);
       void loadState(true);
     });
   }, [loadState]);
+
+  useEffect(() => {
+    const onOpenRoleHome = (evt: Event) => {
+      const detail = (evt as CustomEvent<{ roleId?: string | null }>).detail;
+      if (detail && detail.roleId !== undefined) {
+        setActiveDemoRoleId(detail.roleId);
+      }
+      setRoleHomeOpen(true);
+    };
+    window.addEventListener(ERP_OPEN_ROLE_HOME_EVENT, onOpenRoleHome);
+    return () => window.removeEventListener(ERP_OPEN_ROLE_HOME_EVENT, onOpenRoleHome);
+  }, []);
+
+  const showLinkNotice = useCallback((msg: string) => {
+    setLinkPermissionNotice(msg);
+    if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
+    noticeTimerRef.current = window.setTimeout(() => {
+      setLinkPermissionNotice(null);
+    }, 5500);
+  }, []);
 
   const effectiveRbac = useMemo(
     () => resolveEffectiveErpRbac(state, isManager),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [state, isManager, demoRoleTick]
+  );
+
+  const hasFullAllAccess = useMemo(
+    () =>
+      effectiveRbac.roleId === 'ceo' ||
+      effectiveRbac.roleId === 'system_admin' ||
+      Boolean(effectiveRbac.accountSpec?.isSuperAdmin) ||
+      (effectiveRbac.allowedModules as string[]).includes('ALL'),
+    [effectiveRbac]
+  );
+
+  const handleOpenErpModule = useCallback(
+    (sub: ErpSubModuleId): boolean => {
+      if (!hasFullAllAccess && !isModuleAllowedForRbac(effectiveRbac, sub)) {
+        const modLabel = ERP_MODULES.find((m) => m.id === sub)?.label || sub;
+        showLinkNotice(
+          `Vai trò "${effectiveRbac.roleName}" chưa được cấp quyền mở phân hệ "${modLabel}". Liên hệ Ban Giám đốc / Quản trị hệ thống để mở quyền.`
+        );
+        return false;
+      }
+      setLinkPermissionNotice(null);
+      setRoleHomeOpen(false);
+      onSelectSubModule(sub);
+      return true;
+    },
+    [effectiveRbac, hasFullAllAccess, onSelectSubModule, showLinkNotice]
+  );
+
+  const handleOpenDetailGuarded = useCallback(
+    (target: ErpDetailTarget): boolean => {
+      const check = canRbacOpenDetailTarget(effectiveRbac, target, state);
+      if (!check.allowed) {
+        showLinkNotice(
+          `Vai trò "${effectiveRbac.roleName}" chưa được cấp quyền xem trực tiếp ${check.requiredLabel}.`
+        );
+        return false;
+      }
+      setLinkPermissionNotice(null);
+      setDetailTarget(target);
+      return true;
+    },
+    [effectiveRbac, showLinkNotice, state]
+  );
+
+  useEffect(() => {
+    const onDirectRecord = (evt: Event) => {
+      const req = (evt as CustomEvent<ErpDirectRecordRequest>).detail;
+      if (!req) return;
+      if (req.target) {
+        handleOpenDetailGuarded(req.target);
+        return;
+      }
+      if (req.code && state) {
+        const resolved = resolveTargetByCode(state, req.code);
+        if (resolved?.target) {
+          handleOpenDetailGuarded(resolved.target);
+          return;
+        }
+      }
+      if (req.fallbackModule) {
+        handleOpenErpModule(req.fallbackModule);
+        return;
+      }
+      if (req.code) {
+        showLinkNotice(`Không tìm thấy hồ sơ chứng từ "${req.code}" trong dữ liệu ERP hiện tại.`);
+      }
+    };
+
+    const onDirectModule = (evt: Event) => {
+      const detail = (evt as CustomEvent<{ moduleId?: ErpSubModuleId }>).detail;
+      if (detail?.moduleId) {
+        handleOpenErpModule(detail.moduleId);
+      }
+    };
+
+    window.addEventListener(ERP_DIRECT_OPEN_RECORD_EVENT, onDirectRecord);
+    window.addEventListener(ERP_DIRECT_NAVIGATE_MODULE_EVENT, onDirectModule);
+    return () => {
+      window.removeEventListener(ERP_DIRECT_OPEN_RECORD_EVENT, onDirectRecord);
+      window.removeEventListener(ERP_DIRECT_NAVIGATE_MODULE_EVENT, onDirectModule);
+      if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
+    };
+  }, [handleOpenDetailGuarded, handleOpenErpModule, showLinkNotice, state]);
+
+  const allEnabledModuleIds = useMemo(
+    () =>
+      hasFullAllAccess
+        ? ERP_MODULES.map((m) => m.id)
+        : ERP_MODULES.filter((m) => !modulesConfig.disabledModules?.includes(m.id)).map((m) => m.id),
+    [modulesConfig.disabledModules, hasFullAllAccess]
   );
 
   const effectiveIsManager = useMemo(() => {
@@ -757,6 +888,7 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
       effectiveRbac.canApproveOrders ||
         effectiveRbac.canClosePeriod ||
         effectiveRbac.roleId === 'ceo' ||
+        effectiveRbac.roleId === 'system_admin' ||
         effectiveRbac.roleId === 'it_admin'
     );
   }, [effectiveRbac, isManager]);
@@ -767,13 +899,14 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
   );
 
   const visibleModules = useMemo(() => {
+    if (hasFullAllAccess) return ERP_MODULES;
     const filtered = ERP_MODULES.filter((m) => {
       if (disabledSet.has(m.id)) return false;
       if (m.id === 'enterprise_suite' && effectiveRbac.isDemoImpersonating) return true;
       return isModuleAllowedForRbac(effectiveRbac, m.id);
     });
     return filtered.length > 0 ? filtered : ERP_MODULES;
-  }, [disabledSet, effectiveRbac]);
+  }, [disabledSet, effectiveRbac, hasFullAllAccess]);
 
   const effectiveActive: ErpSubModuleId = visibleModules.some((m) => m.id === activeSubModule)
     ? activeSubModule
@@ -1231,6 +1364,7 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
           title: j.description,
           moduleId: 'accounting_gl',
           moduleLabel: 'Kế toán Sổ cái',
+          detail: { type: 'journal', id: j.id },
         });
       }
     }
@@ -1274,6 +1408,7 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
           title: `${dbEntry.type === 'receivable' ? 'Phải thu 131' : 'Phải trả 331'} — ${dbEntry.partnerName}`,
           moduleId: 'accounting_gl',
           moduleLabel: 'Công nợ Kế toán',
+          detail: { type: 'debt', id: dbEntry.id },
         });
       }
     }
@@ -1304,6 +1439,7 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
           title: `${tx.direction === 'in' ? 'Phiếu Thu' : 'Phiếu Chi'} — ${tx.counterpartyName}`,
           moduleId: 'cash_treasury',
           moduleLabel: 'Két & Sổ quỹ',
+          detail: { type: 'cash', id: tx.id },
         });
       }
     }
@@ -1397,8 +1533,8 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
         className={`hidden md:block rounded-xl border border-slate-200/90 bg-white dark:border-slate-800 dark:bg-slate-900 ${activeAccent.topStripe}`}
       >
         {/* Row 1: App Switcher + Active App + Sibling Dept Links + Utilities */}
-        <div className="flex items-center justify-between gap-3 px-3 py-2 border-b border-slate-100 dark:border-slate-800/80">
-          <div className="flex items-center gap-2 min-w-0">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b border-slate-100 dark:border-slate-800/80">
+          <div className="flex items-center gap-2 shrink-0 max-w-full">
             {/* Iconic App Launcher Grid Trigger */}
             <button
               type="button"
@@ -1409,20 +1545,36 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
               <Grid2x2 className="h-4 w-4" />
             </button>
 
+            {/* Odoo Role Home Dashboard Switcher */}
+            <button
+              type="button"
+              onClick={() => setRoleHomeOpen((v) => !v)}
+              title="Bàn làm việc NEXO theo Vai trò (Biểu tượng & Showcase từng màn hình)"
+              className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                roleHomeOpen
+                  ? 'border-indigo-600 bg-indigo-600 text-white dark:border-indigo-500 dark:bg-indigo-500'
+                  : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
+              }`}
+            >
+              <Home className="h-3.5 w-3.5 shrink-0" />
+              <span className="hidden lg:inline">Bàn làm việc</span>
+            </button>
+
             {/* Current App Dropdown Quick-Switcher */}
-            <div className="relative" ref={desktopMenuRef}>
+            <div className="relative shrink-0" ref={desktopMenuRef}>
               <button
                 type="button"
+                title={activeDef.label}
                 onClick={() => {
                   setDesktopMenuOpen((v) => !v);
                   setMenuQuery('');
                 }}
-                className={`inline-flex h-9 items-center gap-2 rounded-lg border px-3 text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${activeAccent.switcherBtn}`}
+                className={`inline-flex h-9 max-w-[200px] items-center gap-2 rounded-lg border px-3 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${activeAccent.switcherBtn}`}
               >
                 <ActiveIcon className={`h-4 w-4 shrink-0 ${activeAccent.iconText}`} />
-                <span>{activeDef.label}</span>
+                <span className="truncate">{activeDef.shortLabel}</span>
                 <ChevronDown
-                  className={`h-3.5 w-3.5 opacity-70 transition-transform ${
+                  className={`h-3.5 w-3.5 shrink-0 opacity-70 transition-transform ${
                     desktopMenuOpen ? 'rotate-180' : ''
                   }`}
                 />
@@ -1476,7 +1628,7 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
                                 key={item.id}
                                 type="button"
                                 onClick={() => {
-                                  onSelectSubModule(item.id);
+                                  handleOpenErpModule(item.id);
                                   setDesktopMenuOpen(false);
                                 }}
                                 className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition-colors cursor-pointer ${
@@ -1521,7 +1673,7 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
             </div>
 
             {/* Sibling Department Quick Links (color-coded icons & active state) */}
-            <div className="hidden xl:flex items-center gap-1 pl-2 ml-1 border-l border-slate-200 dark:border-slate-800 overflow-x-auto no-scrollbar">
+            <div className="hidden 2xl:flex items-center gap-1 min-w-0 flex-1 pl-2 ml-1 border-l border-slate-200 dark:border-slate-800 overflow-x-auto no-scrollbar">
               {siblingModules.map((mod) => {
                 const active = mod.id === effectiveActive;
                 const count = pendingCounts[mod.id] || 0;
@@ -1531,7 +1683,7 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
                   <button
                     key={mod.id}
                     type="button"
-                    onClick={() => onSelectSubModule(mod.id)}
+                    onClick={() => handleOpenErpModule(mod.id)}
                     className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                       active ? modStyle.siblingActive : modStyle.siblingHover
                     }`}
@@ -1558,15 +1710,16 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
           </div>
 
           {/* Right Utilities: Color-differentiated Quick Create + Command + Search + Alerts + Log + Refresh */}
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-1.5">
             {state && (
               <button
                 type="button"
+                title={ERP_QUICK_CREATE_LABEL[effectiveActive]}
                 onClick={() => setQuickCreateOpen(true)}
-                className="inline-flex h-8.5 items-center gap-1.5 rounded-lg bg-blue-600 px-3 text-xs font-semibold text-white hover:bg-blue-700 whitespace-nowrap shrink-0 transition-colors cursor-pointer dark:bg-blue-500 dark:hover:bg-blue-400"
+                className="inline-flex h-8.5 max-w-[195px] items-center gap-1.5 rounded-lg bg-blue-600 px-3 text-xs font-semibold text-white hover:bg-blue-700 whitespace-nowrap shrink-0 transition-colors cursor-pointer dark:bg-blue-500 dark:hover:bg-blue-400"
               >
-                <Plus className="h-3.5 w-3.5" />
-                <span>{ERP_QUICK_CREATE_LABEL[effectiveActive]}</span>
+                <Plus className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">{ERP_QUICK_CREATE_LABEL[effectiveActive]}</span>
               </button>
             )}
             <button
@@ -1575,8 +1728,8 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
               title="Bảng lệnh nhanh toàn hệ thống (Ctrl+K)"
               className="inline-flex h-8.5 items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50/75 px-2.5 text-xs font-medium text-indigo-700 hover:bg-indigo-100/80 whitespace-nowrap shrink-0 cursor-pointer dark:border-indigo-800/80 dark:bg-indigo-950/45 dark:text-indigo-300 dark:hover:bg-indigo-950"
             >
-              <Command className="h-3.5 w-3.5" />
-              <span className="hidden lg:inline">Lệnh nhanh</span>
+              <Command className="h-3.5 w-3.5 shrink-0" />
+              <span className="hidden xl:inline">Lệnh nhanh</span>
               <kbd className="rounded border border-indigo-200/80 bg-white/90 px-1 py-0.5 font-mono-num text-[10px] text-indigo-600 dark:border-indigo-800 dark:bg-indigo-950 dark:text-indigo-300">
                 Ctrl+K
               </kbd>
@@ -1588,7 +1741,7 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
                 value={globalQuery}
                 onChange={(e) => setGlobalQuery(e.target.value)}
                 placeholder="Tìm mã chứng từ..."
-                className="h-8.5 w-40 lg:w-48 rounded-lg border border-sky-200/80 bg-sky-50/40 pl-8 pr-7 text-xs text-slate-900 placeholder:text-slate-400 focus:border-sky-500 focus:bg-white focus:outline-none dark:border-sky-900/70 dark:bg-slate-950 dark:text-slate-100 dark:focus:border-sky-500"
+                className="h-8.5 w-36 xl:w-44 rounded-lg border border-sky-200/80 bg-sky-50/40 pl-8 pr-7 text-xs text-slate-900 placeholder:text-slate-400 focus:border-sky-500 focus:bg-white focus:outline-none dark:border-sky-900/70 dark:bg-slate-950 dark:text-slate-100 dark:focus:border-sky-500"
               />
               {globalQuery && (
                 <button
@@ -1606,8 +1759,11 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
                       key={hit.key}
                       type="button"
                       onClick={() => {
-                        onSelectSubModule(hit.moduleId);
-                        if (hit.detail) setDetailTarget(hit.detail);
+                        if (hit.detail) {
+                          handleOpenDetailGuarded(hit.detail);
+                        } else {
+                          handleOpenErpModule(hit.moduleId);
+                        }
                         setGlobalQuery('');
                       }}
                       className="flex w-full items-start justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
@@ -1711,7 +1867,7 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => onSelectSubModule(item.id)}
+                    onClick={() => handleOpenErpModule(item.id)}
                     className={`inline-flex items-center gap-1.5 text-xs whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                       isCurrent
                         ? 'font-semibold text-blue-700 dark:text-blue-300 underline decoration-blue-400 underline-offset-4'
@@ -1736,14 +1892,28 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
       <div className="md:hidden space-y-2.5">
         {/* Mobile Top Utility Bar */}
         <div className="flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={onOpenAppLauncher}
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/90 px-3 text-xs font-semibold text-indigo-700 active:scale-[0.98] transition-transform dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300"
-          >
-            <Grid2x2 className="h-4 w-4" />
-            <span>Kho ERP</span>
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={onOpenAppLauncher}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/90 px-3 text-xs font-semibold text-indigo-700 active:scale-[0.98] transition-transform dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300"
+            >
+              <Grid2x2 className="h-4 w-4" />
+              <span>Kho ERP</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setRoleHomeOpen((v) => !v)}
+              className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold active:scale-[0.98] transition-transform ${
+                roleHomeOpen
+                  ? 'border-indigo-600 bg-indigo-600 text-white'
+                  : 'border-slate-200 bg-white text-slate-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200'
+              }`}
+            >
+              <Home className="h-4 w-4" />
+              <span>Vai trò</span>
+            </button>
+          </div>
 
           <div className="flex items-center gap-1.5">
             {state && (
@@ -1854,8 +2024,11 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
                     key={hit.key}
                     type="button"
                     onClick={() => {
-                      onSelectSubModule(hit.moduleId);
-                      if (hit.detail) setDetailTarget(hit.detail);
+                      if (hit.detail) {
+                        handleOpenDetailGuarded(hit.detail);
+                      } else {
+                        handleOpenErpModule(hit.moduleId);
+                      }
                       setGlobalQuery('');
                       setShowMobileSearch(false);
                     }}
@@ -1879,11 +2052,11 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
         {/* Single-Row Native Mobile Module Selector (Opens Bottom Sheet) */}
         <MobileModulePicker
           activeId={effectiveActive}
-          activeLabel={activeDef.label}
+          activeLabel={roleHomeOpen ? `Bàn làm việc · ${effectiveRbac.roleName}` : activeDef.label}
           activeGroupLabel={`ERP NEXO · ${activeGroupDef.shortLabel}`}
           activeIcon={ActiveIcon}
           groups={pickerGroups}
-          onSelect={onSelectSubModule}
+          onSelect={handleOpenErpModule}
           title="Chuyển phân hệ ERP NEXO"
           triggerHint="Phân hệ"
         />
@@ -1897,7 +2070,7 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => onSelectSubModule(item.id)}
+                  onClick={() => handleOpenErpModule(item.id)}
                   className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border px-3 py-1 text-xs whitespace-nowrap shrink-0 transition-colors ${
                     isCurrent
                       ? 'border-slate-900 bg-slate-900 text-white dark:border-slate-100 dark:bg-slate-100 dark:text-slate-900'
@@ -1931,7 +2104,7 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
         canGoForward={canGoForward}
         onGoBack={handleGoBack}
         onGoForward={handleGoForward}
-        onSelectModule={onSelectSubModule}
+        onSelectModule={handleOpenErpModule}
         onOpenLauncher={onOpenAppLauncher}
         onNavigateWorkspace={onNavigateWorkspaceTab}
         onOpenMobileInterlinks={() => setInterlinkSheetOpen(true)}
@@ -2043,8 +2216,11 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        onSelectSubModule(al.moduleId);
-                        if (al.target) setDetailTarget(al.target);
+                        if (al.target) {
+                          handleOpenDetailGuarded(al.target);
+                        } else {
+                          handleOpenErpModule(al.moduleId);
+                        }
                         setShowAlerts(false);
                       }}
                       className="inline-flex h-7 items-center rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-medium text-slate-700 hover:bg-slate-50 cursor-pointer dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
@@ -2086,8 +2262,13 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
                   <div className="min-w-0 flex-1">
                     <button
                       type="button"
-                      onClick={() => onSelectSubModule(log.module)}
-                      className="font-mono-num font-semibold text-slate-800 underline decoration-slate-300 hover:text-slate-950 dark:text-slate-200 cursor-pointer"
+                      onClick={() =>
+                        openErpRecordDirect({
+                          code: log.recordCode,
+                          fallbackModule: log.module,
+                        })
+                      }
+                      className="font-mono-num font-semibold text-indigo-700 underline decoration-indigo-300 hover:text-indigo-900 dark:text-indigo-400 cursor-pointer"
                     >
                       {log.recordCode}
                     </button>
@@ -2169,12 +2350,39 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
             </div>
           )}
 
+          {linkPermissionNotice && (
+            <div className="mb-3 flex items-center justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-950 dark:border-amber-800/80 dark:bg-amber-950/60 dark:text-amber-100">
+              <div className="flex items-center gap-2 min-w-0">
+                <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                <span className="font-medium">{linkPermissionNotice}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLinkPermissionNotice(null)}
+                className="shrink-0 rounded p-1 text-amber-700 hover:bg-amber-100 dark:text-amber-300 dark:hover:bg-amber-900/50 cursor-pointer"
+                aria-label="Đóng thông báo"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+
+          {roleHomeOpen ? (
+            <ErpRoleHomeDashboard
+              rbac={effectiveRbac}
+              state={state}
+              allModuleIds={allEnabledModuleIds}
+              canSwitchRole={isManager}
+              onOpenModule={handleOpenErpModule}
+            />
+          ) : (
+            <>
           <ErpModuleDashboard
             activeSubModule={effectiveActive}
             moduleTitle={activeDef.label}
             state={state}
-            onNavigateModule={onSelectSubModule}
-            onOpenDetail={setDetailTarget}
+            onNavigateModule={handleOpenErpModule}
+            onOpenDetail={handleOpenDetailGuarded}
           />
 
           <Suspense
@@ -2188,9 +2396,9 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
             <ErpSalesFmcgPanel
               state={state}
               onStateChange={mergeErpState}
-              onNavigateModule={onSelectSubModule}
+              onNavigateModule={handleOpenErpModule}
               isManager={effectiveIsManager}
-              onOpenDetail={setDetailTarget}
+              onOpenDetail={handleOpenDetailGuarded}
             />
           )}
 
@@ -2198,9 +2406,9 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
             <ErpWarehouseWmsPanel
               state={state}
               onStateChange={mergeErpState}
-              onNavigateModule={onSelectSubModule}
+              onNavigateModule={handleOpenErpModule}
               isManager={effectiveIsManager}
-              onOpenDetail={setDetailTarget}
+              onOpenDetail={handleOpenDetailGuarded}
             />
           )}
 
@@ -2208,10 +2416,10 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
             <ErpCashTreasuryPanel
               state={state}
               onStateChange={mergeErpState}
-              onNavigateModule={onSelectSubModule}
+              onNavigateModule={handleOpenErpModule}
               isManager={effectiveIsManager}
               currentUserName={currentUserName}
-              onOpenDetail={setDetailTarget}
+              onOpenDetail={handleOpenDetailGuarded}
             />
           )}
 
@@ -2219,7 +2427,7 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
             <ErpChainOpsPanel
               state={state}
               onStateChange={mergeErpState}
-              onNavigateModule={onSelectSubModule}
+              onNavigateModule={handleOpenErpModule}
               isManager={isManager}
               currentUserName={currentUserName}
             />
@@ -2229,7 +2437,7 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
             <ErpRetailLoyaltyPanel
               state={state}
               onStateChange={mergeErpState}
-              onNavigateModule={onSelectSubModule}
+              onNavigateModule={handleOpenErpModule}
               isManager={isManager}
               currentUserName={currentUserName}
             />
@@ -2239,7 +2447,7 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
             <ErpChainFinancePanel
               state={state}
               onStateChange={mergeErpState}
-              onNavigateModule={onSelectSubModule}
+              onNavigateModule={handleOpenErpModule}
               isManager={isManager}
               currentUserName={currentUserName}
             />
@@ -2249,7 +2457,7 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
             <ErpStoreOpsPanel
               state={state}
               onStateChange={mergeErpState}
-              onNavigateModule={onSelectSubModule}
+              onNavigateModule={handleOpenErpModule}
             />
           )}
 
@@ -2257,7 +2465,7 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
             <ErpOmnichannelTaxPanel
               state={state}
               onStateChange={mergeErpState}
-              onNavigateModule={onSelectSubModule}
+              onNavigateModule={handleOpenErpModule}
             />
           )}
 
@@ -2265,7 +2473,7 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
             <ErpDmsFranchisePanel
               state={state}
               onStateChange={mergeErpState}
-              onNavigateModule={onSelectSubModule}
+              onNavigateModule={handleOpenErpModule}
             />
           )}
 
@@ -2273,7 +2481,7 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
             <ErpPowerGovernancePanel
               state={state}
               onStateChange={mergeErpState}
-              onNavigateModule={onSelectSubModule}
+              onNavigateModule={handleOpenErpModule}
             />
           )}
 
@@ -2281,8 +2489,8 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
             <ErpEnterpriseSuitePanel
               state={state}
               onStateChange={mergeErpState}
-              onNavigateModule={onSelectSubModule}
-              onOpenDetail={setDetailTarget}
+              onNavigateModule={handleOpenErpModule}
+              onOpenDetail={handleOpenDetailGuarded}
             />
           )}
 
@@ -2304,9 +2512,9 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
               activeSubModule={effectiveActive}
               state={state}
               onStateChange={mergeErpState}
-              onNavigateModule={onSelectSubModule}
+              onNavigateModule={handleOpenErpModule}
               isManager={isManager}
-              onOpenDetail={setDetailTarget}
+              onOpenDetail={handleOpenDetailGuarded}
             />
           )}
 
@@ -2344,7 +2552,7 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
               onStateChange={mergeErpState}
               isManager={isManager}
               currentUserName={currentUserName}
-              onOpenDetail={setDetailTarget}
+              onOpenDetail={handleOpenDetailGuarded}
             />
           )}
 
@@ -2354,7 +2562,7 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
               state={state}
               onStateChange={mergeErpState}
               isManager={isManager}
-              onOpenDetail={setDetailTarget}
+              onOpenDetail={handleOpenDetailGuarded}
             />
           )}
 
@@ -2373,9 +2581,11 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
             activeModule={activeDef}
             visibleModules={visibleModules}
             pendingCounts={pendingCounts}
-            onSelectModule={onSelectSubModule}
+            onSelectModule={handleOpenErpModule}
             onNavigateWorkspace={onNavigateWorkspaceTab}
           />
+            </>
+          )}
 
           <ErpQuickCreateModal
             open={quickCreateOpen}
@@ -2390,12 +2600,13 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
           <ErpRecordDetailDrawer
             target={detailTarget}
             onClose={() => setDetailTarget(null)}
-            onSelectTarget={setDetailTarget}
+            onSelectTarget={handleOpenDetailGuarded}
             state={state}
             onStateChange={mergeErpState}
             onNavigateModule={(sub) => {
-              onSelectSubModule(sub);
-              setDetailTarget(null);
+              if (handleOpenErpModule(sub)) {
+                setDetailTarget(null);
+              }
             }}
             isManager={isManager}
             currentUserName={currentUserName}
@@ -2407,6 +2618,11 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
             state={state}
             actorName={currentUserName}
           />
+
+          <ErpEmployeeProfileModal
+            profiles={state.employeeProfiles || []}
+            onNavigateModule={handleOpenErpModule}
+          />
         </>
       ) : null}
 
@@ -2415,14 +2631,14 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
         onClose={() => setCommandOpen(false)}
         modules={commandModules}
         state={state}
-        onSelectModule={onSelectSubModule}
+        onSelectModule={handleOpenErpModule}
         onOpenQuickCreate={(sub) => {
-          onSelectSubModule(sub);
-          setQuickCreateOpen(true);
+          if (handleOpenErpModule(sub)) {
+            setQuickCreateOpen(true);
+          }
         }}
-        onOpenRecordDetail={(sub, target) => {
-          onSelectSubModule(sub);
-          setDetailTarget(target);
+        onOpenRecordDetail={(_sub, target) => {
+          handleOpenDetailGuarded(target);
         }}
       />
 
@@ -2434,7 +2650,7 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
         visibleModules={visibleModules}
         pendingCounts={pendingCounts}
         recentModules={recentModules}
-        onSelectModule={onSelectSubModule}
+        onSelectModule={handleOpenErpModule}
         onNavigateWorkspace={onNavigateWorkspaceTab}
       />
     </div>

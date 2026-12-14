@@ -12,6 +12,7 @@ import {
   Heart,
   IdCard,
   MapPin,
+  Network,
   Plus,
   Printer,
   RefreshCw,
@@ -26,6 +27,8 @@ import { COMPANY_DEPARTMENTS } from '../../data/erpCompanyOrgMatrix';
 import { memberAuthFetch } from '../../utils/memberAuth';
 import { safeReadApiJson } from '../../utils/safeApiJson';
 import { printEmployeeHrProfileDossier } from '../../utils/erpPrintDocuments';
+import { resolveEmployeeProfile } from '../../utils/erpEmployeeOrgChart';
+import { ErpEmployeeOrgChartCard } from './ErpEmployeeOrgChartCard';
 
 interface ErpHrEmployeeDirectoryTabProps {
   state: ErpSuiteState;
@@ -33,7 +36,7 @@ interface ErpHrEmployeeDirectoryTabProps {
   isManager?: boolean;
 }
 
-type DetailTab = 'work' | 'private_id' | 'edu_license' | 'bank_benefits';
+type DetailTab = 'work' | 'org_chart' | 'private_id' | 'edu_license' | 'bank_benefits';
 
 const fmtVnd = (n: number) => `${Math.round(n || 0).toLocaleString('vi-VN')} đ`;
 
@@ -180,7 +183,7 @@ export const ErpHrEmployeeDirectoryTab: React.FC<ErpHrEmployeeDirectoryTabProps>
       if (!res.ok || !data?.state) throw new Error(data?.error || errorText || 'Không thể lưu hồ sơ nhân sự.');
       onStateChange(data.state);
       setEditDraft({});
-      setNotice({ type: 'ok', text: `Đã cập nhật hồ sơ chuẩn Odoo cho ${selectedProfile.fullName}.` });
+      setNotice({ type: 'ok', text: `Đã cập nhật hồ sơ nhân sự cho ${selectedProfile.fullName}.` });
     } catch (err) {
       setNotice({ type: 'err', text: err instanceof Error ? err.message : 'Lỗi lưu hồ sơ.' });
     } finally {
@@ -268,7 +271,7 @@ export const ErpHrEmployeeDirectoryTab: React.FC<ErpHrEmployeeDirectoryTabProps>
       'Liên hệ khẩn cấp': `${p.emergencyContactName} (${p.emergencyContactPhone})`,
     }));
     const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'HoSo_NhanSu_Odoo');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'HoSo_NhanSu_NEXO');
     XLSX.writeFile(wb, `NEXO_HoSo_NhanSu_ChiTiet_${new Date().toISOString().slice(0, 10)}.xlsx`);
   };
 
@@ -279,7 +282,7 @@ export const ErpHrEmployeeDirectoryTab: React.FC<ErpHrEmployeeDirectoryTabProps>
       {/* KPI Header Strip */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <div className="rounded-lg border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
-          <div className="text-xs text-slate-500 dark:text-slate-400">Tổng hồ sơ nhân sự chuẩn Odoo</div>
+          <div className="text-xs text-slate-500 dark:text-slate-400">Tổng hồ sơ nhân sự toàn công ty</div>
           <div className="mt-1 font-mono text-xl font-bold tabular-nums text-slate-900 dark:text-white">
             {profiles.length} hồ sơ
           </div>
@@ -502,8 +505,26 @@ export const ErpHrEmployeeDirectoryTab: React.FC<ErpHrEmployeeDirectoryTabProps>
                     {STATUS_LABELS[selectedProfile.employmentStatus].label}
                   </span>
                 </div>
-                <div className="mt-1 text-xs text-slate-600 dark:text-slate-300">
-                  {selectedProfile.jobTitle} · {selectedProfile.departmentName} · Quản lý: {selectedProfile.managerName}
+                <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300">
+                  <span>{selectedProfile.jobTitle}</span>
+                  <span>·</span>
+                  <span>{selectedProfile.departmentName}</span>
+                  <span>·</span>
+                  <span>Quản lý:</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const mgr = resolveEmployeeProfile(profiles, { name: selectedProfile.managerName });
+                      if (mgr && mgr.id !== selectedProfile.id) {
+                        setSelectedId(mgr.id);
+                        setEditDraft({});
+                      }
+                    }}
+                    className="font-semibold text-indigo-700 hover:underline dark:text-indigo-400 cursor-pointer"
+                    title="Bấm để mở hồ sơ Quản lý trực tiếp"
+                  >
+                    {selectedProfile.managerName}
+                  </button>
                 </div>
                 <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-slate-500 font-mono">
                   <span>{selectedProfile.workEmail}</span>
@@ -545,13 +566,14 @@ export const ErpHrEmployeeDirectoryTab: React.FC<ErpHrEmployeeDirectoryTabProps>
               </div>
             </div>
 
-            {/* 4 Odoo Profile Tabs */}
+            {/* 5 Odoo Profile Tabs (including Interactive Org Chart) */}
             <div className="flex flex-wrap items-center gap-1 rounded-lg bg-slate-100 p-1 dark:bg-slate-800/70">
               {(
                 [
-                  { id: 'work', label: 'Thông tin Công việc', icon: Briefcase },
-                  { id: 'private_id', label: 'CCCD, Địa chỉ, Quê quán & Hôn nhân', icon: IdCard },
-                  { id: 'edu_license', label: 'Bằng cấp, Chứng chỉ & Bằng lái', icon: GraduationCap },
+                  { id: 'work', label: 'Công việc & Sơ đồ', icon: Briefcase },
+                  { id: 'org_chart', label: 'Sơ đồ Tổ chức', icon: Network },
+                  { id: 'private_id', label: 'CCCD, Quê quán & Hôn nhân', icon: IdCard },
+                  { id: 'edu_license', label: 'Bằng cấp & Bằng lái', icon: GraduationCap },
                   { id: 'bank_benefits', label: 'Ngân hàng, Lương & Phúc lợi', icon: CreditCard },
                 ] as const
               ).map((t) => {
@@ -574,9 +596,10 @@ export const ErpHrEmployeeDirectoryTab: React.FC<ErpHrEmployeeDirectoryTabProps>
               })}
             </div>
 
-            {/* TAB 1: WORK INFO */}
+            {/* TAB 1: WORK INFO + ODOO MINI ORG CHART SIDE-BY-SIDE */}
             {detailTab === 'work' && (
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-4 2xl:grid-cols-12">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 2xl:col-span-7">
                 <div>
                   <label className="mb-1 block text-[11px] text-slate-500">Chức danh công việc</label>
                   <input
@@ -663,6 +686,35 @@ export const ErpHrEmployeeDirectoryTab: React.FC<ErpHrEmployeeDirectoryTabProps>
                     className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-950"
                   />
                 </div>
+              </div>
+
+              <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5 2xl:col-span-5 dark:border-slate-800 dark:bg-slate-950/40">
+                <ErpEmployeeOrgChartCard
+                  key={`work-org-${selectedProfile.id}`}
+                  profiles={profiles}
+                  activeEmployee={selectedProfile}
+                  onSelectEmployee={(emp) => {
+                    setSelectedId(emp.id);
+                    setEditDraft({});
+                  }}
+                  compact
+                />
+              </div>
+              </div>
+            )}
+
+            {/* DEDICATED FULL ODOO ORG CHART TAB */}
+            {detailTab === 'org_chart' && (
+              <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-4 dark:border-slate-800 dark:bg-slate-950/40">
+                <ErpEmployeeOrgChartCard
+                  key={`full-org-${selectedProfile.id}`}
+                  profiles={profiles}
+                  activeEmployee={selectedProfile}
+                  onSelectEmployee={(emp) => {
+                    setSelectedId(emp.id);
+                    setEditDraft({});
+                  }}
+                />
               </div>
             )}
 

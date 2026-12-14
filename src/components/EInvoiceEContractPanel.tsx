@@ -33,7 +33,7 @@ interface EInvoiceEContractPanelProps {
 }
 
 const PROVIDER_LABELS: Record<EInvoiceProvider, string> = {
-  misa_meinvoice: 'MISA meInvoice',
+  misa_meinvoice: 'Cổng HĐĐT chuẩn NĐ123 (CQT)',
   viettel_sinvoice: 'Viettel S-Invoice',
   vnpt_einvoice: 'VNPT eInvoice',
 };
@@ -338,8 +338,8 @@ export const EInvoiceEContractPanel: React.FC<EInvoiceEContractPanelProps> = ({
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
               {lang === 'vi'
-                ? 'Tra cứu MST doanh nghiệp, xuất HĐĐT có mã CQT chuẩn MISA / Viettel S-Invoice / VNPT và gửi hợp đồng ký số niêm phong SHA-256.'
-                : 'Lookup Vietnamese Tax IDs, issue CQT-coded e-Invoices (MISA / Viettel / VNPT), and send SHA-256 sealed eContracts.'}
+                ? 'Tra cứu MST doanh nghiệp, xuất HĐĐT có mã CQT chuẩn NĐ123/TT78 (Viettel / VNPT / CQT) và gửi hợp đồng ký số niêm phong SHA-256.'
+                : 'Lookup Vietnamese Tax IDs, issue CQT-coded e-Invoices (ND123/TT78 · Viettel / VNPT), and send SHA-256 sealed eContracts.'}
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -459,7 +459,7 @@ export const EInvoiceEContractPanel: React.FC<EInvoiceEContractPanelProps> = ({
                   onChange={(e) => setProvider(e.target.value as EInvoiceProvider)}
                   className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-white"
                 >
-                  <option value="misa_meinvoice">MISA meInvoice (1C26TKK)</option>
+                  <option value="misa_meinvoice">Cổng HĐĐT chuẩn NĐ123 (1C26TKK)</option>
                   <option value="viettel_sinvoice">Viettel S-Invoice (1C26TVT)</option>
                   <option value="vnpt_einvoice">VNPT eInvoice (1C26TVN)</option>
                 </select>
