@@ -40,11 +40,13 @@ interface ErpSalesFmcgPanelProps {
 
 const fmtVnd = (n: number) => `${Math.round(n || 0).toLocaleString('vi-VN')} đ`;
 
-const CHANNEL_LABELS: Record<ErpSalesOrder['channel'], string> = {
+const DEFAULT_CHANNEL_LABELS: Record<string, string> = {
   distributor_gt: 'Đại lý / Kênh GT',
   supermarket_mt: 'Siêu thị / Kênh MT',
   retail_store: 'Chuỗi Cửa hàng Bán lẻ',
   fnb_b2b: 'Khách sỉ F&B / Horeca',
+  ecommerce_floor: 'Sàn TMĐT',
+  vip_corporate: 'Khách Doanh nghiệp / VIP',
 };
 
 const TERMS_LABELS: Record<ErpSalesOrder['paymentTerms'], string> = {
@@ -80,6 +82,26 @@ export const ErpSalesFmcgPanel: React.FC<ErpSalesFmcgPanelProps> = ({
 
   const salesOrders = state.salesOrders || [];
   const debtEntries = state.debtEntries || [];
+
+  const { channelLabelMap, filterChannels } = useMemo(() => {
+    const map: Record<string, string> = { ...DEFAULT_CHANNEL_LABELS };
+    const list: Array<{ key: string; label: string }> = [];
+    const seen = new Set<string>();
+    for (const c of state.channelPriceConfigs || []) {
+      map[c.channel] = c.label;
+      if (c.active !== false && !seen.has(c.channel)) {
+        seen.add(c.channel);
+        list.push({ key: c.channel, label: c.label });
+      }
+    }
+    for (const so of salesOrders) {
+      if (so.channel && !seen.has(so.channel)) {
+        seen.add(so.channel);
+        list.push({ key: so.channel, label: map[so.channel] || so.channel });
+      }
+    }
+    return { channelLabelMap: map, filterChannels: list };
+  }, [state.channelPriceConfigs, salesOrders]);
 
   const toggleSelectSo = (id: string) => {
     setSelectedSoIds((prev) =>
@@ -283,9 +305,9 @@ export const ErpSalesFmcgPanel: React.FC<ErpSalesFmcgPanelProps> = ({
           },
           {
             id: 'channel_pricing',
-            label: 'Giá & Tỷ lệ Kênh / Loại KH',
-            shortLabel: 'Giá & Tỷ lệ Kênh',
-            count: (state.channelPriceConfigs || []).length,
+            label: 'Quản lý Kênh bán hàng & Chính sách giá',
+            shortLabel: 'Kênh bán & Giá',
+            count: (state.channelPriceConfigs || []).filter((c) => c.active !== false).length,
           },
           {
             id: 'margin_analytics',
@@ -421,20 +443,28 @@ export const ErpSalesFmcgPanel: React.FC<ErpSalesFmcgPanelProps> = ({
                 >
                   Tất cả kênh
                 </button>
-                {(Object.keys(CHANNEL_LABELS) as ErpSalesOrder['channel'][]).map((k) => (
+                {filterChannels.map((ch) => (
                   <button
-                    key={k}
+                    key={ch.key}
                     type="button"
-                    onClick={() => setChannelFilter(k)}
+                    onClick={() => setChannelFilter(ch.key)}
                     className={`rounded-md px-2.5 py-1 text-xs font-medium cursor-pointer ${
-                      channelFilter === k
+                      channelFilter === ch.key
                         ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-900 dark:text-white'
                         : 'text-slate-600 dark:text-slate-400'
                     }`}
                   >
-                    {CHANNEL_LABELS[k]}
+                    {ch.label.split('(')[0].trim()}
                   </button>
                 ))}
+                <button
+                  type="button"
+                  onClick={() => setSalesTab('channel_pricing')}
+                  className="rounded-md px-2 py-1 text-[11px] font-semibold text-sky-700 hover:bg-white/70 cursor-pointer dark:text-sky-400"
+                  title="Thêm mới hoặc điều chỉnh kênh bán hàng"
+                >
+                  + Quản lý kênh
+                </button>
               </div>
             </div>
 
@@ -529,7 +559,7 @@ export const ErpSalesFmcgPanel: React.FC<ErpSalesFmcgPanelProps> = ({
                           {so.code}
                           <ExternalLink className="h-3 w-3 opacity-60" />
                         </button>
-                        <span>· {CHANNEL_LABELS[so.channel]}</span>
+                        <span>· {channelLabelMap[so.channel] || so.channel}</span>
                         <span>· {TERMS_LABELS[so.paymentTerms]}</span>
                         <span className="font-mono-num">· Hạn TT: {so.dueDate}</span>
                         {so.pricelistCode && (
@@ -591,10 +621,11 @@ export const ErpSalesFmcgPanel: React.FC<ErpSalesFmcgPanelProps> = ({
                       <button
                         type="button"
                         onClick={() => printSalesOrderDocument(so)}
-                        title={`In Đơn hàng ${so.code}`}
-                        className="flex h-7.5 w-7.5 items-center justify-center rounded-md border border-slate-200 text-slate-500 hover:bg-slate-100 hover:text-slate-900 cursor-pointer dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800"
+                        title={`In 3 liên FMCG chuẩn (Barcode/QR) — ${so.code}`}
+                        className="inline-flex h-7.5 items-center gap-1 rounded-md border border-slate-200 px-2 text-[11px] font-medium text-slate-700 hover:bg-slate-100 hover:text-slate-900 whitespace-nowrap cursor-pointer dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
                       >
                         <Printer className="h-3.5 w-3.5" />
+                        <span>In 3 liên</span>
                       </button>
                     </div>
                   </div>

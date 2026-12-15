@@ -17,6 +17,7 @@ import type {
 } from '../../types/erpTypes';
 import { memberAuthFetch } from '../../utils/memberAuth';
 import { safeReadApiJson } from '../../utils/safeApiJson';
+import { normalizeProductSalesChannels } from '../../utils/erpRbacPermissions';
 import { ErpStagePipeline } from '../ui/CompactTabBar';
 import { computeClientChannelPrice } from './ErpChannelPricingMarginTab';
 
@@ -42,11 +43,13 @@ interface SoDraftLine {
 
 const fmtVnd = (n: number) => `${Math.round(n || 0).toLocaleString('vi-VN')} đ`;
 
-const CHANNEL_LABELS: Record<ErpSalesOrder['channel'], string> = {
+const DEFAULT_CHANNEL_LABELS: Record<string, string> = {
   distributor_gt: 'Đại lý / Kênh GT',
   supermarket_mt: 'Siêu thị / Kênh MT',
   retail_store: 'Chuỗi Cửa hàng Bán lẻ',
   fnb_b2b: 'Khách sỉ F&B / Horeca',
+  ecommerce_floor: 'Sàn TMĐT (Shopee / TikTok)',
+  vip_corporate: 'Khách Doanh nghiệp / VIP',
 };
 
 const TERMS_OPTIONS: Array<{ value: ErpSalesOrder['paymentTerms']; label: string; days: number }> = [
@@ -84,10 +87,36 @@ export const ErpSalesOrderFormSheet: React.FC<ErpSalesOrderFormSheetProps> = ({
   onSubmit,
 }) => {
   const today = new Date().toISOString().slice(0, 10);
-  const warehouses = state.warehouses || [];
+  const warehouses = (state.warehouses || []).filter((w) => w.active !== false);
   const stockLots = state.stockLots || [];
   const pricelists = (state.salesPricelists || []).filter((p) => p.active);
   const reservations = (state.stockReservations || []).filter((r) => r.status === 'active');
+
+  const channelOptions = useMemo(() => {
+    const activeCfgs = (state.channelPriceConfigs || []).filter((c) => c.active !== false);
+    if (activeCfgs.length > 0) {
+      return activeCfgs.map((c) => ({
+        key: c.channel,
+        label: c.label,
+        defaultWarehouseId: c.defaultWarehouseId,
+        defaultPaymentTerms: c.defaultPaymentTerms,
+      }));
+    }
+    return Object.entries(DEFAULT_CHANNEL_LABELS).map(([key, label]) => ({
+      key,
+      label,
+      defaultWarehouseId: undefined,
+      defaultPaymentTerms: undefined,
+    }));
+  }, [state.channelPriceConfigs]);
+
+  const channelLabelMap = useMemo(() => {
+    const map: Record<string, string> = { ...DEFAULT_CHANNEL_LABELS };
+    for (const c of state.channelPriceConfigs || []) {
+      map[c.channel] = c.label;
+    }
+    return map;
+  }, [state.channelPriceConfigs]);
 
   // Build selectable customer directory from existing SOs, DMS Dealer Credits, and Loyalty Members
   const customerDirectory = useMemo(() => {
@@ -169,7 +198,9 @@ export const ErpSalesOrderFormSheet: React.FC<ErpSalesOrderFormSheetProps> = ({
   const [customerCode, setCustomerCode] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [deliveryAddress, setDeliveryAddress] = useState('');
-  const [channel, setChannel] = useState<ErpSalesOrder['channel']>('distributor_gt');
+  const [channel, setChannel] = useState<ErpSalesOrder['channel']>(
+    channelOptions[0]?.key || 'distributor_gt'
+  );
   const [warehouseId, setWarehouseId] = useState(warehouses[0]?.id || 'wh_dc_hcm');
   const [pricelistCode, setPricelistCode] = useState<string>('');
   const [paymentTerms, setPaymentTerms] = useState<ErpSalesOrder['paymentTerms']>('net_15');
@@ -220,9 +251,10 @@ export const ErpSalesOrderFormSheet: React.FC<ErpSalesOrderFormSheetProps> = ({
       reservedBySkuWh.set(k, (reservedBySkuWh.get(k) || 0) + r.reservedQty);
     }
 
-    // 1. Seed from Master Product Catalog (includes consumable & service items without warehouse stock)
+    // 1. Seed from Master Product Catalog (only products enabled for ERP FMCG channel)
     for (const p of state.productCatalog || []) {
       if (!p.active) continue;
+      if (!normalizeProductSalesChannels(p).erpFmcg) continue;
       const suggested = activeChannelConfig
         ? computeClientChannelPrice(p.standardCostVnd, p.baseListPriceVnd, activeChannelConfig)
         : p.baseListPriceVnd || Math.round(p.standardCostVnd * 1.45);
@@ -394,7 +426,8 @@ export const ErpSalesOrderFormSheet: React.FC<ErpSalesOrderFormSheetProps> = ({
   };
 
   const handleSaveTemplate = async () => {
-    const cleanName = templateName.trim() || `Mẫu SO — ${customerName.trim() || CHANNEL_LABELS[channel]}`;
+    const cleanName =
+      templateName.trim() || `Mẫu SO — ${customerName.trim() || channelLabelMap[channel] || channel}`;
     const validLines = lines.filter((l) => l.productName.trim() && l.qty > 0);
     if (validLines.length === 0) return;
     setTemplateBusy(true);
@@ -734,12 +767,22 @@ export const ErpSalesOrderFormSheet: React.FC<ErpSalesOrderFormSheetProps> = ({
               </label>
               <select
                 value={channel}
-                onChange={(e) => setChannel(e.target.value as ErpSalesOrder['channel'])}
+                onChange={(e) => {
+                  const nextKey = e.target.value;
+                  setChannel(nextKey);
+                  const opt = channelOptions.find((c) => c.key === nextKey);
+                  if (opt?.defaultWarehouseId && warehouses.some((w) => w.id === opt.defaultWarehouseId)) {
+                    setWarehouseId(opt.defaultWarehouseId);
+                  }
+                  if (opt?.defaultPaymentTerms) {
+                    handleTermsChange(opt.defaultPaymentTerms);
+                  }
+                }}
                 className="col-span-8 h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-950"
               >
-                {(Object.keys(CHANNEL_LABELS) as ErpSalesOrder['channel'][]).map((k) => (
-                  <option key={k} value={k}>
-                    {CHANNEL_LABELS[k]}
+                {channelOptions.map((c) => (
+                  <option key={c.key} value={c.key}>
+                    {c.label}
                   </option>
                 ))}
               </select>

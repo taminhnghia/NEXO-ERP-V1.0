@@ -21,6 +21,7 @@ import type {
 } from '../../types/erpTypes';
 import { memberAuthFetch } from '../../utils/memberAuth';
 import { safeReadApiJson } from '../../utils/safeApiJson';
+import { normalizeProductSalesChannels } from '../../utils/erpRbacPermissions';
 import { printRetailReceiptDocument } from '../../utils/erpPrintDocuments';
 import {
   enqueueOfflinePosReceipt,
@@ -147,6 +148,7 @@ export const ErpRetailLoyaltyPanel: React.FC<ErpRetailLoyaltyPanelProps> = ({
 
     for (const prod of state.productCatalog || []) {
       if (!prod.active) continue;
+      if (!normalizeProductSalesChannels(prod).posRetail) continue;
       const key = prod.sku.toUpperCase();
       const stk = stockBySku.get(key);
       map.set(key, {

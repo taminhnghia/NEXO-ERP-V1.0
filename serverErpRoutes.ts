@@ -4,7 +4,11 @@ import { hydrateDeliveryOpsState } from './serverErpDeliveryOpsRoutes.js';
 import { hydrateHrProfilesState } from './serverErpHrProfileRoutes.js';
 import { hydrateSupplyChainState } from './serverErpSupplyChainRoutes.js';
 import { hydrateCatalogPricingState } from './serverErpCatalogPricingRoutes.js';
-import { maskStateByRbac, resolveRequestEffectiveRole } from './serverErpRbacDemoRoutes.js';
+import {
+  enforceErpResourceCrud,
+  maskStateByRbac,
+  resolveRequestEffectiveRole,
+} from './serverErpRbacDemoRoutes.js';
 import type {
   ErpAppraisal,
   ErpBom,
@@ -788,6 +792,20 @@ export function registerErpRoutes(app: express.Express, deps: ErpRouterDeps) {
   app.post('/api/erp/modules-config', (req, res) => {
     const session = deps.requireManagerSession(req, res);
     if (!session) return;
+    const rawState = hydrateCatalogPricingState(hydrateSupplyChainState(readState()));
+    if (
+      !enforceErpResourceCrud(
+        req,
+        res,
+        session,
+        rawState,
+        'app_store',
+        'edit',
+        'Cài đặt / Bật tắt ứng dụng trong Kho Ứng dụng'
+      )
+    ) {
+      return;
+    }
     const body = req.body ?? {};
     const validPresets: ErpIndustryPreset[] = [
       'all',
@@ -1591,6 +1609,9 @@ export function registerErpRoutes(app: express.Express, deps: ErpRouterDeps) {
     if (!session) return;
     const body = req.body ?? {};
     const state = readState();
+    if (!enforceErpResourceCrud(req, res, session, state, 'attendance', 'create', 'Tạo đơn nghỉ phép / chấm công')) {
+      return;
+    }
     const employeeName = clampStr(body.employeeName, 100) || session.payload.fullName || 'Nhân viên';
     const contract = state.employeeContracts.find(
       (c) => c.fullName.toLowerCase() === employeeName.toLowerCase()
@@ -1618,9 +1639,12 @@ export function registerErpRoutes(app: express.Express, deps: ErpRouterDeps) {
   });
 
   app.patch('/api/erp/hrm/leaves/:id', (req, res) => {
-    const session = deps.requireManagerSession(req, res);
+    const session = deps.requireMemberSession(req, res);
     if (!session) return;
     const state = readState();
+    if (!enforceErpResourceCrud(req, res, session, state, 'attendance', 'edit', 'Duyệt / chỉnh sửa đơn nghỉ phép & chấm công')) {
+      return;
+    }
     const idx = state.leaveRequests.findIndex((l) => l.id === req.params.id);
     if (idx < 0) {
       res.status(404).json({ error: 'Không tìm thấy đơn nghỉ phép.' });
@@ -1651,6 +1675,23 @@ export function registerErpRoutes(app: express.Express, deps: ErpRouterDeps) {
     };
     saveState(state);
     res.json({ ok: true, leave: state.leaveRequests[idx], state });
+  });
+
+  app.delete('/api/erp/hrm/leaves/:id', (req, res) => {
+    const session = deps.requireMemberSession(req, res);
+    if (!session) return;
+    const state = readState();
+    if (!enforceErpResourceCrud(req, res, session, state, 'attendance', 'delete', 'Xóa bản ghi nghỉ phép / chấm công')) {
+      return;
+    }
+    const before = state.leaveRequests.length;
+    state.leaveRequests = state.leaveRequests.filter((l) => l.id !== req.params.id);
+    if (state.leaveRequests.length === before) {
+      res.status(404).json({ error: 'Không tìm thấy đơn nghỉ phép cần xóa.' });
+      return;
+    }
+    saveState(state);
+    res.json({ ok: true, state });
   });
 
   app.post('/api/erp/hrm/contracts', (req, res) => {

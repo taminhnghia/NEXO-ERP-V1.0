@@ -11,15 +11,18 @@ import {
 import {
   AlertTriangle,
   ArrowRight,
+  BarChart3,
   Check,
   CheckSquare,
   Clock,
   Database,
   FileBarChart2,
+  Grid3x3,
   Loader2,
   PackageX,
   RefreshCw,
   Save,
+  Search,
   Send,
   ShieldAlert,
   Sparkles,
@@ -27,8 +30,10 @@ import {
   Target,
   TrendingUp,
   Tv,
+  UserCircle2,
   Volume2,
   Wallet,
+  X,
 } from 'lucide-react';
 import { formatCurrency, getT } from '../i18n';
 import type {
@@ -52,6 +57,12 @@ import { DailySalesSprintBar } from './DailySalesSprintBar';
 import { StoreLaunchOnboardingCard } from './StoreLaunchOnboardingCard';
 import { DashboardOdooRoleStrip } from './erp/ErpRoleHomeDashboard';
 import type { ErpSubModuleId } from '../types/erpTypes';
+import { COMPANY_DEMO_ACCOUNTS } from '../data/erpCompanyOrgMatrix';
+import {
+  resolveEffectiveErpRbac,
+  setActiveDemoRoleId,
+  subscribeDemoRoleChange,
+} from '../utils/erpRbacContext';
 
 interface DashboardViewProps {
   uid: string;
@@ -73,6 +84,9 @@ interface DashboardViewProps {
   onOpenDailyBrief?: () => void;
   onOpenErpModule?: (sub: ErpSubModuleId) => void;
   onOpenRoleDashboard?: () => void;
+  disabledErpModules?: string[];
+  onOpenAppStore?: () => void;
+  onOpenSettings?: () => void;
 }
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
@@ -95,8 +109,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onOpenDailyBrief,
   onOpenErpModule,
   onOpenRoleDashboard,
+  disabledErpModules = [],
+  onOpenAppStore,
+  onOpenSettings,
 }) => {
   const t = getT(lang);
+  const [homeMode, setHomeMode] = useState<'directory' | 'overview'>('directory');
+  const [appSearch, setAppSearch] = useState('');
+  const [roleTick, setRoleTick] = useState(0);
+
+  React.useEffect(() => {
+    return subscribeDemoRoleChange(() => setRoleTick((v) => v + 1));
+  }, []);
+
+  const currentRbac = useMemo(() => {
+    void roleTick;
+    return resolveEffectiveErpRbac(null, effectiveRole === 'manager');
+  }, [effectiveRole, roleTick]);
 
   const [priorityPicks, setPriorityPicks] = useState<AILeadPriorityPick[]>([]);
   const [priorityLoading, setPriorityLoading] = useState(false);
@@ -366,82 +395,168 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   return (
     <div className="space-y-6 min-w-0">
-      <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-3 sm:gap-4">
-        <div className="min-w-0">
-          <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-            {t.dashboard.title}
-          </h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-            {effectiveRole === 'manager' ? t.roles.manager : t.roles.staff} · {t.tagline}
-          </p>
+      {/* Minimalist Single-Row Odoo Home Toolbar */}
+      <div className="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-2.5 rounded-xl border border-slate-200/85 bg-white px-3 py-2 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+        {/* Quick App Search */}
+        <div className="relative flex-1 min-w-[180px] sm:max-w-xs">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+          <input
+            type="text"
+            value={appSearch}
+            onChange={(e) => {
+              setAppSearch(e.target.value);
+              if (homeMode !== 'directory') setHomeMode('directory');
+            }}
+            placeholder="Tìm ứng dụng nhanh..."
+            className="h-8.5 w-full rounded-lg border border-slate-200 bg-slate-50/80 pl-8 pr-7 text-xs text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+          />
+          {appSearch && (
+            <button
+              type="button"
+              onClick={() => setAppSearch('')}
+              aria-label="Xóa tìm kiếm"
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
         </div>
 
+        {/* Right Controls: Role Switcher + Directory/Overview Toggle */}
         <div className="flex flex-wrap items-center gap-2">
-          {isEmpty ? (
-            <button
-              onClick={onLoadSample}
-              disabled={loadingSample}
-              className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-60 whitespace-nowrap cursor-pointer"
-            >
-              <Database className="w-4 h-4" />
-              <span>{loadingSample ? t.common.loading : t.common.loadSample}</span>
-            </button>
-          ) : (
-            <>
-              {onOpenDailyBrief && (
-                <button
-                  type="button"
-                  onClick={onOpenDailyBrief}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white whitespace-nowrap cursor-pointer transition-colors"
-                >
-                  <FileBarChart2 className="w-3.5 h-3.5" />
-                  <span>Bản tin Chốt ngày</span>
-                </button>
-              )}
-              {onOpenTvWarRoom && (
-                <button
-                  type="button"
-                  onClick={onOpenTvWarRoom}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 dark:bg-slate-800 border border-slate-700 px-3.5 py-2 text-xs font-semibold text-white hover:opacity-90 whitespace-nowrap cursor-pointer"
-                >
-                  <Tv className="w-3.5 h-3.5 text-amber-400" />
-                  <span>{lang === 'vi' ? 'Màn hình Phòng Điều hành' : 'Live TV War-Room'}</span>
-                </button>
-              )}
-              <button
-                onClick={() => onNavigate('leads')}
-                className="rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-blue-700 whitespace-nowrap cursor-pointer"
+          {effectiveRole === 'manager' && (
+            <div className="flex items-center gap-1.5">
+              <UserCircle2 className="h-4 w-4 text-slate-400 shrink-0 hidden sm:block" />
+              <select
+                aria-label="Chuyển vai trò hiển thị"
+                value={currentRbac.roleId}
+                onChange={(e) => {
+                  setActiveDemoRoleId(e.target.value || null);
+                  setRoleTick((v) => v + 1);
+                }}
+                className="h-8.5 max-w-[205px] rounded-lg border border-slate-200 bg-slate-50/80 px-2.5 text-xs font-medium text-slate-800 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
               >
-                {lang === 'vi' ? 'Quét & Chăm sóc SĐT' : 'Outreach & Lookup'}
-              </button>
-              <button
-                onClick={() => onNavigate('campaigns')}
-                className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap cursor-pointer"
-              >
-                {lang === 'vi' ? 'Tạo kịch bản AI' : 'AI Sales Script'}
-              </button>
-              <button
-                onClick={() => onNavigate('orders')}
-                className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap cursor-pointer"
-              >
-                {lang === 'vi' ? 'Tạo đơn QR' : 'New QR Order'}
-              </button>
-            </>
+                {COMPANY_DEMO_ACCOUNTS.map((acc) => (
+                  <option key={acc.roleId} value={acc.roleId}>
+                    {acc.titleVi} · {acc.fullName}
+                  </option>
+                ))}
+              </select>
+            </div>
           )}
+
+          <div className="flex items-center rounded-lg bg-slate-100 p-0.5 dark:bg-slate-800">
+            <button
+              type="button"
+              onClick={() => setHomeMode('directory')}
+              className={`inline-flex h-7.5 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium whitespace-nowrap cursor-pointer transition-colors ${
+                homeMode === 'directory'
+                  ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-white'
+                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+              }`}
+            >
+              <Grid3x3 className="h-3.5 w-3.5" />
+              <span>Thư mục</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setHomeMode('overview')}
+              className={`inline-flex h-7.5 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium whitespace-nowrap cursor-pointer transition-colors ${
+                homeMode === 'overview'
+                  ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-white'
+                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+              }`}
+            >
+              <BarChart3 className="h-3.5 w-3.5" />
+              <span>Báo cáo tổng quan</span>
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* Personalized Odoo Role Dashboard Launcher & App Icon Strip */}
-      {onOpenErpModule && onOpenRoleDashboard && (
+      {/* Mode 1 (Default): Minimalist Odoo 6-Column White Icon Grid */}
+      {homeMode === 'directory' && onOpenErpModule && onOpenRoleDashboard && (
         <DashboardOdooRoleStrip
           isManager={effectiveRole === 'manager'}
           onLaunchErpModule={onOpenErpModule}
           onOpenFullRoleDashboard={onOpenRoleDashboard}
+          disabledModules={disabledErpModules}
+          searchQuery={appSearch}
+          onOpenAppStore={onOpenAppStore}
+          onOpenSettings={onOpenSettings}
         />
       )}
 
-      {/* AI Morning Briefing (30s Voice) & Natural Voice Command Bar */}
-      <VoiceAssistantBar
+      {/* Mode 2: Executive Overview Analytics & Widgets */}
+      {homeMode === 'overview' && (
+        <>
+          <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-3 sm:gap-4">
+            <div className="min-w-0">
+              <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+                {t.dashboard.title}
+              </h1>
+              <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+                {effectiveRole === 'manager' ? t.roles.manager : t.roles.staff} · {t.tagline}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {isEmpty ? (
+                <button
+                  onClick={onLoadSample}
+                  disabled={loadingSample}
+                  className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-60 whitespace-nowrap cursor-pointer"
+                >
+                  <Database className="w-4 h-4" />
+                  <span>{loadingSample ? t.common.loading : t.common.loadSample}</span>
+                </button>
+              ) : (
+                <>
+                  {onOpenDailyBrief && (
+                    <button
+                      type="button"
+                      onClick={onOpenDailyBrief}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white whitespace-nowrap cursor-pointer transition-colors"
+                    >
+                      <FileBarChart2 className="w-3.5 h-3.5" />
+                      <span>Bản tin Chốt ngày</span>
+                    </button>
+                  )}
+                  {onOpenTvWarRoom && (
+                    <button
+                      type="button"
+                      onClick={onOpenTvWarRoom}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 dark:bg-slate-800 border border-slate-700 px-3.5 py-2 text-xs font-semibold text-white hover:opacity-90 whitespace-nowrap cursor-pointer"
+                    >
+                      <Tv className="w-3.5 h-3.5 text-amber-400" />
+                      <span>{lang === 'vi' ? 'Màn hình Phòng Điều hành' : 'Live TV War-Room'}</span>
+                    </button>
+                  )}
+                  <button
+                    onClick={() => onNavigate('leads')}
+                    className="rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-blue-700 whitespace-nowrap cursor-pointer"
+                  >
+                    {lang === 'vi' ? 'Quét & Chăm sóc SĐT' : 'Outreach & Lookup'}
+                  </button>
+                  <button
+                    onClick={() => onNavigate('campaigns')}
+                    className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap cursor-pointer"
+                  >
+                    {lang === 'vi' ? 'Tạo kịch bản AI' : 'AI Sales Script'}
+                  </button>
+                  <button
+                    onClick={() => onNavigate('orders')}
+                    className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap cursor-pointer"
+                  >
+                    {lang === 'vi' ? 'Tạo đơn QR' : 'New QR Order'}
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+
+          {/* AI Morning Briefing (30s Voice) & Natural Voice Command Bar */}
+          <VoiceAssistantBar
         uid={uid}
         lang={lang}
         leads={leads}
@@ -1267,6 +1382,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           )}
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 };

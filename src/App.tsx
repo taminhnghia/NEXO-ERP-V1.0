@@ -296,6 +296,7 @@ function KovaCRMWorkspace() {
     return meet ? meet.trim() : null;
   });
   const [erpLauncherOpen, setErpLauncherOpen] = useState(false);
+  const [erpLauncherManageMode, setErpLauncherManageMode] = useState(false);
   const [erpModulesConfig, setErpModulesConfig] = useState<ErpModulesConfig>({
     preset: 'all',
     disabledModules: [],
@@ -2549,6 +2550,12 @@ function KovaCRMWorkspace() {
                   setErpStartOnRoleHome(true);
                   setActiveTab('erp');
                 }}
+                disabledErpModules={erpModulesConfig.disabledModules}
+                onOpenAppStore={() => {
+                  setErpLauncherManageMode(true);
+                  setErpLauncherOpen(true);
+                }}
+                onOpenSettings={() => setActiveTab('settings')}
               />
             )}
 
@@ -2673,7 +2680,15 @@ function KovaCRMWorkspace() {
                 }}
                 modulesConfig={erpModulesConfig}
                 defaultRoleHomeOpen={erpStartOnRoleHome}
-                onOpenAppLauncher={() => setErpLauncherOpen(true)}
+                onOpenAppLauncher={() => {
+                  setErpLauncherManageMode(false);
+                  setErpLauncherOpen(true);
+                }}
+                onOpenAppStore={() => {
+                  setErpLauncherManageMode(true);
+                  setErpLauncherOpen(true);
+                }}
+                onOpenSettings={() => setActiveTab('settings')}
                 isManager={effectiveRole === 'manager' || isSuperAdmin}
                 currentUserName={activeDisplayName}
                 autoJoinMeetRoomId={pendingMeetRoomId}
@@ -2890,10 +2905,14 @@ function KovaCRMWorkspace() {
         <Suspense fallback={null}>
           <ErpAppLauncherModal
             open={erpLauncherOpen}
-            onClose={() => setErpLauncherOpen(false)}
+            onClose={() => {
+              setErpLauncherOpen(false);
+              setErpLauncherManageMode(false);
+            }}
             config={erpModulesConfig}
             onConfigUpdated={(next) => setErpModulesConfig(next)}
             canConfigure={effectiveRole === 'manager' || isSuperAdmin}
+            initialManageMode={erpLauncherManageMode}
             onSelectTarget={(target) => {
               if (target.erpSubModule) {
                 setErpStartOnRoleHome(false);

@@ -1,5 +1,11 @@
 import type express from 'express';
-import type { ErpRolePermissionMatrix, ErpSuiteState } from './src/types/erpTypes.js';
+import type {
+  ErpRbacResourceKey,
+  ErpResourceCrudAction,
+  ErpRolePermissionMatrix,
+  ErpSuiteState,
+} from './src/types/erpTypes.js';
+import { hasResourcePermission } from './src/utils/erpRbacPermissions.js';
 import {
   buildDefaultEnterpriseRoleMatrix,
   COMPANY_DEMO_ACCOUNTS,
@@ -151,6 +157,31 @@ export function enforceErpRoleFlag(
     res.status(403).json({
       error: `Vai trò "${effective.roleName}" không được cấp quyền "${actionLabel}" theo Ma trận Phân quyền RBAC.`,
       rbacDenied: true,
+      roleId: effective.roleId,
+      roleName: effective.roleName,
+    });
+    return false;
+  }
+  return true;
+}
+
+export function enforceErpResourceCrud(
+  req: express.Request,
+  res: express.Response,
+  session: ErpRbacSessionLike,
+  state: ErpSuiteState,
+  resource: ErpRbacResourceKey,
+  action: ErpResourceCrudAction,
+  actionLabel: string
+): boolean {
+  const effective = resolveRequestEffectiveRole(req, session, state);
+  if (!effective) return true;
+  if (!hasResourcePermission(effective, resource, action)) {
+    res.status(403).json({
+      error: `Vai trò "${effective.roleName}" không được cấp quyền "${actionLabel}" theo Ma trận Phân quyền RBAC.`,
+      rbacDenied: true,
+      resource,
+      action,
       roleId: effective.roleId,
       roleName: effective.roleName,
     });

@@ -22,6 +22,7 @@ import {
   FileSignature,
   FileSpreadsheet,
   Grid2x2,
+  Grid3x3,
   HardDrive,
   Home,
   MapPin,
@@ -37,6 +38,7 @@ import {
   Sparkles,
   Stamp,
   UserCheck,
+  UserCircle2,
   Users,
   UtensilsCrossed,
   Warehouse,
@@ -556,6 +558,8 @@ interface ErpSuiteWorkspaceViewProps {
   onSelectSubModule: (sub: ErpSubModuleId) => void;
   modulesConfig: ErpModulesConfig;
   onOpenAppLauncher: () => void;
+  onOpenAppStore?: () => void;
+  onOpenSettings?: () => void;
   isManager: boolean;
   currentUserName?: string;
   autoJoinMeetRoomId?: string | null;
@@ -572,6 +576,8 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
   onSelectSubModule,
   modulesConfig,
   onOpenAppLauncher,
+  onOpenAppStore,
+  onOpenSettings,
   isManager,
   currentUserName = 'Thành viên NEXO',
   autoJoinMeetRoomId,
@@ -583,6 +589,8 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
   defaultRoleHomeOpen = true,
 }) => {
   const [roleHomeOpen, setRoleHomeOpen] = useState<boolean>(defaultRoleHomeOpen);
+  const [homeViewMode, setHomeViewMode] = useState<'icons' | 'overview'>('icons');
+  const [homeSearch, setHomeSearch] = useState('');
   useEffect(() => {
     setRoleHomeOpen(defaultRoleHomeOpen);
   }, [defaultRoleHomeOpen]);
@@ -874,12 +882,14 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
     };
   }, [handleOpenDetailGuarded, handleOpenErpModule, showLinkNotice, state]);
 
+  const disabledSet = useMemo(
+    () => new Set(modulesConfig.disabledModules || []),
+    [modulesConfig.disabledModules]
+  );
+
   const allEnabledModuleIds = useMemo(
-    () =>
-      hasFullAllAccess
-        ? ERP_MODULES.map((m) => m.id)
-        : ERP_MODULES.filter((m) => !modulesConfig.disabledModules?.includes(m.id)).map((m) => m.id),
-    [modulesConfig.disabledModules, hasFullAllAccess]
+    () => ERP_MODULES.filter((m) => !disabledSet.has(m.id)).map((m) => m.id),
+    [disabledSet]
   );
 
   const effectiveIsManager = useMemo(() => {
@@ -893,19 +903,16 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
     );
   }, [effectiveRbac, isManager]);
 
-  const disabledSet = useMemo(
-    () => new Set(modulesConfig.disabledModules || []),
-    [modulesConfig.disabledModules]
-  );
-
   const visibleModules = useMemo(() => {
-    if (hasFullAllAccess) return ERP_MODULES;
-    const filtered = ERP_MODULES.filter((m) => {
-      if (disabledSet.has(m.id)) return false;
+    const enabledList = ERP_MODULES.filter((m) => !disabledSet.has(m.id));
+    if (hasFullAllAccess) {
+      return enabledList.length > 0 ? enabledList : [ERP_MODULES[0]];
+    }
+    const filtered = enabledList.filter((m) => {
       if (m.id === 'enterprise_suite' && effectiveRbac.isDemoImpersonating) return true;
       return isModuleAllowedForRbac(effectiveRbac, m.id);
     });
-    return filtered.length > 0 ? filtered : ERP_MODULES;
+    return filtered.length > 0 ? filtered : enabledList.length > 0 ? enabledList : [ERP_MODULES[0]];
   }, [disabledSet, effectiveRbac, hasFullAllAccess]);
 
   const effectiveActive: ErpSubModuleId = visibleModules.some((m) => m.id === activeSubModule)
@@ -1527,11 +1534,99 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
   return (
     <div className="space-y-3 sm:space-y-4">
       {/* ===================================================================== */}
-      {/* DESKTOP APP-CENTRIC ERP TOP BAR (Color-coded by domain & utility)     */}
+      {/* MINIMALIST SINGLE-ROW ODOO HOME TOOLBAR (when on Home Dashboard)      */}
       {/* ===================================================================== */}
-      <div
-        className={`hidden md:block rounded-xl border border-slate-200/90 bg-white dark:border-slate-800 dark:bg-slate-900 ${activeAccent.topStripe}`}
-      >
+      {roleHomeOpen ? (
+        <div className="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-2.5 rounded-xl border border-slate-200/85 bg-white px-3 py-2 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+          {/* Quick App Search */}
+          <div className="relative flex-1 min-w-[180px] sm:max-w-xs">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+            <input
+              type="text"
+              value={homeSearch}
+              onChange={(e) => setHomeSearch(e.target.value)}
+              placeholder="Tìm ứng dụng nhanh..."
+              className="h-8.5 w-full rounded-lg border border-slate-200 bg-slate-50/80 pl-8 pr-7 text-xs text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+            />
+            {homeSearch && (
+              <button
+                type="button"
+                onClick={() => setHomeSearch('')}
+                aria-label="Xóa tìm kiếm"
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+
+          {/* Right Controls: Role Switcher + Directory/Overview Toggle + Refresh */}
+          <div className="flex flex-wrap items-center gap-2">
+            {isManager && (
+              <div className="flex items-center gap-1.5">
+                <UserCircle2 className="h-4 w-4 text-slate-400 shrink-0 hidden sm:block" />
+                <select
+                  aria-label="Chuyển vai trò nhân sự"
+                  value={effectiveRbac.roleId}
+                  onChange={(e) => setActiveDemoRoleId(e.target.value || null)}
+                  className="h-8.5 max-w-[205px] rounded-lg border border-slate-200 bg-slate-50/80 px-2.5 text-xs font-medium text-slate-800 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                >
+                  {COMPANY_DEMO_ACCOUNTS.map((acc) => (
+                    <option key={acc.roleId} value={acc.roleId}>
+                      {acc.titleVi} · {acc.fullName}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <div className="flex items-center rounded-lg bg-slate-100 p-0.5 dark:bg-slate-800">
+              <button
+                type="button"
+                onClick={() => setHomeViewMode('icons')}
+                className={`inline-flex h-7.5 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium whitespace-nowrap cursor-pointer transition-colors ${
+                  homeViewMode === 'icons'
+                    ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-white'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+                }`}
+              >
+                <Grid3x3 className="h-3.5 w-3.5" />
+                <span>Thư mục</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setHomeViewMode('overview')}
+                className={`inline-flex h-7.5 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium whitespace-nowrap cursor-pointer transition-colors ${
+                  homeViewMode === 'overview'
+                    ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-white'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+                }`}
+              >
+                <BarChart3 className="h-3.5 w-3.5" />
+                <span>Báo cáo tổng quan</span>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => loadState(false)}
+              disabled={loading}
+              title="Làm mới dữ liệu ERP"
+              aria-label="Làm mới dữ liệu ERP"
+              className="inline-flex h-8.5 w-8.5 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 cursor-pointer dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300 dark:hover:bg-slate-800"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+            </button>
+          </div>
+        </div>
+      ) : (
+        <>
+          {/* ===================================================================== */}
+          {/* DESKTOP APP-CENTRIC ERP TOP BAR (Color-coded by domain & utility)     */}
+          {/* ===================================================================== */}
+          <div
+            className={`hidden md:block rounded-xl border border-slate-200/90 bg-white dark:border-slate-800 dark:bg-slate-900 ${activeAccent.topStripe}`}
+          >
         {/* Row 1: App Switcher + Active App + Sibling Dept Links + Utilities */}
         <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b border-slate-100 dark:border-slate-800/80">
           <div className="flex items-center gap-2 shrink-0 max-w-full">
@@ -2109,6 +2204,8 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
         onNavigateWorkspace={onNavigateWorkspaceTab}
         onOpenMobileInterlinks={() => setInterlinkSheetOpen(true)}
       />
+        </>
+      )}
 
       {/* Collapsible Smart Automated Action Center */}
       {showAlerts && state && (() => {
@@ -2374,6 +2471,10 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
               allModuleIds={allEnabledModuleIds}
               canSwitchRole={isManager}
               onOpenModule={handleOpenErpModule}
+              viewMode={homeViewMode}
+              searchQuery={homeSearch}
+              onOpenAppStore={onOpenAppStore || onOpenAppLauncher}
+              onOpenSettings={onOpenSettings || (() => handleOpenErpModule('enterprise_suite'))}
             />
           ) : (
             <>

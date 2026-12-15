@@ -66,18 +66,13 @@ export const KovaSuiteLivePreview: React.FC<KovaSuiteLivePreviewProps> = ({
 
   return (
     <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-xs">
-      {/* Window chrome */}
+      {/* Clean Architectural Preview Bar */}
       <div className="h-10 px-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/70 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-1.5 shrink-0">
-          <span className="w-2.5 h-2.5 rounded-full bg-slate-300 dark:bg-slate-700" />
-          <span className="w-2.5 h-2.5 rounded-full bg-slate-300 dark:bg-slate-700" />
-          <span className="w-2.5 h-2.5 rounded-full bg-slate-300 dark:bg-slate-700" />
-        </div>
-        <span className="text-xs font-medium text-slate-600 dark:text-slate-400 truncate">
+        <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 truncate">
           {windowTitleMap[suite]}
         </span>
-        <span className="text-[11px] font-mono-num tabular-nums text-indigo-600 dark:text-indigo-400 font-semibold shrink-0">
-          {isEn ? 'Live Sync' : 'Đồng bộ tức thời'}
+        <span className="text-[11px] font-mono-num tabular-nums text-slate-500 dark:text-slate-400 font-medium shrink-0">
+          {isEn ? 'Interactive View' : 'Giao diện mẫu'}
         </span>
       </div>
 

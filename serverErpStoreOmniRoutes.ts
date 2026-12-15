@@ -7,6 +7,7 @@ import type {
   ErpDeliveryOrder,
   ErpDeliveryOrderLine,
   ErpKdsTicket,
+  ErpPurchaseVatInvoice,
   ErpSopCheckItem,
   ErpSopChecklist,
   ErpStockMove,
@@ -16,6 +17,7 @@ import type {
   ErpSuiteState,
   ErpVatInvoice,
   ErpVatInvoiceLine,
+  ErpVatSettlementRecord,
 } from './src/types/erpTypes';
 import { getDefaultErpSuiteState, type ErpRouterDeps } from './serverErpRoutes.js';
 import { deductStockFefo, hydrateSupplyChainState } from './serverErpSupplyChainRoutes.js';
@@ -123,7 +125,13 @@ function buildSopTemplateItems(shiftType: ErpSopChecklist['shiftType']): ErpSopC
 export function getDefaultStoreOmniSlice(): Required<
   Pick<
     ErpSuiteState,
-    'stocktakes' | 'sopChecklists' | 'deliveryOrders' | 'vatInvoices' | 'accountingPeriods'
+    | 'stocktakes'
+    | 'sopChecklists'
+    | 'deliveryOrders'
+    | 'vatInvoices'
+    | 'purchaseVatInvoices'
+    | 'vatSettlements'
+    | 'accountingPeriods'
   >
 > {
   const today = todayStr();
@@ -306,7 +314,67 @@ export function getDefaultStoreOmniSlice(): Required<
     },
   ];
 
-  return { stocktakes, sopChecklists, deliveryOrders, vatInvoices, accountingPeriods };
+  const purchaseVatInvoices: ErpPurchaseVatInvoice[] = [
+    {
+      id: 'pvat_001',
+      serialNo: '1C26TCD',
+      invoiceNumber: '0004812',
+      cqtCode: 'M1-26-CDAT-992104B1',
+      invoiceDate: today,
+      period: curYm,
+      vendorName: 'Nông sản Cầu Đất Farm',
+      vendorTaxCode: '5801223344',
+      vendorAddress: 'Xã Xuân Trường, TP. Đà Lạt, Lâm Đồng',
+      sourcePoCode: 'RFQ-2026-001',
+      description: 'Hạt nhân Arabica Cầu Đất loại 1 (đã nhập kho DC)',
+      subtotalVnd: 26_851_852,
+      vatRatePct: 8,
+      vatAmountVnd: 2_148_148,
+      totalVnd: 29_000_000,
+      deductible: true,
+      status: 'verified',
+      paymentMethod: 'bank',
+      importSource: 'po_sync',
+      recordedBy: 'Kế toán Thuế NEXO',
+      note: 'Đã đối khớp 3 chiều PO – Phiếu nhập kho – Hóa đơn VAT đầu vào.',
+      createdAt: nowIso,
+    },
+    {
+      id: 'pvat_002',
+      serialNo: '1C26TBB',
+      invoiceNumber: '0001925',
+      cqtCode: 'M1-26-BBSG-441088C2',
+      invoiceDate: today,
+      period: curYm,
+      vendorName: 'Công ty TNHH Bao bì Nhựa Sài Gòn',
+      vendorTaxCode: '0314009876',
+      vendorAddress: 'KCN Vĩnh Lộc, Bình Chánh, TP.HCM',
+      description: 'Túi van 1 chiều 500g & Ly nhựa PP in logo',
+      subtotalVnd: 8_500_000,
+      vatRatePct: 8,
+      vatAmountVnd: 680_000,
+      totalVnd: 9_180_000,
+      deductible: true,
+      status: 'verified',
+      paymentMethod: 'bank',
+      importSource: 'xml_nd123',
+      recordedBy: 'Kế toán Thuế NEXO',
+      note: 'Nhập từ tệp XML hóa đơn điện tử NCC chuẩn NĐ123.',
+      createdAt: nowIso,
+    },
+  ];
+
+  const vatSettlements: ErpVatSettlementRecord[] = [];
+
+  return {
+    stocktakes,
+    sopChecklists,
+    deliveryOrders,
+    vatInvoices,
+    purchaseVatInvoices,
+    vatSettlements,
+    accountingPeriods,
+  };
 }
 
 export function hydrateStoreOmniState(raw: ErpSuiteState): ErpSuiteState {
@@ -317,6 +385,11 @@ export function hydrateStoreOmniState(raw: ErpSuiteState): ErpSuiteState {
     sopChecklists: Array.isArray(raw.sopChecklists) && raw.sopChecklists.length > 0 ? raw.sopChecklists : defaults.sopChecklists,
     deliveryOrders: Array.isArray(raw.deliveryOrders) && raw.deliveryOrders.length > 0 ? raw.deliveryOrders : defaults.deliveryOrders,
     vatInvoices: Array.isArray(raw.vatInvoices) && raw.vatInvoices.length > 0 ? raw.vatInvoices : defaults.vatInvoices,
+    purchaseVatInvoices:
+      Array.isArray(raw.purchaseVatInvoices) && raw.purchaseVatInvoices.length > 0
+        ? raw.purchaseVatInvoices
+        : defaults.purchaseVatInvoices,
+    vatSettlements: Array.isArray(raw.vatSettlements) ? raw.vatSettlements : defaults.vatSettlements,
     accountingPeriods:
       Array.isArray(raw.accountingPeriods) && raw.accountingPeriods.length > 0
         ? raw.accountingPeriods
@@ -415,25 +488,38 @@ export function registerErpStoreOmniRoutes(app: express.Express, deps: ErpRouter
 
     const body = req.body ?? {};
     let nextLines = [...cur.lines];
+    let matchedLine: (typeof nextLines)[number] | undefined;
 
     if (body.scanSku) {
       const q = clampStr(body.scanSku, 64).toLowerCase();
+      const catalogMatch = (state.productCatalog || []).find(
+        (p) =>
+          (p.barcode && p.barcode.toLowerCase() === q) ||
+          p.sku.toLowerCase() === q
+      );
+      const resolvedSku = catalogMatch ? catalogMatch.sku.toLowerCase() : q;
       const hitIdx = nextLines.findIndex(
-        (l) => l.sku.toLowerCase() === q || l.lotCode.toLowerCase() === q
+        (l) =>
+          l.sku.toLowerCase() === q ||
+          l.sku.toLowerCase() === resolvedSku ||
+          l.lotCode.toLowerCase() === q
       );
       if (hitIdx < 0) {
-        res.status(404).json({ error: `Không tìm thấy mã SKU/Lô "${q}" trong phiên kiểm kê này.` });
+        res.status(404).json({
+          error: `Không tìm thấy mã vạch / SKU / Lô "${body.scanSku}" trong phiên kiểm kê ${cur.code}.`,
+        });
         return;
       }
       const line = nextLines[hitIdx];
       const nextCount = clampNum(line.countedQty + clampNum(body.delta ?? 1, -1000, 10000), 0, 1_000_000);
       const diffQty = nextCount - line.systemQty;
-      nextLines[hitIdx] = {
+      matchedLine = {
         ...line,
         countedQty: nextCount,
         diffQty,
         varianceVnd: Math.round(diffQty * line.unitCostVnd),
       };
+      nextLines[hitIdx] = matchedLine;
     } else if (body.lotId && body.countedQty !== undefined) {
       const lotId = clampStr(body.lotId, 64);
       const countedQty = clampNum(body.countedQty, 0, 1_000_000);
@@ -485,7 +571,7 @@ export function registerErpStoreOmniRoutes(app: express.Express, deps: ErpRouter
 
     state.stocktakes = list.map((s, i) => (i === idx ? updated : s));
     saveFullState(state);
-    res.json({ ok: true, stocktake: updated, state });
+    res.json({ ok: true, stocktake: updated, matchedLine, state });
   });
 
   app.post('/api/erp/store-ops/stocktakes/:id/approve', (req, res) => {
@@ -1099,14 +1185,40 @@ export function registerErpStoreOmniRoutes(app: express.Express, deps: ErpRouter
     const totalVnd = subtotalVnd + vatAmountVnd;
 
     const existing = state.vatInvoices || [];
-    const serialNo = '1C26TKO';
+    const sourceDocCode = clampStr(body.sourceDocCode, 40) || undefined;
+    if (
+      sourceDocCode &&
+      existing.some((v) => v.sourceDocCode === sourceDocCode && v.status === 'issued')
+    ) {
+      res.status(400).json({
+        error: `Chứng từ ${sourceDocCode} đã được phát hành hóa đơn VAT trước đó. Vui lòng hủy hóa đơn cũ nếu cần xuất lại.`,
+      });
+      return;
+    }
+
+    const serialNo = clampStr(body.serialNo, 20) || '1C26TKO';
     const invoiceNumber = String(existing.length + 1).padStart(7, '0');
     const cqtCode = `M1-26-NEXO-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
     const actor = session.payload.fullName || 'Kế toán Thuế';
 
-    // Post VAT Output Tax Journal Entry (Nợ 131 / Có 3331)
-    let journalCode: string | undefined;
-    if (vatAmountVnd > 0) {
+    // Guard against double-posting VAT 3331 if linked SO already posted revenue+3331 on dispatch
+    const linkedSo = sourceDocCode
+      ? (state.salesOrders || []).find((s) => s.code === sourceDocCode)
+      : undefined;
+    const alreadyPosted3331 = Boolean(
+      linkedSo?.revenueJournalCode &&
+        (state.journalEntries || []).some(
+          (j) =>
+            j.code === linkedSo.revenueJournalCode &&
+            j.lines.some((l) => l.accountCode === '3331' && l.creditVnd > 0)
+        )
+    );
+
+    let journalCode: string | undefined = alreadyPosted3331
+      ? linkedSo?.revenueJournalCode
+      : undefined;
+
+    if (vatAmountVnd > 0 && !alreadyPosted3331) {
       journalCode = `BT-VAT-${String(state.journalEntries.length + 1).padStart(4, '0')}`;
       ensureGlAccount(state, '3331', 'Thuế GTGT đầu ra phải nộp', 'liability');
       ensureGlAccount(state, '131', 'Phải thu khách hàng', 'asset');
@@ -1137,10 +1249,12 @@ export function registerErpStoreOmniRoutes(app: express.Express, deps: ErpRouter
       cqtCode,
       issueDate,
       period: issueDate.slice(0, 7),
-      sourceDocCode: clampStr(body.sourceDocCode, 40) || undefined,
+      sourceDocCode,
       sourceType:
-        body.sourceType === 'sales_order' || body.sourceType === 'retail_pos'
-          ? body.sourceType
+        body.sourceType === 'sales_order' || body.sourceType === 'retail_pos' || linkedSo
+          ? linkedSo
+            ? 'sales_order'
+            : body.sourceType
           : 'manual',
       branchId,
       branchName: wh?.name || 'Kho Tổng Trung tâm (DC TP.HCM)',
@@ -1165,7 +1279,7 @@ export function registerErpStoreOmniRoutes(app: express.Express, deps: ErpRouter
       'omnichannel_tax',
       `${serialNo}-${invoiceNumber}`,
       actor,
-      `Phát hành HĐĐT VAT ${vatRatePct}% cho ${buyerName} (MST ${buyerTaxCode}) — Tổng ${totalVnd.toLocaleString('vi-VN')}đ.`
+      `Phát hành HĐĐT VAT ${vatRatePct}% cho ${buyerName} (MST ${buyerTaxCode}) — Tổng ${totalVnd.toLocaleString('vi-VN')}đ${alreadyPosted3331 ? ' (liên kết bút toán xuất kho, không trùng 3331)' : ''}.`
     );
     saveFullState(state);
     res.json({ ok: true, vatInvoice: inv, state });
@@ -1193,10 +1307,417 @@ export function registerErpStoreOmniRoutes(app: express.Express, deps: ErpRouter
       return;
     }
     const actor = session.payload.fullName || 'Kế toán trưởng';
+
+    // Reverse standalone BT-VAT journal entry if created directly by this invoice
+    if (cur.journalCode && cur.journalCode.startsWith('BT-VAT-') && cur.vatAmountVnd > 0) {
+      const revCode = `BT-HUY-VAT-${String(state.journalEntries.length + 1).padStart(4, '0')}`;
+      state.journalEntries = [
+        {
+          id: uid('je'),
+          code: revCode,
+          date: todayStr(),
+          reference: `${cur.serialNo}-${cur.invoiceNumber}`,
+          source: 'sales' as const,
+          description: `Bút toán đảo hủy HĐĐT VAT ${cur.serialNo}/${cur.invoiceNumber} (${cur.buyerName})`,
+          lines: [
+            { accountCode: '3331', accountName: 'Thuế GTGT đầu ra phải nộp', debitVnd: cur.vatAmountVnd, creditVnd: 0 },
+            { accountCode: '131', accountName: 'Phải thu khách hàng', debitVnd: 0, creditVnd: cur.vatAmountVnd },
+          ],
+          totalVnd: cur.vatAmountVnd,
+          createdBy: actor,
+          createdAt: new Date().toISOString(),
+        },
+        ...state.journalEntries,
+      ].slice(0, 500);
+    }
+
     const updated: ErpVatInvoice = { ...cur, status: 'cancelled' };
     state.vatInvoices = list.map((v, i) => (i === idx ? updated : v));
     appendLog(state, 'omnichannel_tax', `${cur.serialNo}-${cur.invoiceNumber}`, actor, `Hủy hóa đơn điện tử VAT cho ${cur.buyerName}.`);
     saveFullState(state);
     res.json({ ok: true, vatInvoice: updated, state });
+  });
+
+  // =========================================================================
+  // 6. INPUT PURCHASE VAT INVOICES (HÓA ĐƠN MUA HÀNG VAT ĐẦU VÀO — TK 1331)
+  // =========================================================================
+  app.post('/api/erp/omni/purchase-vat-invoices', (req, res) => {
+    const session = deps.requireMemberSession(req, res);
+    if (!session) return;
+    const body = req.body ?? {};
+    const state = readFullState();
+
+    const invoiceDate = clampStr(body.invoiceDate, 10) || todayStr();
+    if (isAccountingPeriodLocked(state, invoiceDate)) {
+      res.status(423).json({
+        error: `Kỳ kế toán ${invoiceDate.slice(0, 7)} đã khóa sổ. Không thể nhập hóa đơn đầu vào vào kỳ đã khóa.`,
+      });
+      return;
+    }
+
+    const serialNo = clampStr(body.serialNo, 24).toUpperCase() || '1C26TAA';
+    const invoiceNumber = clampStr(body.invoiceNumber, 24);
+    const vendorName = clampStr(body.vendorName, 140);
+    const vendorTaxCode = clampStr(body.vendorTaxCode, 24);
+    if (!invoiceNumber || !vendorName || !vendorTaxCode) {
+      res.status(400).json({
+        error: 'Vui lòng nhập đầy đủ Số hóa đơn, Tên Nhà cung cấp và Mã số thuế NCC.',
+      });
+      return;
+    }
+
+    const list = state.purchaseVatInvoices || [];
+    if (
+      list.some(
+        (x) =>
+          x.status !== 'cancelled' &&
+          x.serialNo.toUpperCase() === serialNo &&
+          x.invoiceNumber === invoiceNumber &&
+          x.vendorTaxCode === vendorTaxCode
+      )
+    ) {
+      res.status(400).json({
+        error: `Hóa đơn mua vào ${serialNo}/${invoiceNumber} (MST ${vendorTaxCode}) đã tồn tại trong bảng kê 1331.`,
+      });
+      return;
+    }
+
+    const subtotalVnd = clampNum(body.subtotalVnd, 0, 50_000_000_000);
+    const vatRateRaw = Number(body.vatRatePct);
+    const vatRatePct: 0 | 5 | 8 | 10 =
+      vatRateRaw === 0 || vatRateRaw === 5 || vatRateRaw === 8 || vatRateRaw === 10 ? vatRateRaw : 8;
+    const vatAmountVnd =
+      body.vatAmountVnd !== undefined && Number(body.vatAmountVnd) >= 0
+        ? Math.round(clampNum(body.vatAmountVnd, 0, 50_000_000_000))
+        : Math.round((subtotalVnd * vatRatePct) / 100);
+    const totalVnd = subtotalVnd + vatAmountVnd;
+    if (subtotalVnd <= 0) {
+      res.status(400).json({ error: 'Giá trị hàng hóa/dịch vụ trước thuế phải lớn hơn 0.' });
+      return;
+    }
+
+    const sourcePoCode = clampStr(body.sourcePoCode, 40) || undefined;
+    const linkedPo = sourcePoCode
+      ? (state.rfqs || []).find((r) => r.code === sourcePoCode || r.id === sourcePoCode)
+      : undefined;
+    const deductible = body.deductible !== false;
+    const paymentMethod: 'bank' | 'cash' = body.paymentMethod === 'cash' ? 'cash' : 'bank';
+    const actor = session.payload.fullName || 'Kế toán Thuế';
+
+    // Guard against duplicate 1331 GL posting if PO already posted Input VAT on GRN receipt
+    const poAlreadyPosted1331 = Boolean(
+      linkedPo &&
+        (state.journalEntries || []).some(
+          (j) =>
+            j.reference === linkedPo.code &&
+            j.lines.some((l) => l.accountCode === '1331' && l.debitVnd > 0)
+        )
+    );
+
+    let journalCode: string | undefined;
+    if (deductible && vatAmountVnd > 0 && !poAlreadyPosted1331) {
+      journalCode = `BT-1331-${String(state.journalEntries.length + 1).padStart(4, '0')}`;
+      ensureGlAccount(state, '1331', 'Thuế GTGT được khấu trừ', 'asset');
+      ensureGlAccount(state, '331', 'Phải trả cho người bán', 'liability');
+      state.journalEntries = [
+        {
+          id: uid('je'),
+          code: journalCode,
+          date: invoiceDate,
+          reference: `${serialNo}-${invoiceNumber}`,
+          source: 'purchase' as const,
+          description: `Ghi nhận thuế GTGT đầu vào được khấu trừ (${vatRatePct}%) — HĐ ${serialNo}/${invoiceNumber} (${vendorName})`,
+          lines: [
+            { accountCode: '1331', accountName: 'Thuế GTGT được khấu trừ', debitVnd: vatAmountVnd, creditVnd: 0 },
+            { accountCode: '331', accountName: 'Phải trả cho người bán', debitVnd: 0, creditVnd: vatAmountVnd },
+          ],
+          totalVnd: vatAmountVnd,
+          createdBy: actor,
+          createdAt: new Date().toISOString(),
+        },
+        ...state.journalEntries,
+      ].slice(0, 500);
+    }
+
+    const created: ErpPurchaseVatInvoice = {
+      id: uid('pvat'),
+      serialNo,
+      invoiceNumber,
+      cqtCode: clampStr(body.cqtCode, 48) || undefined,
+      invoiceDate,
+      period: invoiceDate.slice(0, 7),
+      vendorName,
+      vendorTaxCode,
+      vendorAddress: clampStr(body.vendorAddress, 220) || undefined,
+      sourcePoCode: linkedPo?.code || sourcePoCode,
+      sourcePoId: linkedPo?.id,
+      description: clampStr(body.description, 200) || (linkedPo ? `Mua hàng theo ${linkedPo.code}` : 'Hàng hóa, dịch vụ mua vào'),
+      subtotalVnd,
+      vatRatePct,
+      vatAmountVnd,
+      totalVnd,
+      deductible,
+      status: linkedPo ? 'verified' : body.status === 'verified' ? 'verified' : 'pending_match',
+      paymentMethod,
+      journalCode,
+      importSource:
+        body.importSource === 'xml_nd123' ||
+        body.importSource === 'excel' ||
+        body.importSource === 'po_sync'
+          ? body.importSource
+          : linkedPo
+            ? 'po_sync'
+            : 'manual',
+      recordedBy: actor,
+      note: clampStr(body.note, 240) || undefined,
+      createdAt: new Date().toISOString(),
+    };
+
+    state.purchaseVatInvoices = [created, ...list].slice(0, 500);
+    appendLog(
+      state,
+      'omnichannel_tax',
+      `${serialNo}-${invoiceNumber}`,
+      actor,
+      `Nhập HĐ VAT đầu vào ${serialNo}/${invoiceNumber} (${vendorName}) — VAT 1331: ${vatAmountVnd.toLocaleString('vi-VN')}đ.`
+    );
+    saveFullState(state);
+    res.json({ ok: true, purchaseVatInvoice: created, state });
+  });
+
+  app.post('/api/erp/omni/purchase-vat-invoices/bulk-import', (req, res) => {
+    const session = deps.requireMemberSession(req, res);
+    if (!session) return;
+    const rawItems = Array.isArray(req.body?.items) ? req.body.items : [];
+    if (rawItems.length === 0) {
+      res.status(400).json({ error: 'Không có dòng hóa đơn đầu vào hợp lệ để nhập.' });
+      return;
+    }
+    const state = readFullState();
+    const list = state.purchaseVatInvoices || [];
+    const actor = session.payload.fullName || 'Kế toán Thuế';
+    let importedCount = 0;
+    let skippedCount = 0;
+
+    for (const raw of rawItems.slice(0, 200)) {
+      const serialNo = clampStr(raw.serialNo, 24).toUpperCase() || '1C26TAA';
+      const invoiceNumber = clampStr(raw.invoiceNumber, 24);
+      const vendorName = clampStr(raw.vendorName, 140);
+      const vendorTaxCode = clampStr(raw.vendorTaxCode, 24) || '0000000000';
+      const subtotalVnd = clampNum(raw.subtotalVnd, 0, 50_000_000_000);
+      if (!invoiceNumber || !vendorName || subtotalVnd <= 0) {
+        skippedCount += 1;
+        continue;
+      }
+      if (
+        list.some(
+          (x) =>
+            x.status !== 'cancelled' &&
+            x.serialNo.toUpperCase() === serialNo &&
+            x.invoiceNumber === invoiceNumber &&
+            x.vendorTaxCode === vendorTaxCode
+        )
+      ) {
+        skippedCount += 1;
+        continue;
+      }
+      const invoiceDate = clampStr(raw.invoiceDate, 10) || todayStr();
+      const vatRateRaw = Number(raw.vatRatePct);
+      const vatRatePct: 0 | 5 | 8 | 10 =
+        vatRateRaw === 0 || vatRateRaw === 5 || vatRateRaw === 8 || vatRateRaw === 10 ? vatRateRaw : 8;
+      const vatAmountVnd =
+        raw.vatAmountVnd !== undefined && Number(raw.vatAmountVnd) >= 0
+          ? Math.round(clampNum(raw.vatAmountVnd, 0, 50_000_000_000))
+          : Math.round((subtotalVnd * vatRatePct) / 100);
+      const sourcePoCode = clampStr(raw.sourcePoCode, 40) || undefined;
+      const linkedPo = sourcePoCode
+        ? (state.rfqs || []).find((r) => r.code === sourcePoCode)
+        : undefined;
+
+      list.unshift({
+        id: uid('pvat'),
+        serialNo,
+        invoiceNumber,
+        cqtCode: clampStr(raw.cqtCode, 48) || undefined,
+        invoiceDate,
+        period: invoiceDate.slice(0, 7),
+        vendorName,
+        vendorTaxCode,
+        vendorAddress: clampStr(raw.vendorAddress, 220) || undefined,
+        sourcePoCode: linkedPo?.code || sourcePoCode,
+        sourcePoId: linkedPo?.id,
+        description: clampStr(raw.description, 200) || 'Hàng hóa dịch vụ mua vào',
+        subtotalVnd,
+        vatRatePct,
+        vatAmountVnd,
+        totalVnd: subtotalVnd + vatAmountVnd,
+        deductible: raw.deductible !== false,
+        status: linkedPo ? 'verified' : 'verified',
+        paymentMethod: raw.paymentMethod === 'cash' ? 'cash' : 'bank',
+        importSource: raw.importSource === 'xml_nd123' ? 'xml_nd123' : 'excel',
+        recordedBy: actor,
+        note: clampStr(raw.note, 200) || 'Nhập hàng loạt vào bảng kê 1331',
+        createdAt: new Date().toISOString(),
+      });
+      importedCount += 1;
+    }
+
+    state.purchaseVatInvoices = list.slice(0, 500);
+    appendLog(
+      state,
+      'omnichannel_tax',
+      'IMPORT-1331',
+      actor,
+      `Nhập hàng loạt ${importedCount} hóa đơn mua hàng VAT đầu vào (bỏ qua ${skippedCount} dòng trùng/lỗi).`
+    );
+    saveFullState(state);
+    res.json({ ok: true, importedCount, skippedCount, state });
+  });
+
+  app.patch('/api/erp/omni/purchase-vat-invoices/:id', (req, res) => {
+    const session = deps.requireMemberSession(req, res);
+    if (!session) return;
+    const body = req.body ?? {};
+    const state = readFullState();
+    const list = state.purchaseVatInvoices || [];
+    const target = list.find((x) => x.id === req.params.id);
+    if (!target) {
+      res.status(404).json({ error: 'Không tìm thấy hóa đơn VAT đầu vào.' });
+      return;
+    }
+    if (body.deductible !== undefined) target.deductible = Boolean(body.deductible);
+    if (
+      body.status === 'verified' ||
+      body.status === 'pending_match' ||
+      body.status === 'rejected' ||
+      body.status === 'cancelled'
+    ) {
+      target.status = body.status;
+    }
+    if (body.sourcePoCode !== undefined) {
+      const code = clampStr(body.sourcePoCode, 40) || undefined;
+      const po = code ? (state.rfqs || []).find((r) => r.code === code) : undefined;
+      target.sourcePoCode = po?.code || code;
+      target.sourcePoId = po?.id;
+    }
+    if (body.note !== undefined) target.note = clampStr(body.note, 240) || undefined;
+    state.purchaseVatInvoices = list;
+    saveFullState(state);
+    res.json({ ok: true, purchaseVatInvoice: target, state });
+  });
+
+  app.delete('/api/erp/omni/purchase-vat-invoices/:id', (req, res) => {
+    const session = deps.requireMemberSession(req, res);
+    if (!session) return;
+    const state = readFullState();
+    state.purchaseVatInvoices = (state.purchaseVatInvoices || []).filter(
+      (x) => x.id !== req.params.id
+    );
+    saveFullState(state);
+    res.json({ ok: true, state });
+  });
+
+  // =========================================================================
+  // 7. VAT TAX SETTLEMENT (QUYẾT TOÁN THUẾ GTGT 01/GTGT & KẾT CHUYỂN 3331/1331)
+  // =========================================================================
+  app.post('/api/erp/omni/vat-settlements', (req, res) => {
+    const session = deps.requireMemberSession(req, res);
+    if (!session) return;
+    const body = req.body ?? {};
+    const state = readFullState();
+    const period = clampStr(body.period, 7) || todayStr().slice(0, 7);
+    if (!/^\d{4}-\d{2}$/.test(period)) {
+      res.status(400).json({ error: 'Kỳ quyết toán thuế không hợp lệ (định dạng YYYY-MM).' });
+      return;
+    }
+    if (isAccountingPeriodLocked(state, `${period}-01`)) {
+      res.status(423).json({
+        error: `Kỳ kế toán ${period} đã khóa sổ. Không thể lập quyết toán mới cho kỳ đã khóa.`,
+      });
+      return;
+    }
+    const existingSettlements = state.vatSettlements || [];
+    if (existingSettlements.some((s) => s.period === period && s.status === 'settled')) {
+      res.status(400).json({
+        error: `Kỳ thuế ${period} đã được chốt quyết toán và kết chuyển khấu trừ 3331/1331 trước đó.`,
+      });
+      return;
+    }
+
+    const periodOutput = (state.vatInvoices || []).filter(
+      (v) => v.status === 'issued' && v.period === period
+    );
+    const outputBaseVnd = periodOutput.reduce((s, v) => s + (v.subtotalVnd || 0), 0);
+    const outputVat3331Vnd = periodOutput.reduce((s, v) => s + (v.vatAmountVnd || 0), 0);
+
+    const periodInput = (state.purchaseVatInvoices || []).filter(
+      (p) => p.period === period && p.deductible && p.status !== 'cancelled' && p.status !== 'rejected'
+    );
+    const inputBaseVnd = periodInput.reduce((s, p) => s + (p.subtotalVnd || 0), 0);
+    const inputVat1331Vnd = periodInput.reduce((s, p) => s + (p.vatAmountVnd || 0), 0);
+
+    const priorCarryForwardVnd = clampNum(body.priorCarryForwardVnd, 0, 50_000_000_000);
+    const totalDeductiblePool = inputVat1331Vnd + priorCarryForwardVnd;
+    const deductibleOffsetVnd = Math.min(outputVat3331Vnd, totalDeductiblePool);
+    const netPayableVatVnd = Math.max(0, outputVat3331Vnd - totalDeductiblePool);
+    const nextCarryForwardVnd = Math.max(0, totalDeductiblePool - outputVat3331Vnd);
+
+    const actor = session.payload.fullName || 'Kế toán trưởng';
+    let journalCode: string | undefined;
+
+    // Post official TT200 VAT Deduction Offset Journal (Nợ 3331 / Có 1331)
+    if (deductibleOffsetVnd > 0) {
+      journalCode = `BT-QTGTGT-${period.replace('-', '')}`;
+      ensureGlAccount(state, '3331', 'Thuế GTGT đầu ra phải nộp', 'liability');
+      ensureGlAccount(state, '1331', 'Thuế GTGT được khấu trừ', 'asset');
+      state.journalEntries = [
+        {
+          id: uid('je'),
+          code: journalCode,
+          date: todayStr(),
+          reference: `01/GTGT-${period}`,
+          source: 'manual' as const,
+          description: `Kết chuyển khấu trừ thuế GTGT đầu vào kỳ ${period} (Nợ 3331 / Có 1331) — Còn phải nộp: ${netPayableVatVnd.toLocaleString('vi-VN')}đ`,
+          lines: [
+            { accountCode: '3331', accountName: 'Thuế GTGT đầu ra phải nộp', debitVnd: deductibleOffsetVnd, creditVnd: 0 },
+            { accountCode: '1331', accountName: 'Thuế GTGT được khấu trừ', debitVnd: 0, creditVnd: deductibleOffsetVnd },
+          ],
+          totalVnd: deductibleOffsetVnd,
+          createdBy: actor,
+          createdAt: new Date().toISOString(),
+        },
+        ...state.journalEntries,
+      ].slice(0, 500);
+    }
+
+    const record: ErpVatSettlementRecord = {
+      id: uid('vatset'),
+      code: `QT-GTGT-${period}`,
+      period,
+      outputBaseVnd,
+      outputVat3331Vnd,
+      inputBaseVnd,
+      inputVat1331Vnd,
+      priorCarryForwardVnd,
+      deductibleOffsetVnd,
+      netPayableVatVnd,
+      nextCarryForwardVnd,
+      journalCode,
+      status: 'settled',
+      settledBy: actor,
+      settledAt: new Date().toISOString(),
+      note: clampStr(body.note, 240) || undefined,
+    };
+
+    state.vatSettlements = [record, ...existingSettlements].slice(0, 60);
+    appendLog(
+      state,
+      'omnichannel_tax',
+      record.code,
+      actor,
+      `Chốt quyết toán thuế GTGT kỳ ${period}: Đầu ra 3331 = ${outputVat3331Vnd.toLocaleString('vi-VN')}đ, Đầu vào 1331 = ${inputVat1331Vnd.toLocaleString('vi-VN')}đ, Khấu trừ = ${deductibleOffsetVnd.toLocaleString('vi-VN')}đ, Phải nộp [40] = ${netPayableVatVnd.toLocaleString('vi-VN')}đ.`
+    );
+    saveFullState(state);
+    res.json({ ok: true, settlement: record, state });
   });
 }

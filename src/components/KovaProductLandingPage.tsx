@@ -1,77 +1,69 @@
-import React, { lazy, useEffect, useMemo, useState } from 'react';
-import { motion } from 'motion/react';
+import React, { Suspense, lazy, useMemo, useRef, useState } from 'react';
+import { motion, useInView } from 'framer-motion';
 import {
   ArrowRight,
+  ArrowUpRight,
+  Building2,
   Check,
   CheckCircle2,
   ChevronDown,
-  ChevronRight,
-  CreditCard,
+  FileSpreadsheet,
   Globe,
-  Home,
   Layers,
+  Link2,
   Loader2,
   Mail,
-  MapPin,
   Menu,
-  MessageSquare,
-  Mic,
   Moon,
-  QrCode,
+  Network,
+  PackageCheck,
+  ReceiptText,
   ShieldCheck,
-  Sparkles,
+  ShoppingCart,
+  Store,
   Sun,
-  User,
   Users,
   X,
 } from 'lucide-react';
-import flagshipHeroImg from '../assets/images/nexo_flagship_hero_1797142264709.jpg';
-import type { PreviewSuiteKey } from './KovaSuiteLivePreview';
-import { LandingTrustStrip } from './LandingGrowthUpgradeSections';
-import {
-  LazyMountSection,
-  RevealBlock,
-  ScrollProgressRail,
-} from './ui/LazyRevealSection';
+import type { Language } from '../types';
 import { NexoBrandMark } from './ui/NexoBrandMark';
+import type { PreviewSuiteKey } from './KovaSuiteLivePreview';
 import {
   TrialSandboxProvisioningModal,
   type TrialSandboxProvisioningInfo,
 } from './TrialSandboxProvisioningModal';
-
-const LazyKovaSuiteLivePreview = lazy(() =>
-  import('./KovaSuiteLivePreview').then((m) => ({ default: m.KovaSuiteLivePreview }))
-);
-const LazyNexoTier1ShowcaseSection = lazy(() =>
-  import('./NexoTier1ShowcaseSection').then((m) => ({ default: m.NexoTier1ShowcaseSection }))
-);
-const LazyLandingGrowthUpgradeSections = lazy(() =>
-  import('./LandingGrowthUpgradeSections').then((m) => ({ default: m.LandingGrowthUpgradeSections }))
-);
-import type { Language, ThemeMode } from '../types';
 import {
   CASE_STUDIES_EN,
   FAQ_ITEMS_EN,
   PRICING_TIERS_EN,
   formatLandingVnd,
 } from '../data/landingShowcaseContent';
+import nexoHeroImg from '../assets/images/nexo_flagship_hero_1797142264709.jpg';
+import nexoWmsImg from '../assets/images/kova_omnichannel_operations_1796614118011.jpg';
+import nexoPosImg from '../assets/images/kova_mobile_smart_utilities_1796615248467.jpg';
+import nexoOrgImg from '../assets/images/kova_saas_hero_workspace_1796614117800.jpg';
+
+const LazyKovaSuiteLivePreview = lazy(() =>
+  import('./KovaSuiteLivePreview').then((m) => ({ default: m.KovaSuiteLivePreview }))
+);
 
 export interface KovaProductLandingPageProps {
   isAuthenticated: boolean;
   lang?: Language;
-  theme?: ThemeMode;
-  onChangeLang?: (next: Language) => void;
+  theme?: 'light' | 'dark';
+  onChangeLang?: (lang: Language) => void;
   onToggleTheme?: () => void;
   onOpenLogin: () => void;
   onOpenWiki?: () => void;
-  onOpenLegal?: (tab: 'terms' | 'privacy' | 'sla') => void;
+  onOpenLegal?: (doc: 'terms' | 'privacy' | 'sla') => void;
   onBackToApp?: () => void;
 }
 
 type PlanId = 'starter' | 'growth' | 'enterprise';
-type BillingCycle = 'monthly' | 'annual';
+type DeploymentType = 'saas' | 'tailored';
+type RoleShowcaseId = 'ceo' | 'sales' | 'purchasing' | 'warehouse' | 'accounting' | 'hr';
 
-const PILLAR_ITEMS: Array<{
+interface PillarItem {
   id: PreviewSuiteKey;
   code: string;
   labelVi: string;
@@ -80,90 +72,261 @@ const PILLAR_ITEMS: Array<{
   summaryEn: string;
   highlightsVi: string[];
   highlightsEn: string[];
-}> = [
+}
+
+const PILLAR_ITEMS: PillarItem[] = [
   {
     id: 'erpEnterprise',
     code: '01',
-    labelVi: 'ERP 360° & Tier-1 Pro',
-    labelEn: '360° ERP & Tier-1 Pro',
+    labelVi: 'ERP 360° & Điều hành CEO',
+    labelEn: '360° ERP & Executive Control',
     summaryVi:
-      'Kiểm soát chéo 8 đầu mối, 3-Way Match mua hàng, khóa ngân sách, khấu hao TSCĐ, No-Code Studio, Xưởng OEE & Open API.',
+      'Tổng Giám đốc nắm trọn bán hàng, mua hàng, tồn kho FEFO, công nợ 131/331, dòng tiền dự báo 90 ngày và sơ đồ tổ chức trên một màn hình.',
     summaryEn:
-      '8-point cross-audit, 3-Way Match procurement, budget guards, No-Code rules, shop-floor OEE, and Open REST APIs.',
-    highlightsVi: ['3-Way Match PO ↔ GRN ↔ VAT', 'Ngân sách phòng ban & Tỷ giá FX', 'No-Code Rules & Custom Fields'],
-    highlightsEn: ['3-Way Match PO ↔ GRN ↔ VAT', 'Hard-Block Budgets & FX Reval', 'No-Code Rules & Custom Fields'],
+      'General Directors see sales, purchasing, FEFO inventory, AR/AP, 90-day cashflow forecasts, and organization structure in one view.',
+    highlightsVi: ['Kiểm soát chéo 8 chiều', 'Liên thông chứng từ 1 chạm', 'Phê duyệt đa cấp có lịch sử'],
+    highlightsEn: ['8-point cross-audit', '1-click record drill-down', 'Multi-tier approvals with audit log'],
   },
   {
     id: 'posSupply',
     code: '02',
-    labelVi: 'POS Chuỗi, F&B & Kho 3PL',
-    labelEn: 'Chain POS, F&B & 3PL WMS',
+    labelVi: 'Kho WMS FEFO & POS Chuỗi',
+    labelEn: 'FEFO WMS & Chain POS',
     summaryVi:
-      'POS bán lẻ Endless Aisle, F&B đa trạm KDS + khóa món 86’d + Kiosk + Chốt ca Mù, kết nối thẳng kho 3PL đa chủ hàng & Wave FEFO.',
+      'Kiểm tồn thực tế trước khi xuất kho, chặn xuất lô hết hạn, tự tách Backorder phần thiếu và đồng bộ POS quầy bán hàng + F&B KDS tức thời.',
     summaryEn:
-      'Endless Aisle retail POS, F&B Multi-Station KDS + 86’d + Kiosk + Blind Cash Count synced to multi-owner 3PL WMS & FEFO waves.',
-    highlightsVi: ['Đa trạm KDS, 86’d & Self-Order Kiosk', 'Kho 3PL Đa chủ hàng & Cước lưu kho', 'Wave Picking FEFO & Days of Cover'],
-    highlightsEn: ['Multi-Station KDS, 86’d & Kiosk', 'Multi-Owner 3PL Stock & Billing', 'FEFO Wave Picking & Days of Cover'],
-  },
-  {
-    id: 'dms',
-    code: '03',
-    labelVi: 'DMS Thị trường & B2B Sỉ',
-    labelEn: 'Field DMS & B2B Dealers',
-    summaryVi:
-      'Quản trị tuyến viếng thăm GPS, chụp ảnh trưng bày, cổng đại lý tự đặt sỉ 24/7 theo bảng giá bậc thang & kiểm soát hạn mức nợ.',
-    summaryEn:
-      'GPS field routes, shelf execution audit, 24/7 B2B dealer self-ordering with tiered rebates, and live credit limits.',
-    highlightsVi: ['Check-in GPS & Tuyến T2–T7', 'Cổng Đặt sỉ B2B 24/7', 'Tự tính Rebate & Hoa hồng thực thu'],
-    highlightsEn: ['GPS Store Check-In & Routes', '24/7 B2B Wholesale Portal', 'Automated Rebates & Commissions'],
+      'Atomic pre-shipment stock verification, expired-lot blocking, automatic backorder splitting, and live retail POS + F&B KDS sync.',
+    highlightsVi: ['Nhập danh mục Excel 1 chạm', 'Mã vạch GS1-13 & Đa ĐVT', 'Đóng ca mù & Màn hình khách VietQR'],
+    highlightsEn: ['1-click Excel catalog import', 'GS1-13 barcodes & Multi-UOM', 'Blind shift close & VietQR display'],
   },
   {
     id: 'financeTax',
-    code: '04',
-    labelVi: 'Tài chính TT200 & HĐĐT',
-    labelEn: 'TT200 Finance & e-Invoice',
+    code: '03',
+    labelVi: 'Kế toán TT200 & Công nợ Thực tế',
+    labelEn: 'TT200 Accounting & Net AR/AP',
     summaryVi:
-      'Hạch toán kép chuẩn TT200, phát hành hóa đơn điện tử Nghị định 123, đối soát VietQR & sàn Shopee/TikTok/COD tự động về P&L.',
+      'Thu cọc / trả trước trước hoặc sau giao hàng, hạch toán 511/632/156/1331 đúng theo số lượng thực xuất – thực nhập và tự bù trừ AR 131 / AP 331.',
     summaryEn:
-      'Statutory TT200 ledger, Decree 123 VAT e-invoicing, and automated VietQR + Shopee/TikTok/COD settlement into branch P&L.',
-    highlightsVi: ['Sổ cái TT200 & Khóa kỳ kế toán', 'HĐĐT Nghị định 123 & VietQR', 'P&L chi tiết từng chi nhánh & sàn'],
-    highlightsEn: ['TT200 Ledger & Period Locks', 'Decree 123 VAT & VietQR', 'Branch & Marketplace Net P&L'],
+      'Track deposits before or after delivery, post 511/632/156/1331 strictly on actual quantities, and auto-net AR 131 / AP 331.',
+    highlightsVi: ['Đối khớp 3 chiều (PO–GRN–AP)', '0 trùng lặp bút toán sổ cái', 'Phát hành HĐĐT chuẩn NĐ123'],
+    highlightsEn: ['3-Way Match (PO–GRN–AP)', 'Zero duplicate GL journals', 'Decree 123 VAT e-invoicing'],
   },
   {
     id: 'crm',
-    code: '05',
-    labelVi: 'CRM Bán hàng & Chăm sóc',
-    labelEn: 'Omnichannel Sales CRM',
+    code: '04',
+    labelVi: 'CRM Đa kênh & Ký Báo giá',
+    labelEn: 'Omnichannel CRM & E-Quotes',
     summaryVi:
-      'Chia lead tự động, quản trị phễu cơ hội, báo giá ký số online, kịch bản chăm sóc Zalo/Email và phân tích ROI quảng cáo.',
+      'Gom khách từ Zalo, Facebook, Tổng đài VoIP, tự chia số chống trùng, ký báo giá SHA-256 online và tự chuyển thẳng thành Đơn hàng SO.',
     summaryEn:
-      'Automated lead routing, deal pipeline, digital quote e-signing, retention automation, and campaign ROI tracking.',
-    highlightsVi: ['Chống trùng số & Chia lead tự động', 'Báo giá Online & Ký tay SHA-256', 'Tự động hóa chăm sóc & CSAT'],
-    highlightsEn: ['Zero-Duplicate Lead Routing', 'Online Quotes & SHA-256 e-Sign', 'Automated Retention & CSAT'],
+      'Unify Zalo, Facebook, and VoIP leads with deduplication, SHA-256 online quote signing, and instant SO conversion.',
+    highlightsVi: ['Chấm điểm khách nóng', 'Ký hợp đồng điện tử online', 'Cảnh báo tái mua theo RFM'],
+    highlightsEn: ['Automated lead scoring', 'Online SHA-256 contract signing', 'RFM repeat-purchase radar'],
+  },
+  {
+    id: 'dms',
+    code: '05',
+    labelVi: 'DMS Thị trường & Đại lý Sỉ',
+    labelEn: 'Field DMS & B2B Dealers',
+    summaryVi:
+      'Giám sát tuyến T2–T7 bằng GPS chống giả lập, chụp ảnh trưng bày kệ hàng, khóa trần công nợ đại lý và mở cổng đặt sỉ B2B 24/7.',
+    summaryEn:
+      'Anti-spoofing GPS visit logs, timestamped shelf audits, automatic dealer credit locks, and a 24/7 B2B ordering portal.',
+    highlightsVi: ['Tuyến GPS & Ảnh trưng bày', 'Bảng giá bậc thang & Rebate', 'Cổng đại lý tự đặt hàng'],
+    highlightsEn: ['GPS routes & shelf photos', 'Tiered pricing & rebates', '24/7 dealer self-ordering'],
   },
   {
     id: 'workspace',
     code: '06',
-    labelVi: 'Nội bộ HRM, OKR & Ca làm',
-    labelEn: 'Internal HRM, OKRs & Shifts',
+    labelVi: 'Nhân sự, Org Chart & Nội bộ',
+    labelEn: 'HRM, Org Chart & Workspace',
     summaryVi:
-      'Chấm công ca làm việc chống trùng lịch, bảng lương gắn KPI/hoa hồng, OKR phòng ban, duyệt nghỉ phép và kho tài liệu Wiki.',
+      'Bấm tên bất kỳ nhân sự nào để mở Hồ sơ & Sơ đồ tổ chức trực quan; tích hợp Nghỉ phép, Thảo luận, Sự kiện, Học tập LMS, Wiki và Bảng lương.',
     summaryEn:
-      'Conflict-free shift planning, KPI-linked payroll, departmental OKRs, leave approvals, and internal Wiki & LMS.',
-    highlightsVi: ['Xếp ca đa chi nhánh & QR chấm công', 'KPI/OKR & Bảng lương minh bạch', 'Thảo luận nội bộ & Họp Video'],
-    highlightsEn: ['Multi-Branch Shifts & QR Attendance', 'Transparent KPI Payroll & OKRs', 'Internal Chat & Video Meetings'],
+      'Click any employee name to inspect their HR profile and interactive Org Chart, alongside Leave, Discussions, Events, LMS, Wiki, and Payroll.',
+    highlightsVi: ['Sơ đồ tổ chức trực quan', 'Nghỉ phép, LMS, Wiki & Thảo luận', 'Chấm công QR động & Tính lương'],
+    highlightsEn: ['Interactive Org Chart', 'Leave, LMS, Wiki & Discussions', 'Rotating QR attendance & Payroll'],
   },
   {
     id: 'servicePortals',
     code: '07',
-    labelVi: 'Dịch vụ, Dự án & 10 Cổng',
-    labelEn: 'Services, Projects & Portals',
+    labelVi: 'Dịch vụ Hậu mãi & 10 Cổng Web',
+    labelEn: 'After-Sales & 10 Web Portals',
     summaryVi:
-      'Hợp đồng thu phí định kỳ (MRR), lãi lỗ & chấm công theo dự án, bảo trì thiết bị định kỳ và 10 cổng khách hàng tự phục vụ.',
+      'Gửi link không cần cài app cho khách đặt hàng, tra cứu đơn & công nợ, ký báo giá, đặt lịch, theo dõi bảo hành và đánh giá CSAT.',
     summaryEn:
-      'Recurring B2B subscription billing, project profitability & timesheets, preventive maintenance, and 10 self-service portals.',
-    highlightsVi: ['Hợp đồng định kỳ Tháng/Quý/Năm', 'Lãi lỗ & Giờ công từng Dự án', '10 Cổng trực tuyến thương hiệu riêng'],
-    highlightsEn: ['Recurring Contract Billing', 'Live Project P&L & Timesheets', '10 Branded Client Portals'],
+      'Share zero-install web portals for quick ordering, order/balance lookup, e-signing, booking, warranty tracking, and CSAT.',
+    highlightsVi: ['10 cổng mang thương hiệu riêng', 'Mã VietQR động khớp thanh toán', 'Quản lý thẻ liệu trình & Bảo hành'],
+    highlightsEn: ['10 branded self-service portals', 'Dynamic VietQR reconciliation', 'Session cards & serial warranty'],
+  },
+];
+
+interface RoleShowcaseItem {
+  id: RoleShowcaseId;
+  roleVi: string;
+  roleEn: string;
+  scopeVi: string;
+  scopeEn: string;
+  headlineVi: string;
+  headlineEn: string;
+  modulesVi: string[];
+  modulesEn: string[];
+  directLinksVi: string[];
+  directLinksEn: string[];
+  guardrailVi: string;
+  guardrailEn: string;
+}
+
+const ROLE_SHOWCASES: RoleShowcaseItem[] = [
+  {
+    id: 'ceo',
+    roleVi: 'Tổng Giám đốc',
+    roleEn: 'General Director',
+    scopeVi: 'Toàn quyền mọi phân hệ',
+    scopeEn: 'Full cross-module visibility',
+    headlineVi: 'Xem trực tiếp Bán hàng, Mua hàng, Kho, Tài chính, Nhân sự và phê duyệt 1 chạm.',
+    headlineEn: 'Direct oversight across Sales, Purchasing, Warehouse, Finance, HR, and 1-tap approvals.',
+    modulesVi: [
+      'Bàn làm việc 360° & Báo cáo P&L theo ngày',
+      'Xem toàn bộ Đơn bán (SO), Đơn mua (PO), Công nợ 131/331',
+      'Phê duyệt đa cấp, Ký số SHA-256 & Sơ đồ tổ chức',
+      'Nghỉ phép, Thảo luận, Sự kiện, Học tập & Kho kiến thức',
+    ],
+    modulesEn: [
+      '360° Executive Cockpit & Daily P&L statements',
+      'Full drill-down into all SOs, POs, AR 131 & AP 331',
+      'Multi-tier Approvals, SHA-256 E-Sign & Org Chart',
+      'Leave, Discussions, Events, LMS & Company Wiki',
+    ],
+    directLinksVi: ['Mở thẳng mọi SO / PO', 'Xem sổ quỹ & Công nợ', 'Bấm tên mở Hồ sơ & Org Chart'],
+    directLinksEn: ['Open any SO / PO directly', 'Inspect Cashbook & AR/AP', 'Click names for HR Org Chart'],
+    guardrailVi: 'Tự động cảnh báo đơn vượt hạn mức, tồn kho âm, lô cận hạn và chênh lệch đối khớp 3 chiều.',
+    guardrailEn: 'Instant alerts for credit breaches, short stock, expiring lots, and 3-way match variances.',
+  },
+  {
+    id: 'sales',
+    roleVi: 'Kinh doanh & CRM',
+    roleEn: 'Sales & CRM',
+    scopeVi: 'Bán hàng · Báo giá · Đại lý',
+    scopeEn: 'Orders · Quotes · Dealers',
+    headlineVi: 'Lên đơn SO nhanh, thu cọc 30%/50%/100% và theo dõi trạng thái xuất kho theo thời gian thực.',
+    headlineEn: 'Create SOs rapidly, collect 30%/50%/100% deposits, and track warehouse dispatch live.',
+    modulesVi: [
+      'Phễu CRM 360°, chia số tự động & báo giá ký online',
+      'Đơn bán hàng SO đa ĐVT, bảng giá tầng & chiết khấu',
+      'Thu tiền cọc / thanh toán trước qua VietQR động',
+      'Tuyến thị trường DMS GPS & Cổng đại lý B2B',
+    ],
+    modulesEn: [
+      'CRM 360° pipeline, auto-routing & e-sign quotes',
+      'Multi-UOM sales orders, tiered pricing & rebates',
+      'Prepayment & deposit capture via dynamic VietQR',
+      'Field DMS GPS routes & B2B dealer portal',
+    ],
+    directLinksVi: ['Xem tồn khả dụng trước khi chốt', 'Mở phiếu xuất kho từ SO', 'Theo dõi AR 131 theo khách'],
+    directLinksEn: ['Check available stock live', 'Open dispatch slip from SO', 'Track customer AR 131'],
+    guardrailVi: 'Ẩn giá vốn theo phân quyền; tự khóa đơn khi đại lý vượt trần công nợ được cấp.',
+    guardrailEn: 'Cost prices hidden by role; automatic order hold when dealer exceeds credit limit.',
+  },
+  {
+    id: 'purchasing',
+    roleVi: 'Mua hàng & NCC',
+    roleEn: 'Purchasing & Vendors',
+    scopeVi: 'Đề xuất mua · PO · Tạm ứng NCC',
+    scopeEn: 'Requisitions · PO · Vendor Deposits',
+    headlineVi: 'Tạo PO từ cảnh báo thiếu hàng, quản lý tạm ứng nhà cung cấp và đối chiếu thực nhập.',
+    headlineEn: 'Raise POs from stockout alerts, manage vendor prepayments, and verify actual receipts.',
+    modulesVi: [
+      'Đề xuất mua hàng PR & Đơn mua hàng PO đa kho',
+      'Ghi nhận tiền cọc / trả trước cho nhà cung cấp',
+      'So sánh báo giá NCC & Phân bổ chi phí mua (Landed Cost)',
+      'Theo dõi tiến độ nhập kho từng đợt & Backorder PO',
+    ],
+    modulesEn: [
+      'Purchase requisitions & multi-warehouse POs',
+      'Vendor deposit & advance payment tracking',
+      'Vendor quote comparison & Landed Cost allocation',
+      'Partial GRN tracking & PO backorder status',
+    ],
+    directLinksVi: ['Mở thẳng Phiếu nhập GRN từ PO', 'Xem công nợ Phải trả AP 331', 'Đối khớp 3 chiều PO–GRN–Hóa đơn'],
+    directLinksEn: ['Open GRN slip from PO', 'Inspect AP 331 payables', '3-Way Match PO–GRN–Bill'],
+    guardrailVi: 'Chỉ thanh toán phần còn lại sau khi kho xác nhận thực nhập và tự bù trừ khoản đã tạm ứng.',
+    guardrailEn: 'Remaining payable calculates strictly on received qty minus prior vendor prepayments.',
+  },
+  {
+    id: 'warehouse',
+    roleVi: 'Kho vận WMS',
+    roleEn: 'Warehouse WMS',
+    scopeVi: 'Nhập xuất · FEFO · Kiểm kê',
+    scopeEn: 'Receiving · FEFO · Stocktakes',
+    headlineVi: 'Quét mã vạch xuất nhập kho theo lô FEFO, kiểm tồn tự động và tách đơn thiếu không sai lệch.',
+    headlineEn: 'Scan barcodes for FEFO lot dispatch, verify stock atomically, and split short orders cleanly.',
+    modulesVi: [
+      'Phiếu xuất kho SO & Phiếu nhập kho PO theo thực tế',
+      'Quản lý Lô / Hạn sử dụng (FEFO), mã GS1-13 & đa ĐVT',
+      'Nhập danh mục hàng loạt bằng file Excel chuẩn kiểm lỗi',
+      'Điều chuyển liên kho 2 chiều, đóng gói & kiểm kê định kỳ',
+    ],
+    modulesEn: [
+      'Actual-quantity SO dispatch & PO receiving slips',
+      'FEFO lot/expiry control, GS1-13 barcodes & Multi-UOM',
+      'Bulk Excel SKU & stock import with schema checks',
+      'Two-way branch transfers, scan-to-pack & cycle counts',
+    ],
+    directLinksVi: ['Mở đơn SO / PO gốc từ phiếu kho', 'Tra lịch sử thẻ kho theo mã lô', 'In tem mã vạch & phiếu giao'],
+    directLinksEn: ['Open source SO / PO from slip', 'Trace stock card by lot code', 'Print barcode & handover slips'],
+    guardrailVi: 'Chặn tuyệt đối xuất vượt tồn thực tế hoặc lô đã hết hạn; tự động sinh Backorder cho phần giao sau.',
+    guardrailEn: 'Hard-blocks overshipping or expired lots; auto-generates backorders for remaining qty.',
+  },
+  {
+    id: 'accounting',
+    roleVi: 'Kế toán & Tài chính',
+    roleEn: 'Accounting & Finance',
+    scopeVi: 'Sổ cái TT200 · AR/AP · HĐĐT',
+    scopeEn: 'TT200 Ledger · AR/AP · E-Invoice',
+    headlineVi: 'Tự động sinh bút toán chuẩn TT200 từ thực xuất/thực nhập, tự bù trừ cọc và chốt kỳ không lệch.',
+    headlineEn: 'Auto-post TT200 journals from actual stock moves, auto-net deposits, and close periods cleanly.',
+    modulesVi: [
+      'Tự hạch toán Doanh thu 511/3331 & Giá vốn 632/156 khi thực xuất',
+      'Tự hạch toán Hàng nhập 156/1331/331 khi thực nhập kho',
+      'Quản lý Công nợ AR 131 / AP 331, tự bù trừ cọc & báo hoàn thừa',
+      'Phát hành HĐĐT chuẩn NĐ123, đối soát ngân hàng & chốt kỳ',
+    ],
+    modulesEn: [
+      'Auto Revenue 511/3331 & COGS 632/156 on actual dispatch',
+      'Auto Inventory 156 + VAT 1331 / AP 331 on actual receipt',
+      'AR 131 & AP 331 ledgers with deposit netting & credit alerts',
+      'Decree 123 VAT e-invoicing, bank match & period close',
+    ],
+    directLinksVi: ['Bấm bút toán mở ngay SO / PO / Kho', 'Xem lịch sử cọc & thanh toán từng đợt', 'Xuất sổ cái Excel kiểm toán'],
+    directLinksEn: ['Click journal to open SO / PO / GRN', 'Audit installment & deposit trail', 'Export audit-ready Excel ledger'],
+    guardrailVi: 'Kiểm tra chống trùng lặp bút toán trên mọi chứng từ; cảnh báo ngay nếu tiền cọc vượt giá trị thực giao.',
+    guardrailEn: 'Idempotent journal locking prevents duplicate GL entries and flags overpaid credits instantly.',
+  },
+  {
+    id: 'hr',
+    roleVi: 'Nhân sự & Nội bộ',
+    roleEn: 'HR & Workplace',
+    scopeVi: 'Hồ sơ · Org Chart · LMS · Nghỉ phép',
+    scopeEn: 'Profiles · Org Chart · LMS · Leave',
+    headlineVi: 'Quản trị hồ sơ nhân sự, sơ đồ tổ chức trực quan và toàn bộ ứng dụng làm việc chung toàn công ty.',
+    headlineEn: 'Run employee profiles, interactive Org Charts, and company-wide collaboration apps in one place.',
+    modulesVi: [
+      'Hồ sơ nhân sự chi tiết & Sơ đồ tổ chức (Org Chart) bấm trực tiếp',
+      'Đơn nghỉ phép, chấm công QR động, lịch ca & tính lương tự động',
+      'Thảo luận nội bộ, Sự kiện công ty, Học tập (LMS) & Wiki SOP',
+      'Ký số tài liệu nội bộ SHA-256 & Luồng phê duyệt đa cấp',
+    ],
+    modulesEn: [
+      'Employee profiles & clickable interactive Org Chart',
+      'Leave requests, rotating QR attendance, shifts & payroll',
+      'Internal Discussions, Company Events, LMS & SOP Wiki',
+      'Internal SHA-256 e-signing & multi-tier approval flows',
+    ],
+    directLinksVi: ['Bấm tên nhân sự mở Hồ sơ từ mọi trang', 'Xem tuyến báo cáo & đồng đội', 'Mở đơn nghỉ phép & phiếu lương'],
+    directLinksEn: ['Click any name for HR profile', 'Inspect manager & team tree', 'Open leave slips & payslips'],
+    guardrailVi: 'Phân quyền chặt thông tin lương và hồ sơ nhạy cảm; nhân viên tự tra cứu phép năm và SOP mọi lúc.',
+    guardrailEn: 'Sensitive salary records locked by HR role; employees self-serve leave balances and SOPs.',
   },
 ];
 
@@ -171,108 +334,171 @@ const PRICING_TIERS_VI = [
   {
     id: 'starter' as PlanId,
     name: 'NEXO Starter',
-    badge: 'Khởi đầu chuẩn hóa',
-    tagline: 'Dành cho cửa hàng, đội sales & doanh nghiệp tăng trưởng đến 10 nhân sự.',
-    monthlyPriceVnd: 1_990_000,
-    annualMonthlyPriceVnd: 1_590_000,
-    userRange: 'Bao gồm 10 tài khoản · 1–2 chi nhánh',
-    highlighted: false,
+    badge: 'Khởi động chuẩn',
+    tagline: 'Dành cho cửa hàng và đội ngũ kinh doanh chuẩn hóa đơn hàng, POS, kho và công nợ cơ bản.',
+    monthlyPriceVnd: 610000,
+    annualMonthlyPriceVnd: 490000,
+    userRange: 'Tối đa 10 người dùng · 1 chi nhánh',
     cta: 'Dùng thử Starter 14 ngày',
     features: [
-      'CRM Bán hàng, Báo giá Online & Chăm sóc khách hàng',
-      'POS Bán lẻ / F&B cơ bản & Kho hàng theo lô HSD',
-      'Sổ quỹ Thu chi, Công nợ AR/AP & VietQR tự động',
-      '5 Cổng khách hàng trực tuyến & Ứng dụng PWA',
-      'Sao lưu dữ liệu tự động hằng ngày trên nexoerp.asia',
+      'Dashboard theo vai trò & ứng dụng chung (Nghỉ phép, Thảo luận, Sự kiện, Phê duyệt)',
+      'POS quét mã vạch, màn hình khách VietQR & Nhập danh mục bằng file Excel',
+      'Đơn bán hàng SO, thu cọc trước/sau & kiểm tồn thực tế trước khi xuất kho',
+      'Kho đa ĐVT, sổ quỹ thu chi và công nợ phải thu/phải trả cơ bản',
+      '4 cổng khách hàng: đặt hàng nhanh, đặt lịch, danh thiếp số & form tư vấn',
     ],
   },
   {
     id: 'growth' as PlanId,
     name: 'NEXO Growth',
     badge: 'Phổ biến nhất',
-    tagline: 'Dành cho chuỗi bán lẻ, F&B đa chi nhánh, nhà phân phối DMS & kho vận chuyên sâu.',
-    monthlyPriceVnd: 4_990_000,
-    annualMonthlyPriceVnd: 3_990_000,
-    userRange: 'Bao gồm 35 tài khoản · Tối đa 10 chi nhánh',
     highlighted: true,
+    tagline: 'Trọn bộ ERP khép kín O2C – P2P, kho FEFO đa chi nhánh, POS chuỗi, DMS và Kế toán TT200.',
+    monthlyPriceVnd: 1590000,
+    annualMonthlyPriceVnd: 1290000,
+    userRange: 'Tối đa 35 người dùng · 5 chi nhánh / kho',
     cta: 'Dùng thử Growth 14 ngày',
     features: [
-      'Toàn bộ NEXO Starter + POS Chuỗi Pro (KDS, 86’d, Kiosk, Chốt ca Mù)',
-      'Kho WMS theo Ô kệ Bin, Wave Picking FEFO & Days of Cover',
-      'Field DMS Tuyến GPS & Cổng Đặt sỉ B2B 24/7',
-      'Sổ cái TT200, HĐĐT Nghị định 123 & P&L theo Chi nhánh',
-      'Đối soát Sàn Shopee/TikTok/COD, 3-Way Match & Ngân sách phòng ban',
-      'Triển khai chuẩn 14 ngày & Đào tạo theo vai trò',
+      'Khép kín O2C & P2P: cọc/trả trước tự bù trừ AR 131 / AP 331 đúng theo thực xuất – thực nhập',
+      'Kho WMS FEFO theo lô/HSD, kiểm tồn tức thì, tự tách Backorder & đối khớp 3 chiều',
+      'Liên thông link trực tiếp SO, PO, Phiếu kho, Công nợ, Hồ sơ nhân sự & Sơ đồ tổ chức',
+      'Đầy đủ CRM 360°, DMS tuyến GPS, OKR, LMS, Wiki, Ký số SHA-256 & Phê duyệt đa cấp',
+      'Báo cáo P&L theo ngày, Kế toán TT200, HĐĐT chuẩn NĐ123 & đủ 10 cổng khách hàng',
     ],
   },
   {
     id: 'enterprise' as PlanId,
     name: 'NEXO Enterprise',
-    badge: 'Dedicated · On-Premise',
-    tagline: 'Dành cho chuỗi lớn, kho 3PL đa chủ hàng, nhà máy MRP II & tập đoàn đa pháp nhân.',
-    monthlyPriceVnd: 11_900_000,
-    annualMonthlyPriceVnd: 9_500_000,
-    userRange: 'Không giới hạn chi nhánh · Hạ tầng riêng',
-    highlighted: false,
-    cta: 'Tư vấn Kiến trúc Enterprise',
+    badge: 'Doanh nghiệp lớn',
+    tagline: 'Dành cho chuỗi bán lẻ, nhà phân phối và doanh nghiệp nhiều pháp nhân cần triển khai chuyên sâu.',
+    monthlyPriceVnd: 3690000,
+    annualMonthlyPriceVnd: 2990000,
+    userRange: 'Không giới hạn người dùng & chi nhánh',
+    cta: 'Đăng ký tư vấn Enterprise',
     features: [
-      'Toàn bộ NEXO Growth + Trọn bộ 6 phân hệ Tier-1 ERP Pro',
-      'Kho 3PL Đa chủ hàng + Tự động xuất cước lưu kho cuối tháng',
-      'No-Code Workflow Studio, Custom Fields & Open REST API / Webhooks',
-      'Sản xuất MRP II, Màn hình Xưởng OEE & Hợp đồng Định kỳ MRR',
-      'Cụm Dedicated Private Cloud hoặc On-Premise · SLA 99,95%',
-      'Kỹ sư giải pháp & Kế toán triển khai đồng hành riêng',
+      'Toàn quyền điều hành CEO 360° trên mọi phân hệ không giới hạn nhân sự & kho bãi',
+      'Sản xuất MRP/BOM, Kiểm định QC, Phân bổ Landed Cost, Rebate & Hàng rào kiểm soát rủi ro',
+      'Tên miền riêng, API/Webhook mở kết nối ngân hàng, HĐĐT, vận chuyển & sàn TMĐT',
+      'Kỹ sư triển khai 1:1 hỗ trợ chuyển dữ liệu Excel, phân quyền & đào tạo đội ngũ',
+      'Cam kết SLA 99.95%, nhật ký kiểm toán đầy đủ & sao lưu mã hóa hằng ngày',
     ],
   },
 ];
 
 const CASE_STUDIES_VI = [
   {
-    company: 'Chuỗi F&B & Cà phê Phố Mới (14 cơ sở)',
-    metric: '-82% sai lệch nguyên liệu',
+    metric: 'Tiết kiệm 24 tr/tháng',
+    metricNote: 'Rút ngắn chốt sổ cuối tháng từ 5 ngày xuống 1 ngày khi hợp nhất O2C – P2P – Kho',
+    company: 'Cà phê Rang xay & Phân phối Nam Việt · TP.HCM',
     quote:
-      'Từ ngày chuyển sang NEXO với Đa trạm KDS, khóa món 86’d đồng bộ và Chốt ca Mù, giờ cao điểm không còn rối đơn và thất thoát quầy gần như về 0.',
-    author: 'Giám đốc Vận hành · TP.HCM',
+      'Trước đây tiền cọc khách sỉ, xuất kho nhiều đợt theo hạn sử dụng và tạm ứng nhà cung cấp phải theo dõi bằng 4 file bảng tính riêng. Từ khi chạy NEXO, kho xuất đến đâu hệ thống kiểm tồn FEFO, ghi nhận doanh thu – giá vốn thực xuất và tự bù trừ tiền cọc vào công nợ 131 ngay lập tức.',
+    author: 'Ông Lê Hoàng Tuấn — Giám đốc Vận hành',
   },
   {
-    company: 'TNHH Phân phối FMCG & Kho 3PL Nam Việt',
-    metric: 'Chốt sổ tháng trong 1 buổi',
+    metric: '+42% doanh số tái mua',
+    metricNote: 'Độ phủ tuyến 18 sales thị trường đạt 94% mỗi tuần sau 90 ngày triển khai',
+    company: 'Tập đoàn Thương mại An Phát · Hà Nội',
     quote:
-      'Kho 3PL tách biệt tồn từng chủ hàng, nhặt Wave FEFO bằng mã vạch và 3-Way Match hóa đơn giúp kế toán tiết kiệm 4 ngày ghép Excel mỗi cuối tháng.',
-    author: 'Kế toán trưởng · Bình Dương',
+      'Mỗi bộ phận đăng nhập vào đúng màn hình công việc của mình: kinh doanh xem phễu và hạn mức đại lý, kho quét mã lô FEFO, còn Tổng Giám đốc bấm trực tiếp từ cảnh báo vào thẳng đơn SO, PO hay hồ sơ nhân sự trên sơ đồ tổ chức chỉ trong một chạm.',
+    author: 'Ông Nguyễn Minh Khang — Giám đốc Kinh doanh',
   },
   {
-    company: 'Hệ thống Bán lẻ Thời trang & Phụ kiện V-Line',
-    metric: '+28% đơn giữ chân tại quầy',
+    metric: 'Giảm 68% chênh lệch kho',
+    metricNote: 'Đồng bộ 6 điểm bán POS, kho trung tâm và kế toán TT200 trong cùng một dữ liệu',
+    company: 'Chuỗi Bán lẻ & F&B Thảo Mộc · Đà Nẵng',
     quote:
-      'Nhờ Endless Aisle nhìn tồn Size/Màu toàn chuỗi và tự đối soát Shopee/TikTok về chung P&L, chủ chuỗi thấy rõ lãi ròng từng cửa hàng ngay trong ngày.',
-    author: 'Nhà sáng lập · Hà Nội',
+      'Chúng tôi nhập 1.200 mã sản phẩm từ file Excel trong vài phút, nối quầy POS với kho tổng và cho kế toán đối khớp 3 chiều tự động mỗi khi nhập hàng. Đóng ca cuối ngày và xuất hóa đơn NĐ123 giờ hoàn tất trước khi cửa hàng khóa cửa.',
+    author: 'Bà Trần Thu Hà — Giám đốc Tài chính',
   },
 ];
 
 const FAQ_ITEMS_VI = [
   {
-    q: 'NEXO có nhiều phân hệ Tier-1 như vậy thì nhân viên mới có bị rối không?',
-    a: 'Không. NEXO ẩn/hiện phân hệ theo đúng vai trò công việc (Thu ngân, Thủ kho, Sales DMS, Kế toán, Quản lý). Mỗi nhân viên chỉ nhìn thấy đúng màn hình việc hằng ngày của mình và làm quen trong 30 phút.',
+    q: 'NEXO xử lý tiền cọc, giao hàng nhiều đợt và hạch toán thực xuất – thực nhập như thế nào?',
+    a: 'Khách hàng hoặc nhà cung cấp có thể thanh toán cọc (30%, 50%, 100%) trước hoặc sau giao hàng. Trước khi xuất kho, hệ thống tự kiểm tra tồn vật lý và hạn sử dụng FEFO, chỉ ghi nhận doanh thu (511/3331), giá vốn (632/156) hoặc hàng nhập (156/1331) theo đúng số lượng thực xuất/thực nhập, tự tách Backorder cho phần còn thiếu và bù trừ tự động khoản cọc đã thu/đã trả vào công nợ AR 131 / AP 331.',
   },
   {
-    q: 'Thời gian chuyển đổi từ Excel hoặc phần mềm bán hàng cũ sang NEXO mất bao lâu?',
-    a: 'Với cửa hàng và đội ngũ dưới 20 nhân sự, bạn có thể chạy thật trong 3–5 ngày. Với chuỗi đa chi nhánh, đại lý DMS hoặc kho 3PL, lộ trình chuẩn 14 ngày của NEXO bao gồm nạp dữ liệu đầu kỳ, đối chiếu sổ cái và đào tạo trực tiếp.',
+    q: 'Mỗi vai trò nhân sự khi đăng nhập có thấy dashboard riêng theo phân quyền không?',
+    a: 'Có. Hệ thống cung cấp dashboard riêng cho từng vai trò (Tổng Giám đốc, Kinh doanh, Mua hàng, Kho vận, Kế toán, Nhân sự, Quản trị). Tổng Giám đốc xem được toàn bộ mọi phân hệ kể cả mua hàng và tài chính; nhân viên chỉ thấy đúng màn hình được cấp quyền cùng các công cụ chung như Nghỉ phép, Thảo luận, Sự kiện, Học tập LMS, Kho kiến thức Wiki, Ký số và Phê duyệt.',
   },
   {
-    q: 'Mạng chập chờn tại cửa hàng hoặc đi thị trường thì NEXO có dùng được không?',
-    a: 'Có. NEXO hỗ trợ cài đặt PWA ngoại tuyến (Offline-First) cho quầy POS và tuyến DMS; đơn hàng lưu tạm an toàn trên thiết bị và tự động đồng bộ lên máy chủ nexoerp.asia ngay khi có kết nối.',
+    q: 'Có thể bấm link mở trực tiếp đơn hàng, công nợ, phiếu kho và sơ đồ tổ chức từ mọi màn hình không?',
+    a: 'Có. Mọi mã đơn bán (SO), đơn mua (PO), công nợ 131/331, phiếu kho và tên nhân sự đều là đường dẫn trực tiếp có kiểm tra phân quyền. Khi bấm vào tên nhân sự ở bất kỳ màn hình nào, hệ thống mở ngay Hồ sơ chi tiết và vị trí của người đó trên Sơ đồ tổ chức (Org Chart).',
   },
   {
-    q: 'Doanh nghiệp lớn có thể chạy NEXO trên máy chủ riêng và nối API với hệ thống khác không?',
-    a: 'Hoàn toàn được. Gói NEXO Enterprise hỗ trợ Dedicated Private Cloud hoặc On-Premise tại trung tâm dữ liệu của doanh nghiệp, đi kèm Open REST API Keys và Webhooks thời gian thực.',
+    q: 'Doanh nghiệp đang dùng file Excel có thể nhập dữ liệu lên nhanh không?',
+    a: 'Rất nhanh. NEXO tích hợp sẵn công cụ nhập file Excel thông minh kèm kiểm tra cấu trúc tự động cho danh mục sản phẩm (mã SKU, barcode GS1-13, đa ĐVT, giá vốn/giá bán, tồn đầu kỳ), khách hàng và nhà cung cấp. Đội ngũ dưới 25 người thường vận hành chính thức sau 3–5 ngày.',
+  },
+  {
+    q: 'Quầy POS và nhân viên đi thị trường có làm việc được khi mạng yếu hoặc mất kết nối không?',
+    a: 'Có. NEXO cài đặt trực tiếp như ứng dụng di động và máy tính (PWA) có bộ nhớ đệm ngoại tuyến, cho phép quét mã vạch, tạo đơn bán và ghi nhận viếng thăm khi mất sóng, sau đó tự đồng bộ ngay khi có mạng trở lại.',
+  },
+  {
+    q: 'Dữ liệu tài chính, giá vốn và phân quyền giữa các chi nhánh được bảo mật ra sao?',
+    a: 'Hệ thống áp dụng phân quyền chi tiết theo vai trò và chi nhánh, cho phép ẩn giá vốn hoặc khóa sửa chứng từ sau chốt kỳ. Mọi thao tác phê duyệt, điều chỉnh kho và hạch toán đều lưu nhật ký kiểm toán (Audit Log) và sao lưu mã hóa mỗi ngày.',
   },
 ];
 
+const RevealBlock: React.FC<{
+  children: React.ReactNode;
+  delay?: number;
+  className?: string;
+}> = ({ children, delay = 0, className = '' }) => {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const inView = useInView(ref, { once: true, amount: 0.12 });
+  return (
+    <motion.div
+      ref={ref}
+      initial={{ opacity: 0, y: 18 }}
+      animate={inView ? { opacity: 1, y: 0 } : { opacity: 0, y: 18 }}
+      transition={{ duration: 0.5, delay, ease: [0.22, 1, 0.36, 1] }}
+      className={className}
+    >
+      {children}
+    </motion.div>
+  );
+};
+
+const EditorialMediaFrame: React.FC<{
+  src: string;
+  alt: string;
+  aspectClass: string;
+  fallbackLabel: string;
+  priority?: boolean;
+}> = ({ src, alt, aspectClass, fallbackLabel, priority = false }) => {
+  const [failed, setFailed] = useState(false);
+
+  return (
+    <div
+      className={`relative w-full overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 ${aspectClass}`}
+    >
+      {!failed ? (
+        <img
+          src={src}
+          alt={alt}
+          referrerPolicy="no-referrer"
+          loading={priority ? 'eager' : 'lazy'}
+          fetchPriority={priority ? 'high' : 'auto'}
+          decoding={priority ? 'sync' : 'async'}
+          onError={() => setFailed(true)}
+          className="w-full h-full object-cover object-center transition-transform duration-700 group-hover:scale-[1.02]"
+        />
+      ) : (
+        <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center bg-gradient-to-br from-slate-100 to-slate-200 dark:from-slate-900 dark:to-slate-800">
+          <Layers className="w-8 h-8 text-slate-400 dark:text-slate-500 mb-2" />
+          <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
+            {fallbackLabel}
+          </span>
+        </div>
+      )}
+    </div>
+  );
+};
+
 export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
   isAuthenticated,
-  lang,
-  theme,
+  lang = 'vi',
+  theme = 'light',
   onChangeLang,
   onToggleTheme,
   onOpenLogin,
@@ -280,97 +506,40 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
   onOpenLegal,
   onBackToApp,
 }) => {
-  const [internalLang, setInternalLang] = useState<Language>(() => {
-    if (lang) return lang;
-    try {
-      const saved = window.localStorage.getItem('kova_lang');
-      return saved === 'en' ? 'en' : 'vi';
-    } catch {
-      return 'vi';
-    }
-  });
-  const [internalTheme, setInternalTheme] = useState<ThemeMode>(() => {
-    if (theme) return theme;
-    if (typeof document !== 'undefined' && document.documentElement.classList.contains('dark')) {
-      return 'dark';
-    }
-    return 'light';
-  });
-  const activeTheme: ThemeMode = theme ?? internalTheme;
-
-  useEffect(() => {
-    if (typeof document === 'undefined') return;
-    document.documentElement.classList.toggle('dark', activeTheme === 'dark');
-  }, [activeTheme]);
-
-  const handleToggleLandingTheme = () => {
-    const next: ThemeMode = activeTheme === 'dark' ? 'light' : 'dark';
-    setInternalTheme(next);
-    if (typeof document !== 'undefined') {
-      document.documentElement.classList.toggle('dark', next === 'dark');
-    }
-    onToggleTheme?.();
-  };
-
-  const activeLang: Language = lang ?? internalLang;
+  const [localLang, setLocalLang] = useState<Language>(lang);
+  const activeLang = onChangeLang ? lang : localLang;
   const isEn = activeLang === 'en';
-  const formatPrice = (amount: number) => formatLandingVnd(amount, activeLang);
 
-  const handleSwitchLang = (next: Language) => {
-    setInternalLang(next);
-    try {
-      window.localStorage.setItem('kova_lang', next);
-    } catch {
-      // ignore
-    }
-    onChangeLang?.(next);
-  };
-
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [activeRole, setActiveRole] = useState<RoleShowcaseId>('ceo');
   const [activeSuite, setActiveSuite] = useState<PreviewSuiteKey>('erpEnterprise');
-  const [billingCycle, setBillingCycle] = useState<BillingCycle>('annual');
+  const [billingCycle, setBillingCycle] = useState<'annual' | 'monthly'>('annual');
   const [teamSize, setTeamSize] = useState<number>(25);
   const [openFaqIndex, setOpenFaqIndex] = useState<number>(0);
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [activeMobileNav, setActiveMobileNav] = useState<'home' | 'features' | 'trial' | 'pricing'>('home');
 
-  // Hero 1-Tap Email Trial
+  // Instant Trial Form state
   const [heroEmail, setHeroEmail] = useState('');
   const [heroSubmitting, setHeroSubmitting] = useState(false);
   const [heroError, setHeroError] = useState('');
 
-  // Bottom Trial Studio
+  const [selectedPlan, setSelectedPlan] = useState<PlanId>('growth');
+  const [selectedDeployment, setSelectedDeployment] = useState<DeploymentType>('saas');
   const [email, setEmail] = useState('');
   const [showOptionalDetails, setShowOptionalDetails] = useState(false);
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
   const [companyName, setCompanyName] = useState('');
-  const [selectedPlan, setSelectedPlan] = useState<PlanId>('growth');
-  const [selectedDeployment, setSelectedDeployment] = useState<'saas' | 'tailored'>('saas');
   const [needs, setNeeds] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
-  const [provisioningInfo, setProvisioningInfo] = useState<TrialSandboxProvisioningInfo | null>(null);
-
-  const pricingTiers = isEn ? PRICING_TIERS_EN : PRICING_TIERS_VI;
-  const caseStudies = isEn ? CASE_STUDIES_EN : CASE_STUDIES_VI;
-  const faqItems = isEn ? FAQ_ITEMS_EN : FAQ_ITEMS_VI;
-
-  const activePillar = useMemo(
-    () => PILLAR_ITEMS.find((p) => p.id === activeSuite) ?? PILLAR_ITEMS[0],
-    [activeSuite]
+  const [provisioningInfo, setProvisioningInfo] = useState<TrialSandboxProvisioningInfo | null>(
+    null
   );
 
-  const estimator = useMemo(() => {
-    const recommendedPlan: PlanId =
-      teamSize <= 10 ? 'starter' : teamSize <= 35 ? 'growth' : 'enterprise';
-    const tier = pricingTiers.find((t) => t.id === recommendedPlan) ?? pricingTiers[1];
-    const monthlyTotal =
-      billingCycle === 'annual' ? tier.annualMonthlyPriceVnd : tier.monthlyPriceVnd;
-    const perUser = Math.round(monthlyTotal / Math.max(1, teamSize));
-    const stitchedCost = Math.max(3_200_000, teamSize * 240_000);
-    const savings = Math.max(1_100_000, stitchedCost - monthlyTotal);
-    return { recommendedPlan, tierName: tier.name, monthlyTotal, perUser, savings };
-  }, [teamSize, billingCycle, pricingTiers]);
+  const handleSwitchLang = (next: Language) => {
+    if (onChangeLang) onChangeLang(next);
+    else setLocalLang(next);
+  };
 
   const scrollToSection = (id: string) => {
     setMobileMenuOpen(false);
@@ -378,54 +547,124 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
-  const handleSelectPlan = (planId: PlanId, deployment?: 'saas' | 'tailored') => {
-    setSelectedPlan(planId);
-    if (deployment) setSelectedDeployment(deployment);
+  const handleSelectPlan = (plan: PlanId, deployment: DeploymentType = 'saas') => {
+    setSelectedPlan(plan);
+    setSelectedDeployment(deployment);
     scrollToSection('dang-ky');
   };
 
-  const handleHeroOneTapTrial = async (e: React.FormEvent) => {
+  const formatPrice = (amount: number) => formatLandingVnd(amount, activeLang);
+
+  const navLinks = useMemo(
+    () =>
+      isEn
+        ? [
+            { id: 'tinh-nang', label: 'Capabilities' },
+            { id: 'phan-quyen', label: 'Roles' },
+            { id: 'trai-nghiem', label: 'Preview' },
+            { id: 'bang-gia', label: 'Pricing' },
+            { id: 'hoi-dap', label: 'FAQ' },
+          ]
+        : [
+            { id: 'tinh-nang', label: 'Tính năng' },
+            { id: 'phan-quyen', label: 'Phân quyền' },
+            { id: 'trai-nghiem', label: 'Trải nghiệm' },
+            { id: 'bang-gia', label: 'Bảng giá' },
+            { id: 'hoi-dap', label: 'Hỏi đáp' },
+          ],
+    [isEn]
+  );
+
+  const pricingTiers = isEn ? PRICING_TIERS_EN : PRICING_TIERS_VI;
+  const caseStudies = isEn ? CASE_STUDIES_EN : CASE_STUDIES_VI;
+  const faqItems = isEn ? FAQ_ITEMS_EN : FAQ_ITEMS_VI;
+
+  const activeRoleItem = useMemo(
+    () => ROLE_SHOWCASES.find((r) => r.id === activeRole) || ROLE_SHOWCASES[0],
+    [activeRole]
+  );
+
+  const activePillar = useMemo(
+    () => PILLAR_ITEMS.find((p) => p.id === activeSuite) || PILLAR_ITEMS[0],
+    [activeSuite]
+  );
+
+  const estimator = useMemo(() => {
+    const planId: PlanId = teamSize <= 10 ? 'starter' : teamSize <= 35 ? 'growth' : 'enterprise';
+    const tier = pricingTiers.find((t) => t.id === planId) || pricingTiers[1];
+    const monthlyCost =
+      billingCycle === 'annual' ? tier.annualMonthlyPriceVnd : tier.monthlyPriceVnd;
+    const fragmentedCost = Math.round(teamSize * 380000);
+    const savings = Math.max(0, fragmentedCost - monthlyCost);
+    return {
+      tierName: tier.name,
+      monthlyCost,
+      perUser: Math.round(monthlyCost / Math.max(1, teamSize)),
+      savings,
+    };
+  }, [teamSize, billingCycle, pricingTiers]);
+
+  const submitTrialPayload = async (
+    targetEmail: string,
+    plan: PlanId,
+    deployment: DeploymentType,
+    extra?: { fullName?: string; phone?: string; companyName?: string; needs?: string }
+  ) => {
+    const cleanedEmail = targetEmail.trim().toLowerCase();
+    const derivedName =
+      extra?.fullName?.trim() ||
+      cleanedEmail
+        .split('@')[0]
+        .replace(/[._-]+/g, ' ')
+        .replace(/\b\w/g, (c) => c.toUpperCase());
+
+    const res = await fetch('/api/public/trial-requests', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fullName: derivedName,
+        email: cleanedEmail,
+        phone: extra?.phone?.trim() || undefined,
+        companyName: extra?.companyName?.trim() || undefined,
+        selectedPlan: plan,
+        deploymentType: deployment,
+        teamSize,
+        needs: extra?.needs?.trim() || undefined,
+        lang: activeLang,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(
+        data?.error ||
+          (isEn
+            ? 'Could not start trial workspace. Please verify your email.'
+            : 'Không thể khởi tạo dùng thử. Vui lòng kiểm tra lại email.')
+      );
+    }
+    return {
+      code: data?.code || data?.requestCode || data?.id || `NX-${Date.now().toString().slice(-6)}`,
+      email: cleanedEmail,
+      planId: plan,
+      deploymentModel: deployment,
+      alreadyRegistered: Boolean(data?.alreadyRegistered),
+    } as TrialSandboxProvisioningInfo;
+  };
+
+  const handleHeroInstantTrial = async (e: React.FormEvent) => {
     e.preventDefault();
     setHeroError('');
-    const trimmed = heroEmail.trim().toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
-      setHeroError(
-        isEn ? 'Please enter a valid work email.' : 'Vui lòng nhập địa chỉ email hợp lệ.'
-      );
+    if (!heroEmail.trim() || !heroEmail.includes('@')) {
+      setHeroError(isEn ? 'Please enter a valid work email.' : 'Vui lòng nhập email công việc hợp lệ.');
       return;
     }
     setHeroSubmitting(true);
     try {
-      const res = await fetch('/api/public/trial-requests', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: trimmed,
-          planId: selectedPlan,
-          billingCycle,
-          teamSize,
-          deploymentModel: selectedDeployment,
-          sourceLang: activeLang,
-          sourceChannel: 'hero_1tap',
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setHeroError(data.error || (isEn ? 'Could not activate trial.' : 'Không thể kích hoạt lúc này.'));
-        return;
-      }
-      const code = data.request?.code || 'NX-TRIAL-1001';
-      setEmail(trimmed);
+      const info = await submitTrialPayload(heroEmail, 'growth', 'saas');
+      setProvisioningInfo(info);
       setHeroEmail('');
-      setProvisioningInfo({
-        code,
-        email: trimmed,
-        planId: selectedPlan,
-        deploymentModel: selectedDeployment,
-        alreadyRegistered: Boolean(data.alreadyRegistered),
-      });
-    } catch {
-      setHeroError(isEn ? 'Connection interrupted.' : 'Kết nối máy chủ bị gián đoạn.');
+    } catch (err) {
+      setHeroError(err instanceof Error ? err.message : 'Error');
     } finally {
       setHeroSubmitting(false);
     }
@@ -434,320 +673,214 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
   const handleSubmitTrial = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitError('');
-    const trimmedEmail = email.trim().toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
-      setSubmitError(
-        isEn ? 'Please enter a valid work email.' : 'Vui lòng nhập email doanh nghiệp hợp lệ.'
-      );
+    if (!email.trim() || !email.includes('@')) {
+      setSubmitError(isEn ? 'Please enter a valid work email.' : 'Vui lòng nhập email công việc hợp lệ.');
       return;
     }
     setSubmitting(true);
     try {
-      const res = await fetch('/api/public/trial-requests', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: trimmedEmail,
-          fullName: fullName.trim(),
-          phone: phone.trim(),
-          companyName: companyName.trim(),
-          teamSize,
-          planId: selectedPlan,
-          billingCycle,
-          deploymentModel: selectedDeployment,
-          needs: needs.trim(),
-          sourceLang: activeLang,
-          sourceChannel: showOptionalDetails ? 'landing_1tap_plus' : 'landing_1tap',
-        }),
+      const info = await submitTrialPayload(email, selectedPlan, selectedDeployment, {
+        fullName,
+        phone,
+        companyName,
+        needs,
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setSubmitError(data.error || (isEn ? 'Could not submit request.' : 'Không thể gửi đăng ký.'));
-        return;
-      }
-      setProvisioningInfo({
-        code: data.request?.code || 'NX-TRIAL-1001',
-        email: trimmedEmail,
-        planId: selectedPlan,
-        deploymentModel: selectedDeployment,
-        alreadyRegistered: Boolean(data.alreadyRegistered),
-      });
-    } catch {
-      setSubmitError(isEn ? 'Network error. Please retry.' : 'Lỗi kết nối máy chủ.');
+      setProvisioningInfo(info);
+      setEmail('');
+      setFullName('');
+      setPhone('');
+      setCompanyName('');
+      setNeeds('');
+    } catch (err) {
+      setSubmitError(err instanceof Error ? err.message : 'Error');
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <div
-      id="top"
-      className="min-h-screen bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 antialiased selection:bg-blue-600 selection:text-white"
-    >
-      {/* STICKY ADAPTIVE LIGHT / DARK GLASS HEADER */}
-      <header className="sticky top-0 z-40 h-16 bg-white/95 dark:bg-[#060B14]/92 backdrop-blur-md border-b border-slate-200/90 dark:border-slate-800/80 text-slate-900 dark:text-white transition-colors">
-        <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
-          <a
-            href="#top"
-            onClick={(e) => {
-              e.preventDefault();
-              scrollToSection('top');
-            }}
-            className="shrink-0"
+    <div className="min-h-screen bg-[#FAFAFA] dark:bg-[#070B14] text-slate-900 dark:text-slate-100 antialiased selection:bg-indigo-600 selection:text-white">
+      {/* STRICT 3-ZONE TOP NAVIGATION BAR */}
+      <header className="sticky top-0 z-50 border-b border-slate-200/80 dark:border-slate-800/80 bg-[#FAFAFA]/92 dark:bg-[#070B14]/92 backdrop-blur-md">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 sm:h-[68px] flex items-center justify-between gap-8">
+          {/* Zone 1: Brand Wordmark Only */}
+          <button
+            type="button"
+            onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+            className="whitespace-nowrap shrink-0 cursor-pointer focus:outline-none"
+            aria-label="NEXO ERP"
           >
             <NexoBrandMark size="md" tone="auto" />
-          </a>
+          </button>
 
-          <nav className="hidden lg:flex items-center gap-6 text-xs font-semibold text-slate-600 dark:text-slate-300">
-            {[
-              ['crm-dms', isEn ? 'Auto CRM & DMS' : 'CRM & DMS Tự động'],
-              ['tier1-erp', isEn ? 'Tier-1 & Frontier AI' : 'Tier-1 & Frontier AI'],
-              ['he-sinh-thai', isEn ? '7 Pillars' : '7 Trụ cột'],
-              ['kien-truc-nganh', isEn ? 'Industries' : 'Ngành hàng'],
-              ['bang-gia', isEn ? 'Pricing' : 'Bảng giá'],
-              ['hoi-dap', isEn ? 'FAQ' : 'Hỏi đáp'],
-            ].map(([id, label]) => (
+          {/* Zone 2: Single-Line Concise Navigation Links */}
+          <nav
+            aria-label={isEn ? 'Primary navigation' : 'Điều hướng chính'}
+            className="hidden lg:flex items-center gap-7"
+          >
+            {navLinks.map((item) => (
               <button
-                key={id}
+                key={item.id}
                 type="button"
-                onClick={() => scrollToSection(id)}
-                className="whitespace-nowrap hover:text-indigo-600 dark:hover:text-white transition-colors cursor-pointer"
+                onClick={() => scrollToSection(item.id)}
+                className="whitespace-nowrap shrink-0 text-sm font-medium text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white transition-colors cursor-pointer"
               >
-                {label}
+                {item.label}
               </button>
             ))}
           </nav>
 
-          <div className="flex items-center gap-2">
-            {/* Light / Dark Mode Switcher */}
-            <button
-              type="button"
-              onClick={handleToggleLandingTheme}
-              title={activeTheme === 'dark' ? (isEn ? 'Switch to Light Mode' : 'Chuyển chế độ Sáng') : (isEn ? 'Switch to Dark Mode' : 'Chuyển chế độ Tối')}
-              aria-label={activeTheme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-              className="h-9 px-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900 hover:bg-slate-200/80 dark:hover:bg-slate-800 text-slate-700 dark:text-amber-300 inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer transition-colors"
-            >
-              {activeTheme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5 text-indigo-600" />}
-              <span className="hidden xl:inline text-[11px] text-slate-700 dark:text-slate-200">
-                {activeTheme === 'dark' ? (isEn ? 'Light' : 'Sáng') : (isEn ? 'Dark' : 'Tối')}
-              </span>
-            </button>
-
-            <div className="inline-flex p-0.5 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-[11px]">
-              {(['vi', 'en'] as const).map((code) => (
-                <button
-                  key={code}
-                  type="button"
-                  onClick={() => handleSwitchLang(code)}
-                  className={`px-2 py-1 rounded-md font-bold uppercase cursor-pointer transition-colors ${
-                    activeLang === code
-                      ? 'bg-slate-900 dark:bg-slate-700 text-white'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  {code}
-                </button>
-              ))}
-            </div>
-
-            <button
-              type="button"
-              onClick={isAuthenticated && onBackToApp ? onBackToApp : onOpenLogin}
-              className="hidden sm:inline-flex h-9 px-3.5 rounded-lg border border-slate-300 dark:border-slate-700 hover:border-slate-900 dark:hover:border-slate-500 text-xs font-semibold text-slate-800 dark:text-slate-200 items-center cursor-pointer transition-colors"
-            >
-              {isAuthenticated
-                ? isEn
-                  ? 'Open Workspace'
-                  : 'Vào hệ thống'
-                : isEn
-                ? 'Sign In'
-                : 'Đăng nhập'}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => scrollToSection('dang-ky')}
-              className="h-9 px-4 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
-            >
-              <span>{isEn ? 'Free 14-Day Trial' : 'Dùng thử 14 ngày'}</span>
-              <ArrowRight className="w-3.5 h-3.5 hidden sm:inline" />
-            </button>
+          {/* Zone 3: Single Primary CTA (+ Mobile Menu Button on < lg) */}
+          <div className="flex items-center gap-2 shrink-0">
+            {isAuthenticated && onBackToApp ? (
+              <button
+                type="button"
+                onClick={onBackToApp}
+                className="whitespace-nowrap shrink-0 h-10 px-4 sm:px-5 rounded-xl bg-slate-950 dark:bg-indigo-600 hover:bg-slate-800 dark:hover:bg-indigo-500 text-white text-sm font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <span>{isEn ? 'Open Workspace' : 'Vào hệ thống'}</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => scrollToSection('dang-ky')}
+                className="whitespace-nowrap shrink-0 h-10 px-4 sm:px-5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <span>{isEn ? 'Start 14-Day Trial' : 'Dùng thử 14 ngày'}</span>
+                <ArrowRight className="w-4 h-4 hidden sm:inline" />
+              </button>
+            )}
 
             <button
               type="button"
               onClick={() => setMobileMenuOpen((v) => !v)}
-              aria-label={isEn ? 'Open navigation menu' : 'Mở menu điều hướng'}
-              className="lg:hidden min-w-[44px] min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-center text-slate-700 dark:text-slate-200 active:scale-95 transition-transform cursor-pointer"
+              aria-label={isEn ? 'Toggle menu' : 'Mở danh mục'}
+              className="lg:hidden min-h-[44px] min-w-[44px] rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-center text-slate-700 dark:text-slate-200 cursor-pointer"
             >
               {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
           </div>
         </div>
 
+        {/* Accessible Mobile Navigation Drawer */}
         {mobileMenuOpen && (
-          <div className="lg:hidden fixed inset-0 top-16 z-50 flex flex-col">
-            <div
-              className="fixed inset-0 top-16 bg-slate-950/50 backdrop-blur-xs"
-              onClick={() => setMobileMenuOpen(false)}
-            />
-            <div
-              role="dialog"
-              aria-modal="true"
-              aria-label={isEn ? 'Mobile navigation menu' : 'Menu điều hướng di động'}
-              className="relative z-10 max-h-[calc(100dvh-4rem)] flex flex-col bg-white dark:bg-[#060B14] border-b border-slate-200 dark:border-slate-800 rounded-b-3xl shadow-2xl overflow-hidden pb-safe"
-            >
-              <nav className="flex-1 overflow-y-auto px-4 py-3 divide-y divide-slate-100 dark:divide-slate-800/80">
-                {[
-                  {
-                    id: 'crm-dms',
-                    label: isEn ? 'Automated CRM & DMS' : 'CRM & DMS Tự động',
-                    desc: isEn ? 'Omnichannel leads, field sales & check-in' : 'Bán hàng đa kênh, tuyến thị trường & chăm sóc',
-                  },
-                  {
-                    id: 'tier1-erp',
-                    label: isEn ? 'Tier-1 & Frontier AI' : '6 Chuẩn Tier-1 & Frontier AI',
-                    desc: isEn ? '3-Way Match, AI Copilot, Process Mining' : 'Đối chiếu 3 chiều, AI điều hành & kiểm soát',
-                  },
-                  {
-                    id: 'he-sinh-thai',
-                    label: isEn ? '7 Pillars of NEXO' : '7 Trụ cột NEXO',
-                    desc: isEn ? 'POS, WMS, Finance, HRM & Chain Ops' : 'POS, Kho WMS, Kế toán, Nhân sự & Chuỗi',
-                  },
-                  {
-                    id: 'kien-truc-nganh',
-                    label: isEn ? 'Industry Blueprints' : 'Bản thiết kế Ngành',
-                    desc: isEn ? 'Retail, F&B, FMCG distribution & 3PL' : 'Bán lẻ, F&B, Phân phối FMCG & Kho 3PL',
-                  },
-                  {
-                    id: 'bang-gia',
-                    label: isEn ? 'Pricing & ROI Calculator' : 'Bảng giá & Ước tính ROI',
-                    desc: isEn ? 'Transparent plans by team size' : 'Gói triển khai theo quy mô đội ngũ',
-                  },
-                  {
-                    id: 'hoi-dap',
-                    label: isEn ? 'FAQ' : 'Hỏi đáp triển khai',
-                    desc: isEn ? 'Onboarding timeline, offline PWA & API' : 'Lộ trình 14 ngày, POS ngoại tuyến & API',
-                  },
-                ].map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => scrollToSection(item.id)}
-                    className="w-full min-h-[54px] flex items-center justify-between gap-3 py-2.5 text-left active:bg-slate-50 dark:active:bg-slate-900 cursor-pointer"
-                  >
-                    <div className="min-w-0">
-                      <div className="text-sm font-semibold text-slate-900 dark:text-white truncate">
-                        {item.label}
-                      </div>
-                      <div className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                        {item.desc}
-                      </div>
-                    </div>
-                    <ChevronRight className="w-4 h-4 shrink-0 text-slate-400" />
-                  </button>
-                ))}
+          <div className="lg:hidden border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0A101D] px-4 py-4 space-y-2">
+            {navLinks.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => scrollToSection(item.id)}
+                className="w-full min-h-[44px] px-3 rounded-xl text-left text-sm font-semibold text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/70 flex items-center justify-between cursor-pointer"
+              >
+                <span>{item.label}</span>
+                <ArrowUpRight className="w-4 h-4 text-slate-400" />
+              </button>
+            ))}
 
-                {onOpenWiki && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMobileMenuOpen(false);
-                      onOpenWiki();
-                    }}
-                    className="w-full min-h-[54px] flex items-center justify-between gap-3 py-2.5 text-left active:bg-slate-50 dark:active:bg-slate-900 cursor-pointer"
-                  >
-                    <div className="min-w-0">
-                      <div className="text-sm font-semibold text-indigo-700 dark:text-indigo-300 truncate">
-                        {isEn ? 'NEXO Wiki & User Guide' : 'Wiki HDSD & Tài liệu'}
-                      </div>
-                      <div className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                        {isEn ? 'Step-by-step operations manual' : 'Hướng dẫn chi tiết theo từng phân hệ'}
-                      </div>
-                    </div>
-                    <ChevronRight className="w-4 h-4 shrink-0 text-indigo-500" />
-                  </button>
-                )}
-              </nav>
+            <div className="pt-3 mt-2 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  if (isAuthenticated && onBackToApp) onBackToApp();
+                  else onOpenLogin();
+                }}
+                className="flex-1 min-h-[44px] px-4 rounded-xl border border-slate-300 dark:border-slate-700 text-sm font-semibold text-slate-900 dark:text-white cursor-pointer"
+              >
+                {isAuthenticated
+                  ? isEn
+                    ? 'Open Workspace'
+                    : 'Vào hệ thống'
+                  : isEn
+                    ? 'Sign In'
+                    : 'Đăng nhập'}
+              </button>
 
-              {/* Sticky Bottom Actions inside Landing Mobile Menu */}
-              <div className="px-4 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/80 space-y-2.5 shrink-0">
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMobileMenuOpen(false);
-                      if (isAuthenticated && onBackToApp) onBackToApp();
-                      else onOpenLogin();
-                    }}
-                    className="min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-semibold text-slate-800 dark:text-slate-100 cursor-pointer"
-                  >
-                    {isAuthenticated
-                      ? isEn
-                        ? 'Open Workspace'
-                        : 'Vào hệ thống'
-                      : isEn
-                        ? 'Sign In'
-                        : 'Đăng nhập'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => scrollToSection('dang-ky')}
-                    className="min-h-[44px] rounded-xl bg-blue-600 hover:bg-blue-500 px-3 text-xs font-bold text-white inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <span>{isEn ? 'Free 14-Day Trial' : 'Dùng thử 14 ngày'}</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
+              <button
+                type="button"
+                onClick={() => handleSwitchLang(isEn ? 'vi' : 'en')}
+                className="min-h-[44px] px-3.5 rounded-xl border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Globe className="w-4 h-4" />
+                <span>{isEn ? 'VI' : 'EN'}</span>
+              </button>
+
+              {onToggleTheme && (
+                <button
+                  type="button"
+                  onClick={onToggleTheme}
+                  aria-label={isEn ? 'Toggle theme' : 'Đổi giao diện sáng tối'}
+                  className="min-h-[44px] min-w-[44px] rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-center text-slate-700 dark:text-slate-300 cursor-pointer"
+                >
+                  {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+                </button>
+              )}
             </div>
           </div>
         )}
       </header>
-      <ScrollProgressRail />
 
       <main>
-        {/* SECTION 1: FLAGSHIP ADAPTIVE HERO (LIGHT & DARK MODE) */}
-        <section className="relative bg-gradient-to-b from-slate-50 via-white to-slate-100/70 dark:from-[#060B14] dark:via-[#060B14] dark:to-[#060B14] text-slate-950 dark:text-white overflow-hidden border-b border-slate-200 dark:border-slate-800/80 transition-colors">
-          {/* Subtle Architectural Grid + Restrained Ambient Glow */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 opacity-[0.45] dark:opacity-[0.16] [background-image:linear-gradient(to_right,#cbd5e1_1px,transparent_1px),linear-gradient(to_bottom,#cbd5e1_1px,transparent_1px)] dark:[background-image:linear-gradient(to_right,#1e293b_1px,transparent_1px),linear-gradient(to_bottom,#1e293b_1px,transparent_1px)] [background-size:72px_72px]"
-          />
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute -top-40 right-0 w-[620px] h-[420px] rounded-full bg-blue-500/12 dark:bg-blue-600/18 blur-[120px]"
-          />
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute bottom-0 left-0 w-[460px] h-[320px] rounded-full bg-emerald-500/10 blur-[120px]"
-          />
+        {/* SECTION 1: FLAGSHIP HERO & ARCHITECTURAL PROOF STRIP */}
+        <section className="relative border-b border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-[#070B14]">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-10 pb-14 lg:pb-20 space-y-10 lg:space-y-14">
+            {/* Quiet Non-Sticky Utility Eyebrow Line */}
+            <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
+              <div className="font-medium tracking-wide">
+                {isEn
+                  ? 'NEXO ERP · Closed-Loop O2C & P2P · FEFO WMS · Role Dashboards · TT200'
+                  : 'NEXO ERP · Khép kín Bán hàng & Mua hàng · Kho FEFO · Phân quyền Vai trò · Kế toán TT200'}
+              </div>
 
-          <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-14 pb-20 lg:pt-20 lg:pb-24">
+              <div className="hidden sm:flex items-center gap-4">
+                {!isAuthenticated && (
+                  <button
+                    type="button"
+                    onClick={onOpenLogin}
+                    className="font-semibold text-slate-800 dark:text-slate-200 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors cursor-pointer"
+                  >
+                    {isEn ? 'Sign in to workspace' : 'Đăng nhập tài khoản'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => handleSwitchLang(isEn ? 'vi' : 'en')}
+                  className="inline-flex items-center gap-1 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
+                >
+                  <Globe className="w-3.5 h-3.5" />
+                  <span>{isEn ? 'Tiếng Việt' : 'English'}</span>
+                </button>
+                {onToggleTheme && (
+                  <button
+                    type="button"
+                    onClick={onToggleTheme}
+                    className="inline-flex items-center gap-1 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
+                  >
+                    {theme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+                    <span>{theme === 'dark' ? (isEn ? 'Light' : 'Sáng') : isEn ? 'Dark' : 'Tối'}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Split 12-Col Hero Composition */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
-              {/* Left 6 cols: Editorial Positioning + 1-Tap Trial Bar */}
               <div className="lg:col-span-6 space-y-6">
-                <div className="inline-flex items-center gap-2 text-xs font-mono-num font-bold uppercase tracking-[0.16em] text-indigo-600 dark:text-emerald-400">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500 dark:bg-emerald-400" />
-                  <span>NEXO CRM · DMS · ERP FRONTIER · NEXOERP.ASIA</span>
-                </div>
-
-                <h1 className="font-display text-4xl sm:text-5xl lg:text-[52px] font-extrabold tracking-tight text-slate-950 dark:text-white leading-[1.06] [text-wrap:balance]">
+                <h1 className="font-display font-extrabold tracking-tight text-slate-950 dark:text-white leading-[1.08] [text-wrap:balance] text-[clamp(2.25rem,4vw,3.5rem)]">
                   {isEn
-                    ? 'Automated CRM, Field DMS, Chain POS & Enterprise ERP on one operating core.'
-                    : 'CRM Đa kênh Tự động, DMS Thị trường, POS Chuỗi & ERP Hợp nhất.'}
+                    ? 'One closed-loop ERP — from orders and actual stock to compliant ledgers.'
+                    : 'Một nền tảng ERP khép kín — từ đơn hàng, kho thực tế đến sổ cái kế toán.'}
                 </h1>
 
                 <p className="text-base sm:text-lg text-slate-600 dark:text-slate-300 leading-relaxed max-w-xl">
                   {isEn
-                    ? 'Capture Zalo/FB/IG leads with automated follow-up playbooks, run Mon–Sat GPS field DMS & B2B portals, plus Retail/F&B POS Pro, 3PL WMS, TT200 Finance & NEXO Frontier AI 2026+.'
-                    : 'Tự động hóa tìm kiếm & chăm sóc khách đa kênh (Zalo/FB/IG), tuyến DMS GPS T2–T7 & đặt sỉ B2B, kết nối liền mạch POS Chuỗi, Kho 3PL FEFO, Kế toán TT200 & 7 hệ thống Frontier AI 2026+.'}
+                    ? 'Give every department its own permission-scoped dashboard while uniting sales deposits, pre-shipment FEFO stock checks, actual-quantity accounting, Excel catalog import, clickable cross-module links, and your company Org Chart in one workspace.'
+                    : 'Mỗi vai trò nhân sự đăng nhập vào đúng dashboard theo phân quyền, đồng bộ xuyên suốt từ tiền cọc mua bán, kiểm tồn FEFO trước khi xuất nhập, hạch toán theo thực xuất – thực nhập, nhập file Excel, đến liên thông chứng từ và sơ đồ tổ chức.'}
                 </p>
 
-                {/* 1-Tap Instant Sandbox Email Form */}
-                <form
-                  onSubmit={handleHeroOneTapTrial}
-                  className="max-w-lg space-y-2.5 pt-1"
-                >
+                {/* Primary 1-Tap Instant Trial Conversion Form */}
+                <form onSubmit={handleHeroInstantTrial} className="space-y-3 max-w-xl">
                   <div className="flex flex-col sm:flex-row gap-2.5">
                     <div className="relative flex-1">
                       <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -757,289 +890,534 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                         value={heroEmail}
                         onChange={(e) => setHeroEmail(e.target.value)}
                         placeholder={
-                          isEn
-                            ? 'Enter your work email for 14-day sandbox...'
-                            : 'Nhập email công việc để dựng bản dùng thử 14 ngày...'
+                          isEn ? 'Enter work email (ceo@company.com)' : 'Nhập email công việc (ceo@congty.vn)'
                         }
-                        className="w-full h-12 pl-10 pr-4 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900/90 text-sm text-slate-950 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-blue-500 shadow-xs"
+                        className="w-full h-12 pl-10 pr-4 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-indigo-600 dark:focus:border-indigo-400"
                       />
                     </div>
                     <button
                       type="submit"
                       disabled={heroSubmitting}
-                      className="h-12 px-6 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-60 text-white text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap transition-colors shadow-lg shadow-blue-600/20"
+                      className="h-12 px-6 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
                     >
                       {heroSubmitting ? (
                         <Loader2 className="w-4 h-4 animate-spin" />
                       ) : (
                         <>
-                          <span>{isEn ? 'Launch Free Trial' : 'Mở bản dùng thử'}</span>
+                          <span>{isEn ? 'Launch 14-Day Trial' : 'Mở bản dùng thử 14 ngày'}</span>
                           <ArrowRight className="w-4 h-4" />
                         </>
                       )}
                     </button>
                   </div>
-                  {heroError && <div className="text-xs text-rose-500 dark:text-rose-400 font-medium">{heroError}</div>}
-                  <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-slate-600 dark:text-slate-400">
-                    <span className="inline-flex items-center gap-1.5">
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                      {isEn ? 'No credit card required' : 'Không cần thẻ tín dụng'}
+
+                  {heroError && (
+                    <p className="text-xs font-medium text-rose-600 dark:text-rose-400">{heroError}</p>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-slate-500 dark:text-slate-400">
+                    <span>
+                      {isEn
+                        ? 'No credit card required · Ready in 30 seconds'
+                        : 'Không cần thẻ tín dụng · Khởi tạo sẵn dữ liệu mẫu sau 30 giây'}
                     </span>
-                    <span className="inline-flex items-center gap-1.5">
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                      {isEn ? 'Pre-loaded sample data' : 'Kèm bộ dữ liệu mẫu thực tế'}
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                      {isEn ? 'Cloud or Private Server' : 'Cloud hoặc Server riêng'}
-                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (isAuthenticated && onBackToApp) onBackToApp();
+                        else onOpenLogin();
+                      }}
+                      className="font-semibold text-indigo-600 dark:text-indigo-400 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <span>
+                        {isAuthenticated
+                          ? isEn
+                            ? 'Return to active workspace'
+                            : 'Quay lại không gian làm việc'
+                          : isEn
+                            ? 'Sign in with existing account'
+                            : 'Đăng nhập tài khoản hiện có'}
+                      </span>
+                      <ArrowUpRight className="w-3.5 h-3.5" />
+                    </button>
                   </div>
                 </form>
               </div>
 
-              {/* Right 6 cols: Bespoke Flagship Hero Product Visual */}
-              <motion.div
-                initial={{ opacity: 0, y: 18, scale: 0.985 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
-                className="lg:col-span-6"
-              >
-                <div className="rounded-2xl border border-slate-800 bg-[#0B1220] p-2 shadow-2xl shadow-slate-900/25 dark:shadow-black/60 transition-transform duration-500 hover:-translate-y-1">
-                  <div className="flex items-center justify-between px-3 py-2 border-b border-slate-800/90 text-[11px] font-mono-num text-slate-400">
-                    <div className="flex items-center gap-1.5">
-                      <span className="w-2.5 h-2.5 rounded-full bg-slate-700" />
-                      <span className="w-2.5 h-2.5 rounded-full bg-slate-700" />
-                      <span className="w-2.5 h-2.5 rounded-full bg-slate-700" />
-                      <span className="ml-2 text-slate-300 font-semibold">nexoerp.asia · Executive Command</span>
-                    </div>
-                    <span className="inline-flex items-center gap-1.5 text-emerald-400 font-bold">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                      LIVE SYNC
-                    </span>
-                  </div>
-                  <div className="overflow-hidden rounded-xl mt-2 bg-[#060B14]">
-                    <img
-                      src={flagshipHeroImg}
-                      decoding="async"
-                      fetchPriority="high"
-                      alt={
-                        isEn
-                          ? 'NEXO Enterprise Suite Executive Command Center'
-                          : 'Trung tâm Điều hành Doanh nghiệp NEXO Enterprise Suite'
-                      }
-                      className="w-full h-auto object-cover block"
-                    />
-                  </div>
+              {/* Right 6 cols: Dominant 16:9 Flagship Architectural Visual */}
+              <div className="lg:col-span-6 group space-y-3">
+                <EditorialMediaFrame
+                  src={nexoHeroImg}
+                  alt={
+                    isEn
+                      ? 'NEXO ERP executive workspace showing live financial and inventory dashboards'
+                      : 'Không gian điều hành NEXO ERP hiển thị báo cáo tài chính và tồn kho trực quan'
+                  }
+                  aspectClass="aspect-[16/10]"
+                  fallbackLabel="NEXO ERP Executive Command Workspace"
+                  priority
+                />
+                <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 px-1">
+                  <span>
+                    {isEn
+                      ? 'Unified operational workspace · Web, Tablet POS & Mobile PWA'
+                      : 'Giao diện vận hành hợp nhất · Web, POS tại quầy & Ứng dụng di động PWA'}
+                  </span>
+                  <span className="font-mono-num tabular-nums font-medium text-slate-700 dark:text-slate-300">
+                    nexoerp.asia
+                  </span>
                 </div>
-              </motion.div>
+              </div>
             </div>
 
-            {/* Crisp Architectural Proof Bar */}
-            <div className="mt-14 pt-10 border-t border-slate-200 dark:border-slate-800/90 grid grid-cols-2 lg:grid-cols-4 gap-8">
+            {/* Full-Width 4-Column Quantified Architectural Proof Strip */}
+            <div className="pt-8 border-t border-slate-200 dark:border-slate-800 grid grid-cols-2 lg:grid-cols-4 gap-6 lg:gap-8">
               {(isEn
                 ? [
-                    ['Auto CRM & DMS', 'Zalo/FB/IG capture, voice-to-order, automated playbooks & GPS routes'],
-                    ['44+ Modules', '7 core pillars + 6 Tier-1 ERP controls + 7 Frontier 2026+ AI systems'],
-                    ['14 Days', 'Structured data migration, ledger verification & role-based rollout'],
-                    ['99.95% SLA', 'Multi-region APAC cloud, dedicated clusters or full on-premise'],
+                    {
+                      value: '07 Roles',
+                      label: 'Tailored Login Dashboards',
+                      detail: 'General Director sees all modules · Scoped views per team',
+                    },
+                    {
+                      value: '100%',
+                      label: 'Actual-Qty O2C & P2P',
+                      detail: 'Deposits auto-netted into AR 131 & AP 331 on real moves',
+                    },
+                    {
+                      value: '1-Click',
+                      label: 'Direct Record Links',
+                      detail: 'Open SO, PO, WMS slips, AR/AP & HR Org Chart anywhere',
+                    },
+                    {
+                      value: 'TT200',
+                      label: 'Zero-Duplicate Ledger',
+                      detail: '3-Way Match, FEFO lot guardrails & Decree 123 e-invoices',
+                    },
                   ]
                 : [
-                    ['CRM & DMS Tự động', 'Gom khách Zalo/FB/IG, giọng nói tạo đơn, kịch bản chăm sóc & tuyến GPS'],
-                    ['44+ Phân hệ', '7 trụ cột lõi + 6 chuẩn Tier-1 ERP + 7 hệ thống Frontier AI 2026+'],
-                    ['14 Ngày', 'Lộ trình nạp dữ liệu đầu kỳ, kiểm chứng sổ cái & đào tạo theo vai trò'],
-                    ['99,95% SLA', 'Hạ tầng Cloud Châu Á, Cụm máy chủ riêng hoặc On-Premise nội bộ'],
+                    {
+                      value: '07 Vai trò',
+                      label: 'Dashboard riêng theo phân quyền',
+                      detail: 'Tổng Giám đốc xem toàn bộ · Mỗi bộ phận đúng màn hình việc',
+                    },
+                    {
+                      value: '100%',
+                      label: 'Chuẩn Thực xuất – Thực nhập',
+                      detail: 'Cọc & trả trước tự bù trừ AR 131 / AP 331 theo giao nhận thật',
+                    },
+                    {
+                      value: '1 Chạm',
+                      label: 'Liên thông Chứng từ Mọi nơi',
+                      detail: 'Mở thẳng SO, PO, Phiếu kho, Công nợ & Sơ đồ tổ chức',
+                    },
+                    {
+                      value: 'TT200',
+                      label: 'Sổ cái Không trùng Bút toán',
+                      detail: 'Đối khớp 3 chiều, chặn xuất âm/hết hạn & HĐĐT NĐ123',
+                    },
                   ]
-              ).map(([metric, desc]) => (
-                <div key={metric} className="space-y-1.5">
+              ).map((stat) => (
+                <div key={stat.label} className="space-y-1">
                   <div className="font-display font-mono-num tabular-nums text-2xl sm:text-3xl font-extrabold text-slate-950 dark:text-white">
-                    {metric}
+                    {stat.value}
                   </div>
-                  <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">{desc}</p>
+                  <div className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+                    {stat.label}
+                  </div>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                    {stat.detail}
+                  </p>
                 </div>
               ))}
             </div>
           </div>
         </section>
 
-        {/* TRUST & STANDARDS STRIP */}
-        <LandingTrustStrip lang={activeLang} />
-
-        {/* SECTION 1.5: LAZY-LOADED AUTOMATED OMNI-CHANNEL CRM & FIELD DMS SPOTLIGHT */}
-        <LazyMountSection id="crm-dms" tone="light" minHeight={480}>
-          <section className="py-16 lg:py-24 bg-white dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800">
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
-              <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
-                <div className="max-w-3xl space-y-2.5">
-                  <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-[0.14em] text-indigo-600 dark:text-indigo-400">
-                    <MessageSquare className="w-3.5 h-3.5" />
-                    <span>
-                      {isEn
-                        ? 'AUTOMATED OMNI-CHANNEL CRM & FIELD DMS'
-                        : 'CRM ĐA KÊNH TỰ ĐỘNG & DMS THỊ TRƯỜNG'}
-                    </span>
-                  </div>
-                  <h2 className="font-display text-2xl sm:text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white [text-wrap:balance]">
-                    {isEn
-                      ? 'Close more deals automatically from social inbox to field distribution.'
-                      : 'Tự động tìm khách, bám đuổi kịch bản, đi tuyến GPS và chốt đơn không rơi rớt.'}
-                  </h2>
-                  <p className="text-sm sm:text-base text-slate-600 dark:text-slate-400 leading-relaxed">
-                    {isEn
-                      ? 'Every sales rep, field distributor, and B2B dealer works on one live pipeline connected directly to inventory, VietQR billing, and accounting.'
-                      : 'Toàn bộ đội Sales đa kênh, nhân viên thị trường DMS và đại lý B2B vận hành chung một phễu dữ liệu sống — tự động đồng bộ tồn kho, gạch nợ VietQR và tính hoa hồng thực thu.'}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveSuite('dms');
-                    scrollToSection('he-sinh-thai');
-                  }}
-                  className="h-10 px-4 rounded-xl border border-slate-300 dark:border-slate-700 hover:border-indigo-500 text-xs font-bold text-slate-900 dark:text-white inline-flex items-center gap-2 cursor-pointer shrink-0 self-start lg:self-end transition-colors"
-                >
-                  <span>{isEn ? 'Preview Live DMS & CRM' : 'Xem mô phỏng CRM & DMS'}</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
+        {/* SECTION 2: ASYMMETRIC BENTO CORE CAPABILITIES */}
+        <section
+          id="tinh-nang"
+          className="py-16 lg:py-24 border-b border-slate-200/80 dark:border-slate-800/80 bg-[#FAFAFA] dark:bg-[#070B14]"
+        >
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
+            <RevealBlock className="max-w-3xl space-y-3">
+              <div className="text-xs font-semibold tracking-wide text-indigo-600 dark:text-indigo-400">
+                {isEn ? 'Closed-Loop ERP Architecture' : 'Kiến trúc Vận hành Khép kín'}
               </div>
+              <h2 className="font-display text-2xl sm:text-4xl font-extrabold tracking-tight text-slate-950 dark:text-white [text-wrap:balance]">
+                {isEn
+                  ? 'Every order, stock movement, deposit, and journal entry stays reconciled at the source.'
+                  : 'Mọi đơn hàng, phiếu kho, khoản cọc và bút toán kế toán khớp nhau ngay từ nguồn.'}
+              </h2>
+              <p className="text-sm sm:text-base text-slate-600 dark:text-slate-400 leading-relaxed">
+                {isEn
+                  ? 'Eliminate spreadsheet handoffs between sales, purchasing, warehouse, and finance. Built around real operational discipline.'
+                  : 'Loại bỏ hoàn toàn cảnh mỗi phòng ban một file Excel rời rạc. Mọi nghiệp vụ cốt lõi được thiết kế liền mạch theo chuẩn thực tế tại doanh nghiệp.'}
+              </p>
+            </RevealBlock>
 
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-                {(isEn
-                  ? [
-                      {
-                        icon: Mic,
-                        tag: 'AUTOMATED CRM',
-                        title: 'Omni-Channel Capture, Voice-to-Order & Playbooks',
-                        desc: 'Collect leads from Zalo, Facebook, Instagram & card scans; dictate orders by voice; trigger timed follow-up & upsell sequences automatically.',
-                        bullets: [
-                          'Auto-lead scoring & SLA overdue alerts',
-                          'AI voice reminder & quick order dictation',
-                          'Automated follow-up & upsell script builder',
-                        ],
-                      },
-                      {
-                        icon: MapPin,
-                        tag: 'AUTOMATED FIELD DMS',
-                        title: 'Mon–Sat GPS Routes, Shelf Audit & B2B 24/7 Portal',
-                        desc: 'Track field sales check-ins with GPS photos, audit shelf display compliance, and let wholesale dealers self-order 24/7 with tiered pricing.',
-                        bullets: [
-                          'GPS store check-in & shelf photo audit',
-                          'Automatic credit-limit lock & overdue alert',
-                          'Auto tiered Rebates & paid-revenue commission',
-                        ],
-                      },
-                      {
-                        icon: QrCode,
-                        tag: 'INSTANT CHECKOUT & PORTALS',
-                        title: 'Dynamic VietQR, NFC e-Cards & Online Approvals',
-                        desc: 'Generate per-order VietQR codes that auto-reconcile payments, share digital NFC business cards, online quotes, e-contracts & CSAT surveys.',
-                        bullets: [
-                          'Dynamic VietQR & international payment links',
-                          'Online quote & e-contract SHA-256 signing',
-                          '10 branded self-service portals for clients',
-                        ],
-                      },
-                    ]
-                  : [
-                      {
-                        icon: Mic,
-                        tag: 'CRM TỰ ĐỘNG ĐA KÊNH',
-                        title: 'Gom khách Zalo/FB/IG, Đọc giọng nói & Kịch bản Bám đuổi',
-                        desc: 'Thu thập khách hàng từ đa kênh mạng xã hội, quét danh thiếp/SĐT tức thì, ra lệnh giọng nói tạo đơn và tự động chạy chuỗi chăm sóc Upsell theo lịch.',
-                        bullets: [
-                          'Chấm điểm khách nóng (Lead Scoring) & cảnh báo trễ SLA',
-                          'Đọc giọng nói tạo đơn & nhắc lịch hẹn tự động',
-                          'Chuỗi kịch bản chăm sóc & upsell bám đuổi tự động',
-                        ],
-                      },
-                      {
-                        icon: MapPin,
-                        tag: 'DMS THỊ TRƯỜNG TỰ ĐỘNG',
-                        title: 'Tuyến GPS T2–T7, Ảnh Trưng bày & Cổng Đại lý Sỉ 24/7',
-                        desc: 'Giám sát nhân viên thị trường check-in GPS, chụp ảnh trưng bày kệ hàng theo điểm bán và mở cổng đặt sỉ B2B riêng cho đại lý đặt hàng mọi lúc.',
-                        bullets: [
-                          'Lộ trình tuyến T2–T7, check-in GPS & chụp ảnh kệ hàng',
-                          'Khóa hạn mức công nợ tự động khi đại lý vượt trần',
-                          'Tự tính chiết khấu Rebate bậc thang & hoa hồng thực thu',
-                        ],
-                      },
-                      {
-                        icon: QrCode,
-                        tag: 'CHỐT ĐƠN & THANH TOÁN TỰ ĐỘNG',
-                        title: 'VietQR Động Gạch nợ, Danh thiếp NFC & Ký duyệt Online',
-                        desc: 'Tự sinh mã chuyển khoản VietQR theo từng đơn hàng, chia sẻ danh thiếp điện tử NFC, gửi báo giá/hợp đồng ký trực tuyến và khảo sát CSAT tự động.',
-                        bullets: [
-                          'Mã VietQR động từng đơn & khớp tiền về tự động',
-                          'Báo giá, hợp đồng điện tử ký online chuẩn SHA-256',
-                          '10 cổng khách hàng tự phục vụ mang thương hiệu riêng',
-                        ],
-                      },
-                    ]
-                ).map((card, idx) => {
-                  const Icon = card.icon;
-                  return (
-                    <RevealBlock key={card.tag} delay={idx * 0.08} className="flex">
-                      <div className="w-full rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900 p-6 flex flex-col justify-between space-y-5 transition-transform duration-300 hover:-translate-y-1">
-                        <div className="space-y-4">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-mono-num text-[11px] font-bold tracking-wider text-indigo-600 dark:text-emerald-400">
-                              {card.tag}
-                            </span>
-                            <span className="w-9 h-9 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200/70 dark:border-indigo-800/70 flex items-center justify-center text-indigo-600 dark:text-indigo-400">
-                              <Icon className="w-4 h-4" />
-                            </span>
-                          </div>
-                          <div className="space-y-2">
-                            <h3 className="font-display text-lg font-extrabold text-slate-900 dark:text-white leading-snug">
-                              {card.title}
-                            </h3>
-                            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                              {card.desc}
-                            </p>
-                          </div>
-                          <ul className="space-y-2 pt-1">
-                            {card.bullets.map((b) => (
-                              <li key={b} className="flex items-start gap-2 text-xs text-slate-700 dark:text-slate-300">
-                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
-                                <span>{b}</span>
-                              </li>
-                            ))}
-                          </ul>
+            {/* Asymmetric 12-Column Bento Grid */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              {/* 01. O2C Actual-Shipped & Deposit Accounting (7 cols) */}
+              <RevealBlock className="lg:col-span-7 flex">
+                <div className="w-full rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-6 sm:p-8 flex flex-col justify-between space-y-6">
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                      <span className="font-mono-num font-bold text-indigo-600 dark:text-indigo-400">
+                        01. {isEn ? 'Order-to-Cash (O2C)' : 'Bán hàng, Cọc & Thực xuất – Thực thu'}
+                      </span>
+                      <ShoppingCart className="w-4 h-4 text-slate-400" />
+                    </div>
+                    <h3 className="font-display text-xl sm:text-2xl font-extrabold text-slate-950 dark:text-white leading-snug">
+                      {isEn
+                        ? 'Pre-shipment stock verification, flexible customer deposits, and actual-shipped revenue.'
+                        : 'Kiểm tồn trước khi xuất, thu cọc linh hoạt và hạch toán đúng số lượng thực giao.'}
+                    </h3>
+                    <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                      {isEn
+                        ? 'Collect 30%, 50%, or 100% customer prepayments before or after delivery. Before dispatch, NEXO atomically checks physical FEFO stock, blocks expired batches, splits short quantities into backorders, posts Revenue 511/3331 and COGS 632/156 strictly on shipped units, and nets deposits into AR 131.'
+                        : 'Thu tiền cọc 30% / 50% / 100% trước hoặc sau giao hàng. Trước khi xuất kho, hệ thống kiểm tồn vật lý và hạn dùng FEFO, chặn lô hết hạn, tự tách Backorder phần giao thiếu, hạch toán Doanh thu 511/3331 & Giá vốn 632/156 đúng thực xuất và tự bù trừ tiền cọc vào công nợ AR 131.'}
+                    </p>
+                  </div>
+
+                  {/* Structured 4-Stage Closed-Loop Ledger Proof Strip */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-4 border-t border-slate-200 dark:border-slate-800">
+                    {(isEn
+                      ? [
+                          { step: 'Step 1', title: 'SO & Deposit', sub: '30% / 50% / 100% paid' },
+                          { step: 'Step 2', title: 'Stock & FEFO Check', sub: 'Blocks short/expired' },
+                          { step: 'Step 3', title: 'Actual Dispatch', sub: 'Auto Backorder split' },
+                          { step: 'Step 4', title: 'Net AR 131', sub: '511/632 minus deposit' },
+                        ]
+                      : [
+                          { step: 'Bước 1', title: 'Đơn SO & Cọc', sub: 'Thu cọc 30/50/100%' },
+                          { step: 'Bước 2', title: 'Kiểm tồn FEFO', sub: 'Chặn âm & lô hết hạn' },
+                          { step: 'Bước 3', title: 'Thực xuất kho', sub: 'Tự tách Backorder' },
+                          { step: 'Bước 4', title: 'Bù trừ AR 131', sub: 'Ghi 511/632 trừ cọc' },
+                        ]
+                    ).map((s) => (
+                      <div
+                        key={s.step}
+                        className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 p-3 space-y-1"
+                      >
+                        <div className="font-mono-num text-[11px] font-semibold text-indigo-600 dark:text-indigo-400">
+                          {s.step}
+                        </div>
+                        <div className="text-xs font-bold text-slate-900 dark:text-white">
+                          {s.title}
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                          {s.sub}
                         </div>
                       </div>
-                    </RevealBlock>
+                    ))}
+                  </div>
+                </div>
+              </RevealBlock>
+
+              {/* 02. P2P Vendor Prepayments & 3-Way Match (5 cols) */}
+              <RevealBlock delay={0.06} className="lg:col-span-5 flex">
+                <div className="w-full rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-6 sm:p-8 flex flex-col justify-between space-y-6">
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                      <span className="font-mono-num font-bold text-indigo-600 dark:text-indigo-400">
+                        02. {isEn ? 'Procure-to-Pay (P2P)' : 'Mua hàng, Tạm ứng & Thực nhập'}
+                      </span>
+                      <ReceiptText className="w-4 h-4 text-slate-400" />
+                    </div>
+                    <h3 className="font-display text-xl sm:text-2xl font-extrabold text-slate-950 dark:text-white leading-snug">
+                      {isEn
+                        ? 'Supplier deposits, actual-received inventory, and 3-Way Match with zero duplicates.'
+                        : 'Tạm ứng nhà cung cấp, nhập kho thực tế và đối khớp 3 chiều không trùng bút toán.'}
+                    </h3>
+                    <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                      {isEn
+                        ? 'Record vendor advances before goods arrive. When warehouse receives stock against a PO, Inventory 156 and Input VAT 1331 post strictly on received quantities while AP 331 auto-nets earlier prepayments and flags any overpaid credit.'
+                        : 'Ghi nhận trả trước hoặc đặt cọc nhà cung cấp ngay khi chốt PO. Khi kho xác nhận thực nhập (GRN), hệ thống tự định khoản Kho 156 + VAT đầu vào 1331 / Phải trả 331 theo số lượng thực nhận, tự trừ phần đã tạm ứng và cảnh báo nếu trả thừa.'}
+                    </p>
+                  </div>
+
+                  <ul className="space-y-2.5 pt-4 border-t border-slate-200 dark:border-slate-800 text-xs sm:text-sm text-slate-700 dark:text-slate-300">
+                    {(isEn
+                      ? [
+                          'Auto-nets supplier prepayments into remaining AP 331 balance',
+                          'Verifies PO quantity, GRN receipt, and invoice totals (3-Way Match)',
+                          'Prevents duplicate GL entries across partial receipts and installments',
+                        ]
+                      : [
+                          'Tự động bù trừ khoản tạm ứng NCC vào số phải trả AP 331 còn lại',
+                          'Đối khớp 3 chiều tự động: Đơn mua PO – Phiếu nhập GRN – Hóa đơn',
+                          'Khóa trùng lặp sổ cái khi nhập nhiều đợt hoặc thanh toán nhiều kỳ',
+                        ]
+                    ).map((line) => (
+                      <li key={line} className="flex items-start gap-2.5">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                        <span>{line}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </RevealBlock>
+
+              {/* 03. FEFO Warehouse WMS & Excel Import (6 cols with 4:3 Photography) */}
+              <RevealBlock className="lg:col-span-6 flex">
+                <div className="group w-full rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-6 sm:p-7 flex flex-col justify-between space-y-5">
+                  <div className="space-y-5">
+                    <EditorialMediaFrame
+                      src={nexoWmsImg}
+                      alt={
+                        isEn
+                          ? 'Modern coffee and FMCG fulfillment warehouse with barcode FEFO batch scanning'
+                          : 'Kho hàng FMCG và cà phê chuyên nghiệp quét mã vạch quản lý lô hạn sử dụng FEFO'
+                      }
+                      aspectClass="aspect-[4/3]"
+                      fallbackLabel="FEFO Warehouse & Barcode Fulfillment"
+                    />
+                    <div className="space-y-2.5">
+                      <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                        <span className="font-mono-num font-bold text-indigo-600 dark:text-indigo-400">
+                          03. {isEn ? 'WMS FEFO & Bulk Excel Import' : 'Kho WMS FEFO & Nhập Excel Hàng loạt'}
+                        </span>
+                        <PackageCheck className="w-4 h-4 text-slate-400" />
+                      </div>
+                      <h3 className="font-display text-xl font-extrabold text-slate-950 dark:text-white">
+                        {isEn
+                          ? 'Batch expiry tracking, GS1-13 barcodes, multi-UOM, and instant Excel catalog upload.'
+                          : 'Quản lý lô hạn dùng FEFO, mã vạch GS1-13, đa ĐVT và nhập danh mục Excel 1 chạm.'}
+                      </h3>
+                      <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                        {isEn
+                          ? 'Import hundreds of SKUs, barcodes, and opening balances from Excel with instant validation. Track box-to-unit conversions, shelf zones, inter-warehouse transfers, and expiry alerts before write-offs happen.'
+                          : 'Tải trực tiếp danh mục hàng trăm SKU, mã vạch GS1-13, quy đổi thùng/gói và tồn đầu kỳ từ file Excel có kiểm lỗi tự động. Theo dõi hạn sử dụng theo lô, điều chuyển liên kho 2 chiều và cảnh báo cận hạn trước khi phát sinh hủy hàng.'}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </RevealBlock>
+
+              {/* 04. Chain POS, F&B & Field DMS (6 cols with 4:3 Photography) */}
+              <RevealBlock delay={0.06} className="lg:col-span-6 flex">
+                <div className="group w-full rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-6 sm:p-7 flex flex-col justify-between space-y-5">
+                  <div className="space-y-5">
+                    <EditorialMediaFrame
+                      src={nexoPosImg}
+                      alt={
+                        isEn
+                          ? 'Specialty coffee bar counter with sleek tablet POS terminal and customer display'
+                          : 'Quầy cà phê và bán lẻ hiện đại sử dụng máy POS cảm ứng và màn hình hiển thị cho khách'
+                      }
+                      aspectClass="aspect-[4/3]"
+                      fallbackLabel="Chain Retail POS, F&B KDS & Field DMS"
+                    />
+                    <div className="space-y-2.5">
+                      <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                        <span className="font-mono-num font-bold text-indigo-600 dark:text-indigo-400">
+                          04. {isEn ? 'Retail POS, F&B & Field DMS' : 'POS Chuỗi, F&B & DMS Thị trường'}
+                        </span>
+                        <Store className="w-4 h-4 text-slate-400" />
+                      </div>
+                      <h3 className="font-display text-xl font-extrabold text-slate-950 dark:text-white">
+                        {isEn
+                          ? '15-second counter checkout, F&B kitchen displays, and GPS dealer routes.'
+                          : 'Bán hàng tại quầy 15 giây, màn hình bếp KDS và giám sát tuyến đại lý GPS.'}
+                      </h3>
+                      <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                        {isEn
+                          ? 'Scan barcodes with any camera, display dynamic VietQR on a second customer screen, enforce blind shift closing, and connect field reps checking in at retail outlets directly to central warehouse stock.'
+                          : 'Quét mã vạch bằng camera, hiển thị VietQR động trên màn hình khách, khóa kiểm kê ca mù chống thất thoát và kết nối trực tiếp nhân viên đi tuyến GPS, chụp ảnh trưng bày với kho tổng theo thời gian thực.'}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </RevealBlock>
+
+              {/* 05. Role-Based Dashboards, HR Profiles & Org Chart (7 cols with 4:3 Photography) */}
+              <RevealBlock className="lg:col-span-7 flex">
+                <div className="group w-full rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-6 sm:p-8 flex flex-col justify-between space-y-6">
+                  <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
+                    <div className="md:col-span-6 space-y-3">
+                      <div className="flex items-center gap-2 text-xs font-mono-num font-bold text-indigo-600 dark:text-indigo-400">
+                        <Network className="w-4 h-4" />
+                        <span>05. {isEn ? 'Roles, HR & Org Chart' : 'Phân quyền, Nhân sự & Org Chart'}</span>
+                      </div>
+                      <h3 className="font-display text-xl sm:text-2xl font-extrabold text-slate-950 dark:text-white leading-snug">
+                        {isEn
+                          ? 'Dedicated role dashboards, clickable Org Chart, and everyday company apps.'
+                          : 'Dashboard riêng theo vai trò, Sơ đồ tổ chức trực quan và bộ ứng dụng nội bộ đầy đủ.'}
+                      </h3>
+                      <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                        {isEn
+                          ? 'Click any employee name anywhere in the platform to inspect their HR profile and live Org Chart reporting line. Every team member also has Leave, Discussions, Events, LMS Training, Wiki SOPs, SHA-256 E-Sign, and Multi-Tier Approvals built in.'
+                          : 'Bấm vào tên nhân sự ở bất kỳ đâu để mở ngay Hồ sơ chi tiết và vị trí trên Sơ đồ tổ chức (Org Chart). Tích hợp sẵn các phân hệ dùng chung hằng ngày: Nghỉ phép, Thảo luận, Sự kiện, Học tập (LMS), Kho kiến thức (Wiki), Ký số SHA-256 và Phê duyệt.'}
+                      </p>
+                    </div>
+                    <div className="md:col-span-6">
+                      <EditorialMediaFrame
+                        src={nexoOrgImg}
+                        alt={
+                          isEn
+                            ? 'Leadership team reviewing organizational structure and quarterly performance'
+                            : 'Đội ngũ lãnh đạo doanh nghiệp trao đổi kế hoạch vận hành và tài chính'
+                        }
+                        aspectClass="aspect-[4/3]"
+                        fallbackLabel="Leadership & Organization Chart Governance"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </RevealBlock>
+
+              {/* 06. Universal Direct Links, Excel & 10 Branded Portals (5 cols) */}
+              <RevealBlock delay={0.06} className="lg:col-span-5 flex">
+                <div className="w-full rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-6 sm:p-8 flex flex-col justify-between space-y-6">
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                      <span className="font-mono-num font-bold text-indigo-600 dark:text-indigo-400">
+                        06. {isEn ? 'Direct Links & 10 Portals' : 'Liên thông Link Trực tiếp & 10 Cổng Web'}
+                      </span>
+                      <Link2 className="w-4 h-4 text-slate-400" />
+                    </div>
+                    <h3 className="font-display text-xl sm:text-2xl font-extrabold text-slate-950 dark:text-white leading-snug">
+                      {isEn
+                        ? 'Open any order, ledger, or warehouse slip from anywhere — plus 10 client portals.'
+                        : 'Mở thẳng chứng từ từ mọi màn hình theo phân quyền và 10 cổng khách hàng tự phục vụ.'}
+                    </h3>
+                    <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                      {isEn
+                        ? 'No hunting through menus. Every SO, PO, AR 131, AP 331, warehouse slip, and journal reference opens directly in a slide-over record drawer if your role is authorized. Share 10 zero-install portals for online ordering, e-signing, bookings, and dealer restocks.'
+                        : 'Không cần tìm kiếm vòng vo qua nhiều menu. Mọi mã SO, PO, công nợ 131/331, phiếu kho và bút toán đều bấm mở trực tiếp ngay tại chỗ nếu được cấp quyền. Kèm 10 cổng web thương hiệu riêng cho khách đặt hàng, ký báo giá, đặt lịch và đại lý đặt sỉ.'}
+                    </p>
+                  </div>
+
+                  <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-slate-600 dark:text-slate-400">
+                    <span className="inline-flex items-center gap-1.5 font-medium text-slate-800 dark:text-slate-200">
+                      <FileSpreadsheet className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                      {isEn ? 'Excel Import & Audit Export' : 'Nhập Excel & Xuất sổ kiểm toán'}
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 font-medium text-slate-800 dark:text-slate-200">
+                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                      {isEn ? 'Decree 123 E-Invoicing' : 'Hóa đơn điện tử chuẩn NĐ123'}
+                    </span>
+                  </div>
+                </div>
+              </RevealBlock>
+            </div>
+          </div>
+        </section>
+
+        {/* SECTION 3: INTERACTIVE ROLE DASHBOARD EXPLORER & LIVE WORKSPACE PREVIEW */}
+        <section
+          id="phan-quyen"
+          className="py-16 lg:py-24 border-b border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-[#090F1C]"
+        >
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-16">
+            {/* Part A: Interactive Role Cockpit Switcher */}
+            <div className="space-y-8">
+              <RevealBlock className="max-w-3xl space-y-3">
+                <div className="text-xs font-semibold tracking-wide text-indigo-600 dark:text-indigo-400">
+                  {isEn ? 'Role-Based Experience' : 'Trải nghiệm Theo từng Phân quyền'}
+                </div>
+                <h2 className="font-display text-2xl sm:text-4xl font-extrabold tracking-tight text-slate-950 dark:text-white [text-wrap:balance]">
+                  {isEn
+                    ? 'Every role logs into a clear, focused cockpit built for their exact responsibilities.'
+                    : 'Mỗi vị trí nhân sự đăng nhập vào đúng bàn làm việc trực quan theo quyền hạn được cấp.'}
+                </h2>
+              </RevealBlock>
+
+              {/* Horizontal Clean Role Tabs */}
+              <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+                {ROLE_SHOWCASES.map((item) => {
+                  const active = item.id === activeRole;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setActiveRole(item.id)}
+                      className={`whitespace-nowrap shrink-0 h-11 px-4 rounded-xl text-sm font-semibold border transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-slate-950 dark:bg-indigo-600 text-white border-slate-950 dark:border-indigo-500'
+                          : 'bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:border-slate-400 dark:hover:border-slate-600'
+                      }`}
+                    >
+                      {isEn ? item.roleEn : item.roleVi}
+                    </button>
                   );
                 })}
               </div>
-            </div>
-          </section>
-        </LazyMountSection>
 
-        {/* SECTION 2: LAZY-LOADED 6 TIER-1 ENTERPRISE + 7 FRONTIER 2026+ + 10 PORTALS */}
-        <LazyMountSection id="tier1-erp" tone="dark" minHeight={680}>
-          <LazyNexoTier1ShowcaseSection
-            lang={activeLang}
-            onStartTrial={() => scrollToSection('dang-ky')}
-          />
-        </LazyMountSection>
-
-        {/* SECTION 3: LAZY-LOADED INTERACTIVE 7-PILLAR LIVE WORKSPACE EXPLORER */}
-        <LazyMountSection id="he-sinh-thai" tone="light" minHeight={560}>
-          <section className="py-16 lg:py-24 bg-white dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800">
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
-              <RevealBlock className="max-w-3xl space-y-2.5">
-                <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-[0.14em] text-indigo-600 dark:text-indigo-400">
-                  <Layers className="w-3.5 h-3.5" />
-                  <span>{isEn ? 'Interactive 7-Pillar Platform Preview' : 'Khám phá Trực quan 7 Trụ cột NEXO'}</span>
+              {/* Active Role Blueprint Card */}
+              <motion.div
+                key={activeRoleItem.id}
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.25 }}
+                className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-[#FAFAFA] dark:bg-slate-900/80 p-6 sm:p-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start"
+              >
+                <div className="lg:col-span-5 space-y-4">
+                  <div className="text-xs font-mono-num font-semibold text-indigo-600 dark:text-indigo-400">
+                    {isEn ? activeRoleItem.scopeEn : activeRoleItem.scopeVi}
+                  </div>
+                  <h3 className="font-display text-xl sm:text-2xl font-extrabold text-slate-950 dark:text-white leading-snug">
+                    {isEn ? activeRoleItem.headlineEn : activeRoleItem.headlineVi}
+                  </h3>
+                  <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed pt-2 border-t border-slate-200 dark:border-slate-800">
+                    <span className="font-semibold text-slate-900 dark:text-white">
+                      {isEn ? 'Built-in guardrail: ' : 'Cơ chế kiểm soát tự động: '}
+                    </span>
+                    {isEn ? activeRoleItem.guardrailEn : activeRoleItem.guardrailVi}
+                  </p>
                 </div>
-                <h2 className="font-display text-2xl sm:text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white [text-wrap:balance]">
+
+                <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-6">
+                  <div className="space-y-3">
+                    <div className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                      {isEn ? 'Core Screens on Login' : 'Màn hình chính khi đăng nhập'}
+                    </div>
+                    <ul className="space-y-2.5 text-sm text-slate-800 dark:text-slate-200">
+                      {(isEn ? activeRoleItem.modulesEn : activeRoleItem.modulesVi).map((m) => (
+                        <li key={m} className="flex items-start gap-2.5">
+                          <Check className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5" />
+                          <span>{m}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  <div className="space-y-3">
+                    <div className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                      {isEn ? 'Authorized 1-Click Direct Links' : 'Liên kết mở trực tiếp theo quyền'}
+                    </div>
+                    <ul className="space-y-2.5 text-sm text-slate-800 dark:text-slate-200">
+                      {(isEn ? activeRoleItem.directLinksEn : activeRoleItem.directLinksVi).map((dl) => (
+                        <li
+                          key={dl}
+                          className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/70 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs sm:text-sm font-medium"
+                        >
+                          <span>{dl}</span>
+                          <ArrowUpRight className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+              </motion.div>
+            </div>
+
+            {/* Part B: Interactive 7-Pillar Live Workspace Preview */}
+            <div id="trai-nghiem" className="pt-8 border-t border-slate-200 dark:border-slate-800 space-y-8">
+              <RevealBlock className="max-w-3xl space-y-2.5">
+                <div className="text-xs font-semibold tracking-wide text-indigo-600 dark:text-indigo-400">
+                  {isEn ? 'Interactive Workspace Preview' : 'Xem trước Giao diện Điều hành'}
+                </div>
+                <h2 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-950 dark:text-white [text-wrap:balance]">
                   {isEn
-                    ? 'Inspect real live-modeled NEXO workspaces before you sign up.'
-                    : 'Xem trước giao diện điều hành thực tế từng phân hệ trước khi bắt đầu.'}
+                    ? 'Inspect live-modeled NEXO screens across all 7 operational pillars.'
+                    : 'Trải nghiệm nhanh bố cục 7 trụ cột vận hành trước khi khởi tạo bản dùng thử.'}
                 </h2>
               </RevealBlock>
 
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-                {/* Left 4 cols: Crisp Pillar Selector Rail */}
+                {/* Left 4 cols: Pillar Selector Rail */}
                 <div className="lg:col-span-4 space-y-2">
                   {PILLAR_ITEMS.map((pillar) => {
                     const active = pillar.id === activeSuite;
@@ -1048,10 +1426,10 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                         key={pillar.id}
                         type="button"
                         onClick={() => setActiveSuite(pillar.id)}
-                        className={`w-full text-left rounded-xl border p-3.5 transition-all duration-200 cursor-pointer ${
+                        className={`w-full text-left rounded-xl border p-3.5 transition-colors cursor-pointer ${
                           active
-                            ? 'border-slate-900 bg-slate-900 text-white dark:border-indigo-500 dark:bg-indigo-600 shadow-md'
-                            : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:border-slate-300 dark:hover:border-slate-700 hover:translate-x-0.5'
+                            ? 'border-slate-950 bg-slate-950 text-white dark:border-indigo-500 dark:bg-indigo-600'
+                            : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900 text-slate-800 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-700'
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2">
@@ -1059,8 +1437,8 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                             {isEn ? pillar.labelEn : pillar.labelVi}
                           </span>
                           <span
-                            className={`font-mono-num text-[11px] font-bold ${
-                              active ? 'text-emerald-400 dark:text-indigo-200' : 'text-slate-400'
+                            className={`font-mono-num text-xs font-semibold ${
+                              active ? 'text-indigo-200' : 'text-slate-400'
                             }`}
                           >
                             {pillar.code}
@@ -1076,31 +1454,31 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                   })}
                 </div>
 
-                {/* Right 8 cols: Framed Live Preview with smooth crossfade */}
+                {/* Right 8 cols: Interactive Workspace Frame */}
                 <div className="lg:col-span-8 space-y-4">
-                  <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-950 p-2 sm:p-3 shadow-xl">
-                    <div className="flex items-center justify-between px-3 py-2 text-[11px] font-mono-num text-slate-400 border-b border-slate-800 mb-2">
-                      <span>
-                        nexoerp.asia / {isEn ? activePillar.labelEn : activePillar.labelVi}
-                      </span>
-                      <span className="text-emerald-400 font-bold">INTERACTIVE PREVIEW</span>
-                    </div>
-                    <motion.div
-                      key={activeSuite}
-                      initial={{ opacity: 0, y: 8 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-                      className="rounded-xl overflow-hidden bg-white dark:bg-slate-900"
+                  <motion.div
+                    key={activeSuite}
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.25 }}
+                  >
+                    <Suspense
+                      fallback={
+                        <div className="h-[360px] rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 flex items-center justify-center text-sm text-slate-500">
+                          <Loader2 className="w-5 h-5 animate-spin mr-2" />
+                          {isEn ? 'Loading workspace preview...' : 'Đang tải giao diện mẫu...'}
+                        </div>
+                      }
                     >
                       <LazyKovaSuiteLivePreview suite={activeSuite} lang={activeLang} />
-                    </motion.div>
-                  </div>
+                    </Suspense>
+                  </motion.div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     {(isEn ? activePillar.highlightsEn : activePillar.highlightsVi).map((h) => (
                       <div
                         key={h}
-                        className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900 px-3.5 py-2.5 text-xs font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-2"
+                        className="rounded-xl border border-slate-200 dark:border-slate-800 bg-[#FAFAFA] dark:bg-slate-900 px-3.5 py-2.5 text-xs font-medium text-slate-800 dark:text-slate-200 flex items-center gap-2"
                       >
                         <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                         <span>{h}</span>
@@ -1110,31 +1488,68 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                 </div>
               </div>
             </div>
-          </section>
-        </LazyMountSection>
+          </div>
+        </section>
 
-        {/* SECTION 4: LAZY-LOADED INDUSTRY BLUEPRINTS, NEXO COMMAND CENTER, 14-DAY ROLLOUT & INFRASTRUCTURE */}
-        <LazyMountSection id="kien-truc-nganh" tone="light" minHeight={640}>
-          <LazyLandingGrowthUpgradeSections
-            lang={activeLang}
-            onSelectPlanAndScroll={handleSelectPlan}
-            onTrialProvisioned={(info) => setProvisioningInfo(info)}
-          />
-        </LazyMountSection>
+        {/* SECTION 4: QUANTIFIED PROOF, TRANSPARENT PRICING & FAQ */}
+        <section
+          id="bang-gia"
+          className="py-16 lg:py-24 border-b border-slate-200/80 dark:border-slate-800/80 bg-[#FAFAFA] dark:bg-[#070B14]"
+        >
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-20">
+            {/* Attributable Customer Outcomes */}
+            <div className="space-y-8">
+              <RevealBlock className="max-w-2xl space-y-2.5">
+                <div className="text-xs font-semibold tracking-wide text-indigo-600 dark:text-indigo-400">
+                  {isEn ? 'Measurable Operational Proof' : 'Hiệu quả Đo lường Thực tế'}
+                </div>
+                <h2 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-950 dark:text-white">
+                  {isEn
+                    ? 'Discipline from counter and warehouse all the way to financial close.'
+                    : 'Kỷ luật vận hành xuyên suốt từ cửa hàng, kho bãi đến chốt sổ kế toán.'}
+                </h2>
+              </RevealBlock>
 
-        {/* SECTION 5: LAZY-REVEALED EXECUTIVE ROI ESTIMATOR & PRICING STUDIO */}
-        <LazyMountSection id="bang-gia" tone="light" minHeight={580}>
-          <section className="py-16 lg:py-24 bg-slate-50/80 dark:bg-slate-900/40 border-b border-slate-200 dark:border-slate-800">
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                {caseStudies.map((cs, idx) => (
+                  <RevealBlock key={idx} delay={idx * 0.06} className="flex">
+                    <div className="w-full rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-6 flex flex-col justify-between space-y-5">
+                      <div className="space-y-3">
+                        <div className="font-display font-mono-num tabular-nums text-xl font-extrabold text-indigo-600 dark:text-indigo-400">
+                          {cs.metric}
+                        </div>
+                        <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                          {cs.metricNote}
+                        </div>
+                        <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed pt-1">
+                          “{'quote' in cs ? cs.quote : cs.summary}”
+                        </p>
+                      </div>
+                      <div className="pt-4 border-t border-slate-200 dark:border-slate-800 text-xs space-y-0.5">
+                        <div className="font-semibold text-slate-900 dark:text-white">
+                          {'author' in cs ? cs.author : `${cs.person} — ${cs.role}`}
+                        </div>
+                        <div className="text-slate-500 dark:text-slate-400">
+                          {'company' in cs ? cs.company : cs.segment}
+                        </div>
+                      </div>
+                    </div>
+                  </RevealBlock>
+                ))}
+              </div>
+            </div>
+
+            {/* Transparent Pricing & Team Size ROI Estimator */}
+            <div className="space-y-8">
               <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
                 <div className="max-w-2xl space-y-2.5">
-                  <div className="text-xs font-bold uppercase tracking-[0.14em] text-indigo-600 dark:text-indigo-400">
+                  <div className="text-xs font-semibold tracking-wide text-indigo-600 dark:text-indigo-400">
                     {isEn ? 'Transparent All-Inclusive Pricing' : 'Bảng giá Minh bạch · Không phí ẩn'}
                   </div>
-                  <h2 className="font-display text-2xl sm:text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white [text-wrap:balance]">
+                  <h2 className="font-display text-2xl sm:text-4xl font-extrabold tracking-tight text-slate-950 dark:text-white [text-wrap:balance]">
                     {isEn
-                      ? 'Replace 5 disconnected subscriptions with one predictable NEXO plan.'
-                      : 'Thay thế 5 phần mềm rời rạc bằng một gói NEXO trọn gói rõ ràng.'}
+                      ? 'Replace disconnected software subscriptions with one predictable NEXO plan.'
+                      : 'Thay thế nhiều phần mềm rời rạc bằng một gói NEXO trọn gói rõ ràng.'}
                   </h2>
                 </div>
 
@@ -1142,9 +1557,9 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                   <button
                     type="button"
                     onClick={() => setBillingCycle('monthly')}
-                    className={`px-4 py-2 rounded-lg font-bold cursor-pointer transition-colors ${
+                    className={`px-4 py-2 rounded-lg font-semibold cursor-pointer transition-colors ${
                       billingCycle === 'monthly'
-                        ? 'bg-slate-900 dark:bg-indigo-600 text-white'
+                        ? 'bg-slate-950 dark:bg-indigo-600 text-white'
                         : 'text-slate-600 dark:text-slate-400'
                     }`}
                   >
@@ -1153,24 +1568,24 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                   <button
                     type="button"
                     onClick={() => setBillingCycle('annual')}
-                    className={`px-4 py-2 rounded-lg font-bold cursor-pointer transition-colors inline-flex items-center gap-1.5 ${
+                    className={`px-4 py-2 rounded-lg font-semibold cursor-pointer transition-colors inline-flex items-center gap-1.5 ${
                       billingCycle === 'annual'
-                        ? 'bg-slate-900 dark:bg-indigo-600 text-white'
+                        ? 'bg-slate-950 dark:bg-indigo-600 text-white'
                         : 'text-slate-600 dark:text-slate-400'
                     }`}
                   >
                     <span>{isEn ? 'Annual' : 'Thanh toán Năm'}</span>
-                    <span className="text-emerald-400 font-mono-num">-20%</span>
+                    <span className="font-mono-num text-emerald-400">-20%</span>
                   </button>
                 </div>
               </div>
 
-              {/* Interactive Team-Size ROI Strip */}
+              {/* Team Size ROI Estimator Bar */}
               <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
                 <div className="lg:col-span-6 space-y-2.5">
-                  <div className="flex items-center justify-between text-xs font-bold">
+                  <div className="flex items-center justify-between text-xs font-semibold">
                     <span className="inline-flex items-center gap-1.5 text-slate-700 dark:text-slate-200">
-                      <Users className="w-4 h-4 text-indigo-600" />
+                      <Users className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
                       {isEn ? 'Your team size' : 'Quy mô nhân sự sử dụng hệ thống'}
                     </span>
                     <span className="font-mono-num text-indigo-600 dark:text-indigo-400 text-sm">
@@ -1184,7 +1599,7 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                     step={5}
                     value={teamSize}
                     onChange={(e) => setTeamSize(Number(e.target.value))}
-                    aria-label="Team size"
+                    aria-label={isEn ? 'Team size' : 'Quy mô nhân sự'}
                     className="w-full accent-indigo-600 cursor-pointer"
                   />
                   <div className="flex justify-between font-mono-num text-[11px] text-slate-400">
@@ -1197,88 +1612,122 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
 
                 <div className="lg:col-span-6 grid grid-cols-3 gap-3 lg:border-l lg:border-slate-200 dark:lg:border-slate-800 lg:pl-6 text-xs">
                   <div>
-                    <div className="text-slate-500">{isEn ? 'Recommended' : 'Gói tối ưu'}</div>
-                    <div className="font-display font-extrabold text-slate-900 dark:text-white text-sm sm:text-base mt-0.5">
+                    <div className="text-slate-500 dark:text-slate-400">
+                      {isEn ? 'Recommended' : 'Gói đề xuất'}
+                    </div>
+                    <div className="font-display font-bold text-slate-950 dark:text-white text-sm sm:text-base mt-0.5">
                       {estimator.tierName}
                     </div>
                   </div>
                   <div>
-                    <div className="text-slate-500">{isEn ? 'Cost / user' : 'Bình quân / người'}</div>
-                    <div className="font-display font-mono-num font-extrabold text-indigo-600 dark:text-indigo-400 text-sm sm:text-base mt-0.5">
+                    <div className="text-slate-500 dark:text-slate-400">
+                      {isEn ? 'Cost / user' : 'Bình quân / người'}
+                    </div>
+                    <div className="font-display font-mono-num tabular-nums font-bold text-indigo-600 dark:text-indigo-400 text-sm sm:text-base mt-0.5">
                       {formatPrice(estimator.perUser)}
                     </div>
                   </div>
                   <div>
-                    <div className="text-slate-500">{isEn ? 'Est. savings/mo' : 'Tiết kiệm / tháng'}</div>
-                    <div className="font-display font-mono-num font-extrabold text-emerald-600 dark:text-emerald-400 text-sm sm:text-base mt-0.5">
+                    <div className="text-slate-500 dark:text-slate-400">
+                      {isEn ? 'Est. savings/mo' : 'Tiết kiệm / tháng'}
+                    </div>
+                    <div className="font-display font-mono-num tabular-nums font-bold text-emerald-600 dark:text-emerald-400 text-sm sm:text-base mt-0.5">
                       ~{formatPrice(estimator.savings)}
                     </div>
                   </div>
                 </div>
               </div>
 
-              {/* 3 Editorial Pricing Cards */}
+              {/* 3 Pricing Cards */}
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
                 {pricingTiers.map((tier, idx) => {
                   const price =
                     billingCycle === 'annual' ? tier.annualMonthlyPriceVnd : tier.monthlyPriceVnd;
-                  const isDark = tier.highlighted;
+                  const isFeatured = Boolean(tier.highlighted);
                   return (
-                    <RevealBlock key={tier.id} delay={idx * 0.08} className="flex">
+                    <RevealBlock key={tier.id} delay={idx * 0.06} className="flex">
                       <div
-                        className={`w-full rounded-2xl border p-6 sm:p-7 flex flex-col justify-between space-y-6 transition-transform duration-300 hover:-translate-y-1 ${
-                          isDark
-                            ? 'border-slate-900 bg-[#060B14] text-white shadow-2xl'
-                            : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-900 dark:text-white'
+                        className={`w-full rounded-2xl border p-6 sm:p-7 flex flex-col justify-between space-y-6 ${
+                          isFeatured
+                            ? 'border-slate-950 bg-[#0B1220] text-white shadow-xl'
+                            : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-950 dark:text-white'
                         }`}
                       >
                         <div className="space-y-5">
-                          <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-baseline justify-between gap-2">
                             <h3 className="font-display text-xl font-extrabold">{tier.name}</h3>
                             <span
-                              className={`px-2.5 py-0.5 rounded-md text-[11px] font-bold ${
-                                isDark
-                                  ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
-                                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                              className={`text-xs font-semibold ${
+                                isFeatured
+                                  ? 'text-indigo-300'
+                                  : 'text-slate-500 dark:text-slate-400'
                               }`}
                             >
                               {'badge' in tier
                                 ? tier.badge
                                 : tier.highlighted
-                                ? 'Most Popular'
-                                : tier.id === 'enterprise'
-                                ? 'Dedicated'
-                                : 'Core Cloud'}
+                                  ? 'Most Popular'
+                                  : tier.id === 'enterprise'
+                                    ? 'Dedicated'
+                                    : 'Core Cloud'}
                             </span>
                           </div>
 
-                          <p className={`text-xs sm:text-sm leading-relaxed ${isDark ? 'text-slate-400' : 'text-slate-600 dark:text-slate-400'}`}>
+                          <p
+                            className={`text-sm leading-relaxed ${
+                              isFeatured ? 'text-slate-300' : 'text-slate-600 dark:text-slate-400'
+                            }`}
+                          >
                             {tier.tagline}
                           </p>
 
-                          <div className="pt-2 border-t border-slate-200/20">
+                          <div
+                            className={`pt-4 border-t ${
+                              isFeatured
+                                ? 'border-slate-800'
+                                : 'border-slate-200 dark:border-slate-800'
+                            }`}
+                          >
                             <div className="flex items-baseline gap-1.5">
                               <span className="font-display font-mono-num tabular-nums text-3xl sm:text-4xl font-extrabold">
                                 {formatPrice(price)}
                               </span>
-                              <span className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                              <span
+                                className={`text-xs ${
+                                  isFeatured ? 'text-slate-400' : 'text-slate-500'
+                                }`}
+                              >
                                 /{isEn ? 'month' : 'tháng'}
                               </span>
                             </div>
-                            <div className={`text-xs mt-1 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                              {'userRange' in tier ? tier.userRange : `${tier.userLimit} · ${tier.branchLimit}`}
+                            <div
+                              className={`text-xs mt-1.5 ${
+                                isFeatured ? 'text-slate-400' : 'text-slate-500'
+                              }`}
+                            >
+                              {'userRange' in tier
+                                ? tier.userRange
+                                : `${tier.userLimit} · ${tier.branchLimit}`}
                             </div>
                           </div>
 
                           <ul className="space-y-2.5 pt-1">
                             {tier.features.map((feat) => (
-                              <li key={feat} className="flex items-start gap-2.5 text-xs sm:text-sm">
+                              <li key={feat} className="flex items-start gap-2.5 text-sm">
                                 <Check
                                   className={`w-4 h-4 shrink-0 mt-0.5 ${
-                                    isDark ? 'text-emerald-400' : 'text-indigo-600 dark:text-indigo-400'
+                                    isFeatured
+                                      ? 'text-emerald-400'
+                                      : 'text-indigo-600 dark:text-indigo-400'
                                   }`}
                                 />
-                                <span className={isDark ? 'text-slate-200' : 'text-slate-700 dark:text-slate-300'}>
+                                <span
+                                  className={
+                                    isFeatured
+                                      ? 'text-slate-200'
+                                      : 'text-slate-700 dark:text-slate-300'
+                                  }
+                                >
                                   {feat}
                                 </span>
                               </li>
@@ -1294,10 +1743,10 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                               tier.id === 'enterprise' ? 'tailored' : 'saas'
                             )
                           }
-                          className={`w-full h-11 rounded-xl text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors ${
-                            isDark
-                              ? 'bg-blue-600 hover:bg-blue-500 text-white'
-                              : 'bg-slate-900 dark:bg-slate-800 hover:opacity-90 text-white'
+                          className={`w-full h-11 rounded-xl text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors ${
+                            isFeatured
+                              ? 'bg-indigo-600 hover:bg-indigo-500 text-white'
+                              : 'bg-slate-950 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 text-white'
                           }`}
                         >
                           <span>{'cta' in tier ? tier.cta : tier.ctaLabel}</span>
@@ -1309,125 +1758,89 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                 })}
               </div>
             </div>
-          </section>
-        </LazyMountSection>
 
-        {/* SECTION 6: LAZY-REVEALED CUSTOMER OUTCOMES & EXECUTIVE FAQ */}
-        <LazyMountSection id="hoi-dap" tone="light" minHeight={520}>
-          <section className="py-16 lg:py-24 bg-white dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800">
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-16">
-              {/* Case Studies */}
-              <div className="space-y-6">
-                <div className="max-w-2xl space-y-2">
-                  <div className="text-xs font-bold uppercase tracking-[0.14em] text-indigo-600 dark:text-indigo-400">
-                    {isEn ? 'Proven Operational Impact' : 'Hiệu quả Thực tế từ Doanh nghiệp'}
-                  </div>
-                  <h2 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-                    {isEn
-                      ? 'Measurable discipline across stores, warehouses, and finance.'
-                      : 'Kết quả đo lường rõ ràng từ cửa hàng, kho vận đến kế toán.'}
-                  </h2>
+            {/* Concise Implementation FAQ */}
+            <div
+              id="hoi-dap"
+              className="pt-12 border-t border-slate-200 dark:border-slate-800 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start"
+            >
+              <div className="lg:col-span-4 space-y-2.5">
+                <div className="text-xs font-semibold tracking-wide text-indigo-600 dark:text-indigo-400">
+                  {isEn ? 'Questions & Answers' : 'Câu hỏi Thường gặp'}
                 </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-                  {caseStudies.map((cs, idx) => (
-                    <RevealBlock key={idx} delay={idx * 0.07} className="flex">
-                      <div className="w-full rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900 p-6 flex flex-col justify-between space-y-4 transition-transform duration-300 hover:-translate-y-1">
-                        <div className="space-y-3">
-                          <div className="font-display font-mono-num text-lg font-extrabold text-indigo-600 dark:text-indigo-400">
-                            {cs.metric}
-                          </div>
-                          <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
-                            “{'quote' in cs ? cs.quote : cs.summary}”
-                          </p>
-                        </div>
-                        <div className="pt-3 border-t border-slate-200/80 dark:border-slate-800 text-xs">
-                          <div className="font-bold text-slate-900 dark:text-white">
-                            {'company' in cs ? cs.company : cs.segment}
-                          </div>
-                          <div className="text-slate-500 mt-0.5">
-                            {'author' in cs ? cs.author : `${cs.person} — ${cs.role}`}
-                          </div>
-                        </div>
-                      </div>
-                    </RevealBlock>
-                  ))}
-                </div>
+                <h3 className="font-display text-2xl font-extrabold text-slate-950 dark:text-white">
+                  {isEn ? 'Implementation & accounting clarity' : 'Rõ ràng trước khi triển khai'}
+                </h3>
+                <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                  {isEn
+                    ? 'Need an architectural walkthrough for your finance or operations team? Write to sales@nexoerp.asia.'
+                    : 'Cần buổi trình bày chi tiết cho Ban Giám đốc hoặc Kế toán trưởng? Liên hệ trực tiếp sales@nexoerp.asia.'}
+                </p>
               </div>
 
-              {/* Concise FAQ */}
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-                <div className="lg:col-span-4 space-y-2.5">
-                  <div className="text-xs font-bold uppercase tracking-[0.14em] text-indigo-600 dark:text-indigo-400">
-                    FAQ
-                  </div>
-                  <h3 className="font-display text-2xl font-extrabold text-slate-900 dark:text-white">
-                    {isEn ? 'Common implementation questions' : 'Câu hỏi thường gặp khi triển khai'}
-                  </h3>
-                  <p className="text-sm text-slate-600 dark:text-slate-400">
-                    {isEn
-                      ? 'Need an architectural briefing for your IT or finance team? Reach us directly at sales@nexoerp.asia.'
-                      : 'Cần tài liệu kiến trúc cho đội IT hoặc Kế toán trưởng? Liên hệ trực tiếp sales@nexoerp.asia.'}
-                  </p>
-                </div>
-
-                <div className="lg:col-span-8 divide-y divide-slate-200 dark:divide-slate-800 border-y border-slate-200 dark:border-slate-800">
-                  {faqItems.map((item, idx) => {
-                    const isOpen = openFaqIndex === idx;
-                    return (
-                      <div key={item.q} className="py-4">
-                        <button
-                          type="button"
-                          onClick={() => setOpenFaqIndex(isOpen ? -1 : idx)}
-                          className="w-full flex items-center justify-between gap-4 text-left cursor-pointer"
+              <div className="lg:col-span-8 divide-y divide-slate-200 dark:divide-slate-800 border-y border-slate-200 dark:border-slate-800">
+                {faqItems.map((item, idx) => {
+                  const isOpen = openFaqIndex === idx;
+                  return (
+                    <div key={item.q} className="py-4">
+                      <button
+                        type="button"
+                        onClick={() => setOpenFaqIndex(isOpen ? -1 : idx)}
+                        className="w-full flex items-center justify-between gap-4 text-left cursor-pointer"
+                      >
+                        <span className="font-display text-sm sm:text-base font-bold text-slate-950 dark:text-white">
+                          {item.q}
+                        </span>
+                        <ChevronDown
+                          className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${
+                            isOpen ? 'rotate-180 text-indigo-600 dark:text-indigo-400' : ''
+                          }`}
+                        />
+                      </button>
+                      {isOpen && (
+                        <motion.p
+                          initial={{ opacity: 0, y: -4 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={{ duration: 0.2 }}
+                          className="mt-2.5 text-sm text-slate-600 dark:text-slate-400 leading-relaxed pr-6"
                         >
-                          <span className="font-display text-sm sm:text-base font-bold text-slate-900 dark:text-white">
-                            {item.q}
-                          </span>
-                          <ChevronDown
-                            className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${
-                              isOpen ? 'rotate-180 text-indigo-600' : ''
-                            }`}
-                          />
-                        </button>
-                        {isOpen && (
-                          <motion.p
-                            initial={{ opacity: 0, y: -4 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            transition={{ duration: 0.22 }}
-                            className="mt-2.5 text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed pr-6"
-                          >
-                            {item.a}
-                          </motion.p>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
+                          {item.a}
+                        </motion.p>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             </div>
-          </section>
-        </LazyMountSection>
+          </div>
+        </section>
 
-        {/* SECTION 7: OBSIDIAN CLOSING TRIAL STUDIO */}
-        <section id="dang-ky" className="py-16 lg:py-24 bg-[#060B14] text-white">
+        {/* SECTION 5: MINIMALIST 14-DAY TRIAL STUDIO */}
+        <section id="dang-ky" className="py-16 lg:py-24 bg-[#070B14] text-white">
           <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div className="rounded-3xl border border-slate-800 bg-slate-900/75 p-6 sm:p-10 lg:p-12 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+            <div className="rounded-3xl border border-slate-800 bg-slate-900/70 p-6 sm:p-10 lg:p-12 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
               <div className="lg:col-span-6 space-y-4">
-                <div className="inline-flex items-center gap-2 text-xs font-mono-num font-bold uppercase tracking-[0.16em] text-emerald-400">
-                  <ShieldCheck className="w-4 h-4" />
-                  <span>NEXOERP.ASIA · 14-DAY SANDBOX</span>
+                <div className="text-xs font-mono-num font-semibold text-indigo-400">
+                  {isEn ? 'NEXOERP.ASIA · 14-DAY TRIAL WORKSPACE' : 'NEXOERP.ASIA · BẢN DÙNG THỬ 14 NGÀY'}
                 </div>
-                <h2 className="font-display text-2xl sm:text-4xl font-extrabold tracking-tight leading-tight">
+                <h2 className="font-display text-2xl sm:text-4xl font-extrabold tracking-tight leading-tight [text-wrap:balance]">
                   {isEn
-                    ? 'Launch your NEXO trial workspace in 30 seconds.'
-                    : 'Mở không gian dùng thử NEXO đầy đủ dữ liệu mẫu sau 30 giây.'}
+                    ? 'Launch your complete NEXO workspace in 30 seconds.'
+                    : 'Khởi tạo không gian dùng thử NEXO đầy đủ dữ liệu mẫu sau 30 giây.'}
                 </h2>
-                <p className="text-sm text-slate-400 leading-relaxed">
+                <p className="text-sm text-slate-300 leading-relaxed">
                   {isEn
-                    ? 'Enter your work email to receive an isolated 14-day workspace with sample POS, 3PL WMS, Field DMS, and Tier-1 ERP modules activated.'
-                    : 'Chỉ cần nhập email công việc — hệ thống tự dựng không gian dùng thử 14 ngày kèm đầy đủ dữ liệu mẫu POS, Kho 3PL, DMS và 6 phân hệ Tier-1 ERP.'}
+                    ? 'Enter your work email to provision an isolated 14-day workspace with role dashboards, sample SKUs, FEFO stock, O2C/P2P deposits, and TT200 ledgers ready to test.'
+                    : 'Nhập email công việc để nhận ngay hệ thống dùng thử 14 ngày kèm đầy đủ dashboard phân quyền, danh mục sản phẩm mẫu, kho FEFO, quy trình cọc O2C/P2P và sổ kế toán TT200.'}
                 </p>
+                <div className="flex items-center gap-3 pt-1 text-xs text-slate-400">
+                  <Building2 className="w-4 h-4 text-slate-500 shrink-0" />
+                  <span>
+                    {isEn
+                      ? 'Supports Cloud SaaS or Dedicated On-Premise deployment'
+                      : 'Hỗ trợ triển khai Cloud SaaS hoặc Máy chủ riêng (Dedicated / On-Prem)'}
+                  </span>
+                </div>
               </div>
 
               <form onSubmit={handleSubmitTrial} className="lg:col-span-6 space-y-3">
@@ -1435,10 +1848,10 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                   <button
                     type="button"
                     onClick={() => setSelectedDeployment('saas')}
-                    className={`h-9 rounded-lg border font-bold cursor-pointer ${
+                    className={`h-10 rounded-xl border font-semibold cursor-pointer transition-colors ${
                       selectedDeployment === 'saas'
-                        ? 'border-blue-500 bg-blue-600/20 text-white'
-                        : 'border-slate-700 text-slate-400'
+                        ? 'border-indigo-500 bg-indigo-600/20 text-white'
+                        : 'border-slate-700 text-slate-400 hover:text-slate-200'
                     }`}
                   >
                     NEXO Cloud
@@ -1446,10 +1859,10 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                   <button
                     type="button"
                     onClick={() => setSelectedDeployment('tailored')}
-                    className={`h-9 rounded-lg border font-bold cursor-pointer ${
+                    className={`h-10 rounded-xl border font-semibold cursor-pointer transition-colors ${
                       selectedDeployment === 'tailored'
                         ? 'border-emerald-500 bg-emerald-600/20 text-white'
-                        : 'border-slate-700 text-slate-400'
+                        : 'border-slate-700 text-slate-400 hover:text-slate-200'
                     }`}
                   >
                     Dedicated / On-Prem
@@ -1466,22 +1879,22 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                     placeholder={
                       isEn ? 'Work email (e.g. ceo@company.com)' : 'Email công việc (VD: ceo@congty.vn)'
                     }
-                    className="w-full h-11 pl-10 pr-4 rounded-xl border border-slate-700 bg-slate-950 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
+                    className="w-full h-11 pl-10 pr-4 rounded-xl border border-slate-700 bg-slate-950 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-indigo-500"
                   />
                 </div>
 
                 <button
                   type="button"
                   onClick={() => setShowOptionalDetails((v) => !v)}
-                  className="text-xs font-semibold text-blue-400 hover:text-blue-300 cursor-pointer"
+                  className="text-xs font-medium text-indigo-400 hover:text-indigo-300 cursor-pointer"
                 >
                   {showOptionalDetails
                     ? isEn
                       ? '− Hide optional company details'
                       : '− Ẩn thông tin bổ sung'
                     : isEn
-                    ? '+ Add company name, phone or custom notes (optional)'
-                    : '+ Bổ sung tên công ty, SĐT hoặc yêu cầu riêng (không bắt buộc)'}
+                      ? '+ Add company name, phone, or notes (optional)'
+                      : '+ Bổ sung tên công ty, SĐT hoặc yêu cầu riêng (không bắt buộc)'}
                 </button>
 
                 {showOptionalDetails && (
@@ -1490,27 +1903,27 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                       value={fullName}
                       onChange={(e) => setFullName(e.target.value)}
                       placeholder={isEn ? 'Full name' : 'Họ và tên'}
-                      className="h-10 rounded-lg border border-slate-700 bg-slate-950 px-3 text-white"
+                      className="h-10 rounded-xl border border-slate-700 bg-slate-950 px-3 text-white placeholder:text-slate-500 focus:outline-none focus:border-indigo-500"
                     />
                     <input
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
                       placeholder={isEn ? 'Phone / Zalo' : 'Số điện thoại / Zalo'}
-                      className="h-10 rounded-lg border border-slate-700 bg-slate-950 px-3 text-white"
+                      className="h-10 rounded-xl border border-slate-700 bg-slate-950 px-3 text-white placeholder:text-slate-500 focus:outline-none focus:border-indigo-500"
                     />
                     <input
                       value={companyName}
                       onChange={(e) => setCompanyName(e.target.value)}
                       placeholder={isEn ? 'Company name' : 'Tên doanh nghiệp / chuỗi'}
-                      className="h-10 rounded-lg border border-slate-700 bg-slate-950 px-3 text-white sm:col-span-2"
+                      className="h-10 rounded-xl border border-slate-700 bg-slate-950 px-3 text-white placeholder:text-slate-500 focus:outline-none focus:border-indigo-500 sm:col-span-2"
                     />
                     <input
                       value={needs}
                       onChange={(e) => setNeeds(e.target.value)}
                       placeholder={
-                        isEn ? 'Specific modules or integrations needed' : 'Phân hệ hoặc tích hợp ưu tiên'
+                        isEn ? 'Priority modules or integrations' : 'Phân hệ hoặc tích hợp ưu tiên'
                       }
-                      className="h-10 rounded-lg border border-slate-700 bg-slate-950 px-3 text-white sm:col-span-2"
+                      className="h-10 rounded-xl border border-slate-700 bg-slate-950 px-3 text-white placeholder:text-slate-500 focus:outline-none focus:border-indigo-500 sm:col-span-2"
                     />
                   </div>
                 )}
@@ -1520,7 +1933,7 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="w-full h-12 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-60 text-white text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                  className="w-full h-12 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
                 >
                   {submitting ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
@@ -1529,7 +1942,7 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
                       <span>
                         {isEn
                           ? `Provision ${selectedPlan.toUpperCase()} 14-Day Trial`
-                          : `Khởi tạo Bản dùng thử ${selectedPlan.toUpperCase()} 14 ngày`}
+                          : `Khởi tạo bản dùng thử ${selectedPlan.toUpperCase()} 14 ngày`}
                       </span>
                       <ArrowRight className="w-4 h-4" />
                     </>
@@ -1541,155 +1954,81 @@ export const KovaProductLandingPage: React.FC<KovaProductLandingPageProps> = ({
         </section>
       </main>
 
-      {/* MINIMAL ENTERPRISE FOOTER */}
-      <footer className="bg-[#04070E] text-slate-400 border-t border-slate-900 pt-10 pb-24 lg:pb-10">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col md:flex-row items-center justify-between gap-4 text-xs">
-          <NexoBrandMark size="sm" tone="dark" />
+      {/* QUIET ARCHITECTURAL FOOTER */}
+      <footer className="bg-[#050810] text-slate-400 border-t border-slate-900 py-10">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col md:flex-row items-center justify-between gap-6 text-xs">
+          <div className="flex flex-col sm:flex-row items-center gap-4">
+            <NexoBrandMark size="sm" tone="dark" />
+            <span className="text-slate-500">
+              {isEn
+                ? 'Unified ERP for Retail, Distribution & Finance'
+                : 'Nền tảng ERP Hợp nhất cho Bán lẻ, Phân phối & Tài chính'}
+            </span>
+          </div>
 
           <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2">
             {onOpenWiki && (
-              <button type="button" onClick={onOpenWiki} className="hover:text-white cursor-pointer">
+              <button
+                type="button"
+                onClick={onOpenWiki}
+                className="hover:text-white transition-colors cursor-pointer"
+              >
                 {isEn ? 'Docs (Wiki)' : 'Tài liệu (Wiki)'}
               </button>
             )}
             {onOpenLegal && (
               <>
-                <button type="button" onClick={() => onOpenLegal('terms')} className="hover:text-white cursor-pointer">
+                <button
+                  type="button"
+                  onClick={() => onOpenLegal('terms')}
+                  className="hover:text-white transition-colors cursor-pointer"
+                >
                   {isEn ? 'Terms' : 'Điều khoản'}
                 </button>
-                <button type="button" onClick={() => onOpenLegal('privacy')} className="hover:text-white cursor-pointer">
+                <button
+                  type="button"
+                  onClick={() => onOpenLegal('privacy')}
+                  className="hover:text-white transition-colors cursor-pointer"
+                >
                   {isEn ? 'Privacy' : 'Bảo mật'}
                 </button>
-                <button type="button" onClick={() => onOpenLegal('sla')} className="hover:text-white cursor-pointer">
+                <button
+                  type="button"
+                  onClick={() => onOpenLegal('sla')}
+                  className="hover:text-white transition-colors cursor-pointer"
+                >
                   SLA 99.95%
                 </button>
               </>
             )}
-            <a href="mailto:sales@nexoerp.asia" className="hover:text-white font-mono-num">
+            <a
+              href="mailto:sales@nexoerp.asia"
+              className="hover:text-white font-mono-num transition-colors"
+            >
               sales@nexoerp.asia
             </a>
             <button
               type="button"
               onClick={() => handleSwitchLang(isEn ? 'vi' : 'en')}
-              className="text-blue-400 hover:underline font-semibold inline-flex items-center gap-1 cursor-pointer"
+              className="text-indigo-400 hover:text-indigo-300 font-semibold inline-flex items-center gap-1 cursor-pointer"
             >
               <Globe className="w-3.5 h-3.5" />
-              {isEn ? 'Tiếng Việt' : 'English'}
+              <span>{isEn ? 'Tiếng Việt' : 'English'}</span>
             </button>
+            {onToggleTheme && (
+              <button
+                type="button"
+                onClick={onToggleTheme}
+                className="hover:text-white inline-flex items-center gap-1 cursor-pointer"
+              >
+                {theme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+                <span>{theme === 'dark' ? (isEn ? 'Light' : 'Sáng') : isEn ? 'Dark' : 'Tối'}</span>
+              </button>
+            )}
             <span className="text-slate-500">© 2026 NEXO · nexoerp.asia</span>
           </div>
         </div>
       </footer>
-
-      {/* NEXO SIGNATURE FLOATING-ORB MOBILE BOTTOM NAVIGATION BAR */}
-      <nav
-        aria-label={isEn ? 'Mobile navigation bar' : 'Thanh điều hướng di động NEXO'}
-        className="lg:hidden fixed bottom-0 inset-x-0 z-40 pb-safe bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200/90 dark:border-slate-800 shadow-[0_-6px_24px_-6px_rgba(15,23,42,0.12)] dark:shadow-[0_-6px_24px_-6px_rgba(0,0,0,0.45)]"
-      >
-        <div className="grid grid-cols-5 h-[62px] items-end pb-1.5 px-1">
-          <button
-            type="button"
-            onClick={() => {
-              setActiveMobileNav('home');
-              setMobileMenuOpen(false);
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            className={`relative flex flex-col items-center justify-end gap-1 h-full pt-2 min-h-[48px] text-[11px] transition-colors active:scale-95 cursor-pointer ${
-              activeMobileNav === 'home'
-                ? 'text-indigo-700 dark:text-indigo-400 font-semibold'
-                : 'text-slate-500 dark:text-slate-400 font-medium'
-            }`}
-          >
-            {activeMobileNav === 'home' && (
-              <span className="absolute top-0 w-7 h-[3px] rounded-full bg-indigo-600 dark:bg-indigo-400" />
-            )}
-            <Home className="w-[21px] h-[21px] stroke-[1.9]" />
-            <span className="truncate max-w-[68px] leading-none">
-              {isEn ? 'Home' : 'Trang chủ'}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setActiveMobileNav('features');
-              scrollToSection('he-sinh-thai');
-            }}
-            className={`relative flex flex-col items-center justify-end gap-1 h-full pt-2 min-h-[48px] text-[11px] transition-colors active:scale-95 cursor-pointer ${
-              activeMobileNav === 'features'
-                ? 'text-indigo-700 dark:text-indigo-400 font-semibold'
-                : 'text-slate-500 dark:text-slate-400 font-medium'
-            }`}
-          >
-            {activeMobileNav === 'features' && (
-              <span className="absolute top-0 w-7 h-[3px] rounded-full bg-indigo-600 dark:bg-indigo-400" />
-            )}
-            <Layers className="w-[21px] h-[21px] stroke-[1.9]" />
-            <span className="truncate max-w-[68px] leading-none">
-              {isEn ? 'Modules' : 'Phân hệ'}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setActiveMobileNav('trial');
-              scrollToSection('dang-ky');
-            }}
-            aria-label={isEn ? 'Free 14-day trial' : 'Dùng thử miễn phí 14 ngày'}
-            className="relative flex flex-col items-center justify-end h-full min-h-[48px] active:scale-95 transition-transform cursor-pointer"
-          >
-            <span className="relative -mt-6 mb-1 flex h-[50px] w-[50px] items-center justify-center rounded-full bg-gradient-to-br from-indigo-600 via-blue-600 to-indigo-700 text-white ring-[3px] ring-white dark:ring-slate-900 shadow-[0_8px_20px_-4px_rgba(79,70,229,0.5)]">
-              <Sparkles className="w-[22px] h-[22px] stroke-[2]" />
-            </span>
-            <span className="text-[11px] font-bold text-indigo-700 dark:text-indigo-300 leading-none truncate max-w-[70px]">
-              {isEn ? 'Free Trial' : 'Dùng thử'}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setActiveMobileNav('pricing');
-              scrollToSection('bang-gia');
-            }}
-            className={`relative flex flex-col items-center justify-end gap-1 h-full pt-2 min-h-[48px] text-[11px] transition-colors active:scale-95 cursor-pointer ${
-              activeMobileNav === 'pricing'
-                ? 'text-indigo-700 dark:text-indigo-400 font-semibold'
-                : 'text-slate-500 dark:text-slate-400 font-medium'
-            }`}
-          >
-            {activeMobileNav === 'pricing' && (
-              <span className="absolute top-0 w-7 h-[3px] rounded-full bg-indigo-600 dark:bg-indigo-400" />
-            )}
-            <CreditCard className="w-[21px] h-[21px] stroke-[1.9]" />
-            <span className="truncate max-w-[68px] leading-none">
-              {isEn ? 'Pricing' : 'Bảng giá'}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setMobileMenuOpen(false);
-              if (isAuthenticated && onBackToApp) onBackToApp();
-              else onOpenLogin();
-            }}
-            className="relative flex flex-col items-center justify-end gap-1 h-full pt-2 min-h-[48px] text-[11px] font-medium text-slate-500 dark:text-slate-400 active:scale-95 transition-transform cursor-pointer"
-          >
-            <User className="w-[21px] h-[21px] stroke-[1.9]" />
-            <span className="truncate max-w-[68px] leading-none">
-              {isAuthenticated
-                ? isEn
-                  ? 'Workspace'
-                  : 'Hệ thống'
-                : isEn
-                  ? 'Account'
-                  : 'Tài khoản'}
-            </span>
-          </button>
-        </div>
-      </nav>
 
       <TrialSandboxProvisioningModal
         info={provisioningInfo}

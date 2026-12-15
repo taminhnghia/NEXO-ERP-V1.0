@@ -4,8 +4,16 @@ import {
   findCompanyAccountByRoleId,
   type CompanyAccountRoleSpec,
 } from '../data/erpCompanyOrgMatrix';
-import type { ErpRolePermissionMatrix, ErpSubModuleId, ErpSuiteState } from '../types/erpTypes';
+import type {
+  ErpRbacResourceKey,
+  ErpResourceCrudAction,
+  ErpResourceCrudPerm,
+  ErpRolePermissionMatrix,
+  ErpSubModuleId,
+  ErpSuiteState,
+} from '../types/erpTypes';
 import { getActiveMemberUser } from './memberAuth';
+import { resolveResourcePermissions } from './erpRbacPermissions';
 
 const STORAGE_KEY = 'nexo_erp_demo_role_id_v1';
 const listeners = new Set<() => void>();
@@ -58,6 +66,7 @@ export interface EffectiveErpRbac {
   approvalLimitVnd: number;
   allowedBranchScope: string;
   allowedModules: ErpSubModuleId[] | ['ALL'];
+  resourcePermissions: Record<ErpRbacResourceKey, ErpResourceCrudPerm>;
 }
 
 export function resolveEffectiveErpRbac(
@@ -91,6 +100,17 @@ export function resolveEffectiveErpRbac(
     (r) => r.roleId === fallbackSpec.roleId
   );
 
+  const mergedRole = {
+    roleId: fallbackSpec.roleId,
+    departmentId: liveMatrix?.departmentId || fallbackSpec.departmentId,
+    canApproveOrders: liveMatrix ? liveMatrix.canApproveOrders : fallbackSpec.canApproveOrders,
+    canClosePeriod: liveMatrix ? liveMatrix.canClosePeriod : fallbackSpec.canClosePeriod,
+    canManagePricing: liveMatrix ? liveMatrix.canManagePricing : fallbackSpec.canManagePricing,
+    canOverrideGuardrail: liveMatrix ? liveMatrix.canOverrideGuardrail : fallbackSpec.canOverrideGuardrail,
+    allowedModules: liveMatrix?.allowedModules || fallbackSpec.allowedModules,
+    resourcePermissions: liveMatrix?.resourcePermissions,
+  };
+
   return {
     roleId: fallbackSpec.roleId,
     roleName: liveMatrix?.roleName || fallbackSpec.titleVi,
@@ -98,17 +118,27 @@ export function resolveEffectiveErpRbac(
     isDemoImpersonating,
     accountSpec: fallbackSpec,
     canViewCostAndMargin: liveMatrix ? liveMatrix.canViewCostAndMargin : fallbackSpec.canViewCostAndMargin,
-    canApproveOrders: liveMatrix ? liveMatrix.canApproveOrders : fallbackSpec.canApproveOrders,
-    canClosePeriod: liveMatrix ? liveMatrix.canClosePeriod : fallbackSpec.canClosePeriod,
+    canApproveOrders: mergedRole.canApproveOrders,
+    canClosePeriod: mergedRole.canClosePeriod,
     canExportExcel: liveMatrix ? liveMatrix.canExportExcel : fallbackSpec.canExportExcel,
-    canManagePricing: liveMatrix ? liveMatrix.canManagePricing : fallbackSpec.canManagePricing,
+    canManagePricing: mergedRole.canManagePricing,
     canRecallLots: liveMatrix ? liveMatrix.canRecallLots : fallbackSpec.canRecallLots,
-    canOverrideGuardrail: liveMatrix ? liveMatrix.canOverrideGuardrail : fallbackSpec.canOverrideGuardrail,
+    canOverrideGuardrail: mergedRole.canOverrideGuardrail,
     canIssueVatInvoice: liveMatrix?.canIssueVatInvoice ?? fallbackSpec.canIssueVatInvoice,
     approvalLimitVnd: liveMatrix?.approvalLimitVnd ?? fallbackSpec.approvalLimitVnd,
     allowedBranchScope: liveMatrix?.allowedBranchScope || fallbackSpec.allowedBranchScope,
-    allowedModules: liveMatrix?.allowedModules || fallbackSpec.allowedModules,
+    allowedModules: mergedRole.allowedModules,
+    resourcePermissions: resolveResourcePermissions(mergedRole),
   };
+}
+
+export function canRbacAction(
+  rbac: EffectiveErpRbac | null | undefined,
+  resource: ErpRbacResourceKey,
+  action: ErpResourceCrudAction
+): boolean {
+  if (!rbac) return true;
+  return Boolean(rbac.resourcePermissions?.[resource]?.[action]);
 }
 
 /**

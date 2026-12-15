@@ -17,6 +17,8 @@ import {
 } from 'lucide-react';
 import type {
   ErpBudgetControlPlan,
+  ErpRbacResourceKey,
+  ErpResourceCrudAction,
   ErpRolePermissionMatrix,
   ErpSubModuleId,
   ErpSuiteState,
@@ -25,6 +27,12 @@ import { memberAuthFetch } from '../../utils/memberAuth';
 import { safeReadApiJson } from '../../utils/safeApiJson';
 import { printAuditTrailDocument, printBankReconciliationReport } from '../../utils/erpPrintDocuments';
 import { exportVatDeclaration01GtgtExcel } from '../../utils/erpTaxXmlExport';
+import {
+  ERP_CRUD_ACTIONS,
+  ERP_RBAC_RESOURCES,
+  resolveResourcePermissions,
+} from '../../utils/erpRbacPermissions';
+import { canRbacAction, resolveEffectiveErpRbac } from '../../utils/erpRbacContext';
 import { ErpCompanyRbacDemoPanel } from './ErpCompanyRbacDemoPanel';
 import type { ErpDetailTarget } from './ErpRecordDetailDrawer';
 
@@ -57,6 +65,11 @@ export const ErpEnterpriseOpsFinanceTab: React.FC<ErpEnterpriseOpsFinanceTabProp
   const todayIso = new Date().toISOString().slice(0, 10);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [rbacMatrixView, setRbacMatrixView] = useState<'crud' | 'business'>('crud');
+  const [selectedCrudResource, setSelectedCrudResource] = useState<ErpRbacResourceKey>('products');
+
+  const effectiveRbac = useMemo(() => resolveEffectiveErpRbac(state, true), [state]);
+  const canEditRbacConfig = canRbacAction(effectiveRbac, 'system_config', 'edit');
 
   // Pillar 4: Lot Traceability & RMA Recall + Wave Picking
   const [traceLotQuery, setTraceLotQuery] = useState('');
@@ -1197,78 +1210,237 @@ export const ErpEnterpriseOpsFinanceTab: React.FC<ErpEnterpriseOpsFinanceTabProp
 
       {/* Section A: Granular Role Permission Matrix */}
       <div className="rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900 overflow-hidden">
-        <div className="border-b border-slate-200 px-4 py-3.5 dark:border-slate-800">
-          <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-            <ShieldCheck className="h-4 w-4 text-slate-600 dark:text-slate-300" />
-            Ma trận Phân quyền Chi tiết theo Vai trò & Trường dữ liệu (Granular RBAC)
-          </h3>
-          <p className="text-xs text-slate-500">
-            Kiểm soát ẩn/hiện giá vốn & biên lợi nhuận, quyền khóa kỳ kế toán, thu hồi lô và phạm vi chi nhánh (mọi thay
-            đổi đều lưu vết kiểm toán)
-          </p>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3.5 dark:border-slate-800">
+          <div>
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+              <ShieldCheck className="h-4 w-4 text-slate-600 dark:text-slate-300" />
+              Ma trận Phân quyền Chi tiết RBAC (Xem / Thêm / Sửa / Xóa &amp; Dữ liệu nhạy cảm)
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Kiểm soát chặt chẽ cả giao diện lẫn API máy chủ cho Sản phẩm, Chi nhánh, Chấm công, Kênh giá, Cấu hình và Kho ứng dụng
+            </p>
+          </div>
+          <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
+            <button
+              type="button"
+              onClick={() => setRbacMatrixView('crud')}
+              className={`rounded-md px-2.5 py-1 text-xs font-medium whitespace-nowrap cursor-pointer transition-colors ${
+                rbacMatrixView === 'crud'
+                  ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-white'
+                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+              }`}
+            >
+              Quyền CRUD (Sản phẩm &amp; Cấu hình)
+            </button>
+            <button
+              type="button"
+              onClick={() => setRbacMatrixView('business')}
+              className={`rounded-md px-2.5 py-1 text-xs font-medium whitespace-nowrap cursor-pointer transition-colors ${
+                rbacMatrixView === 'business'
+                  ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-white'
+                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+              }`}
+            >
+              Quyền Nghiệp vụ &amp; Chi nhánh
+            </button>
+          </div>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 text-[11px] text-slate-500 dark:bg-slate-950">
-              <tr>
-                <th className="px-4 py-2.5 font-medium min-w-[200px]">Vai trò</th>
-                {permColumns.map((col) => (
-                  <th key={col.key} className="px-2 py-2.5 text-center font-medium">
-                    {col.label}
-                  </th>
-                ))}
-                <th className="px-4 py-2.5 font-medium">Phạm vi Chi nhánh</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-              {(state.rolePermissions || []).map((role) => (
-                <tr key={role.roleId} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
-                  <td className="px-4 py-2.5">
-                    <div className="font-semibold text-slate-900 dark:text-slate-100">{role.roleName}</div>
-                    <div className="text-[11px] text-slate-500">{role.description}</div>
-                  </td>
+        {!canEditRbacConfig && (
+          <div className="flex items-center gap-2 border-b border-amber-200 bg-amber-50/70 px-4 py-2 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
+            <Lock className="h-3.5 w-3.5 shrink-0" />
+            <span>
+              Vai trò hiện tại ({effectiveRbac.roleName}) chỉ có quyền xem ma trận RBAC. Cần quyền Sửa Cấu hình hệ thống để thay đổi.
+            </span>
+          </div>
+        )}
+
+        {rbacMatrixView === 'crud' ? (
+          <div>
+            {/* Resource Selector Strip */}
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar border-b border-slate-100 bg-slate-50/70 px-4 py-2.5 dark:border-slate-800 dark:bg-slate-950/50">
+              {ERP_RBAC_RESOURCES.map((resDef) => {
+                const active = selectedCrudResource === resDef.key;
+                return (
+                  <button
+                    key={resDef.key}
+                    type="button"
+                    onClick={() => setSelectedCrudResource(resDef.key)}
+                    className={`rounded-lg border px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                      active
+                        ? 'border-indigo-600 bg-indigo-600 text-white dark:border-indigo-500 dark:bg-indigo-500'
+                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    {resDef.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Active Resource Description */}
+            {(() => {
+              const activeResDef = ERP_RBAC_RESOURCES.find((r) => r.key === selectedCrudResource);
+              return activeResDef ? (
+                <div className="border-b border-slate-100 px-4 py-2 text-[11px] text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                  Phạm vi áp dụng <strong className="text-slate-700 dark:text-slate-200">{activeResDef.label}</strong>: {activeResDef.description}
+                </div>
+              ) : null;
+            })()}
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 text-[11px] text-slate-500 dark:bg-slate-950">
+                  <tr>
+                    <th className="px-4 py-2.5 font-medium min-w-[220px]">Vai trò</th>
+                    {ERP_CRUD_ACTIONS.map((act) => (
+                      <th key={act.key} className="px-3 py-2.5 text-center font-medium w-24">
+                        {act.label}
+                      </th>
+                    ))}
+                    <th className="px-4 py-2.5 text-right font-medium w-28">Nhanh</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                  {(state.rolePermissions || []).map((role) => {
+                    const resolvedMap = resolveResourcePermissions(role);
+                    const curPerm = resolvedMap[selectedCrudResource];
+                    const allChecked = curPerm.view && curPerm.create && curPerm.edit && curPerm.delete;
+                    return (
+                      <tr key={role.roleId} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                        <td className="px-4 py-2.5">
+                          <div className="font-semibold text-slate-900 dark:text-slate-100">{role.roleName}</div>
+                          <div className="text-[11px] text-slate-500">{role.description}</div>
+                        </td>
+                        {ERP_CRUD_ACTIONS.map((act) => (
+                          <td key={act.key} className="px-3 py-2.5 text-center">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(curPerm[act.key])}
+                              disabled={busy || !canEditRbacConfig}
+                              onChange={() => {
+                                const nextVal = !curPerm[act.key];
+                                const nextPerm = {
+                                  ...curPerm,
+                                  [act.key]: nextVal,
+                                  // Automatically grant View when granting Create/Edit/Delete
+                                  ...(nextVal && act.key !== 'view' ? { view: true } : {}),
+                                };
+                                void callApi(
+                                  `/api/erp/enterprise/rbac/${role.roleId}`,
+                                  'PATCH',
+                                  {
+                                    resourcePermissions: {
+                                      [selectedCrudResource]: nextPerm,
+                                    },
+                                  },
+                                  `Đã cập nhật quyền "${act.label}" (${selectedCrudResource}) cho vai trò ${role.roleName}.`
+                                );
+                              }}
+                              aria-label={`${act.label} ${selectedCrudResource} - ${role.roleName}`}
+                              className="h-4 w-4 accent-indigo-600 dark:accent-indigo-400 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+                            />
+                          </td>
+                        ))}
+                        <td className="px-4 py-2.5 text-right">
+                          <button
+                            type="button"
+                            disabled={busy || !canEditRbacConfig}
+                            onClick={() => {
+                              const target = !allChecked;
+                              const nextPerm: Record<ErpResourceCrudAction, boolean> = {
+                                view: target,
+                                create: target,
+                                edit: target,
+                                delete: target,
+                              };
+                              void callApi(
+                                `/api/erp/enterprise/rbac/${role.roleId}`,
+                                'PATCH',
+                                {
+                                  resourcePermissions: {
+                                    [selectedCrudResource]: nextPerm,
+                                  },
+                                },
+                                `${target ? 'Đã bật toàn quyền' : 'Đã tắt quyền'} (${selectedCrudResource}) cho vai trò ${role.roleName}.`
+                              );
+                            }}
+                            className="inline-flex h-7 items-center rounded-md border border-slate-200 bg-white px-2.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-45 cursor-pointer whitespace-nowrap dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 dark:hover:bg-slate-800"
+                          >
+                            {allChecked ? 'Tắt hết' : 'Bật hết'}
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 text-[11px] text-slate-500 dark:bg-slate-950">
+                <tr>
+                  <th className="px-4 py-2.5 font-medium min-w-[200px]">Vai trò</th>
                   {permColumns.map((col) => (
-                    <td key={col.key} className="px-2 py-2.5 text-center">
+                    <th key={col.key} className="px-2 py-2.5 text-center font-medium">
+                      {col.label}
+                    </th>
+                  ))}
+                  <th className="px-4 py-2.5 font-medium">Phạm vi Chi nhánh</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                {(state.rolePermissions || []).map((role) => (
+                  <tr key={role.roleId} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                    <td className="px-4 py-2.5">
+                      <div className="font-semibold text-slate-900 dark:text-slate-100">{role.roleName}</div>
+                      <div className="text-[11px] text-slate-500">{role.description}</div>
+                    </td>
+                    {permColumns.map((col) => (
+                      <td key={col.key} className="px-2 py-2.5 text-center">
+                        <input
+                          type="checkbox"
+                          checked={role[col.key]}
+                          disabled={busy || !canEditRbacConfig}
+                          onChange={() =>
+                            void callApi(
+                              `/api/erp/enterprise/rbac/${role.roleId}`,
+                              'PATCH',
+                              { [col.key]: !role[col.key] },
+                              `Đã cập nhật quyền "${col.label}" cho vai trò ${role.roleName}.`
+                            )
+                          }
+                          className="h-4 w-4 accent-slate-900 dark:accent-slate-100 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+                        />
+                      </td>
+                    ))}
+                    <td className="px-4 py-2.5">
                       <input
-                        type="checkbox"
-                        checked={role[col.key]}
-                        disabled={busy}
-                        onChange={() =>
-                          void callApi(
-                            `/api/erp/enterprise/rbac/${role.roleId}`,
-                            'PATCH',
-                            { [col.key]: !role[col.key] },
-                            `Đã cập nhật quyền "${col.label}" cho vai trò ${role.roleName}.`
-                          )
-                        }
-                        className="h-4 w-4 accent-slate-900 dark:accent-slate-100 cursor-pointer"
+                        type="text"
+                        defaultValue={role.allowedBranchScope}
+                        disabled={!canEditRbacConfig}
+                        onBlur={(e) => {
+                          const v = e.target.value.trim();
+                          if (v && v !== role.allowedBranchScope) {
+                            void callApi(
+                              `/api/erp/enterprise/rbac/${role.roleId}`,
+                              'PATCH',
+                              { allowedBranchScope: v },
+                              `Đã cập nhật phạm vi chi nhánh của ${role.roleName} → ${v}.`
+                            );
+                          }
+                        }}
+                        className="h-7 w-32 rounded border border-slate-200 bg-white px-2 font-mono-num text-[11px] disabled:opacity-50 dark:border-slate-700 dark:bg-slate-950"
                       />
                     </td>
-                  ))}
-                  <td className="px-4 py-2.5">
-                    <input
-                      type="text"
-                      defaultValue={role.allowedBranchScope}
-                      onBlur={(e) => {
-                        const v = e.target.value.trim();
-                        if (v && v !== role.allowedBranchScope) {
-                          void callApi(
-                            `/api/erp/enterprise/rbac/${role.roleId}`,
-                            'PATCH',
-                            { allowedBranchScope: v },
-                            `Đã cập nhật phạm vi chi nhánh của ${role.roleName} → ${v}.`
-                          );
-                        }
-                      }}
-                      className="h-7 w-32 rounded border border-slate-200 bg-white px-2 font-mono-num text-[11px] dark:border-slate-700 dark:bg-slate-950"
-                    />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
       {/* Section B: Immutable Diff Audit Trail */}

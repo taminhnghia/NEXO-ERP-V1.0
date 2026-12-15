@@ -20,6 +20,7 @@ import type {
 } from '../../types/erpTypes';
 import { memberAuthFetch } from '../../utils/memberAuth';
 import { safeReadApiJson } from '../../utils/safeApiJson';
+import { normalizeProductSalesChannels } from '../../utils/erpRbacPermissions';
 
 interface ErpIndustryModulesPanelProps {
   activeSubModule: Extract<
@@ -312,42 +313,71 @@ export const ErpIndustryModulesPanel: React.FC<ErpIndustryModulesPanelProps> = (
               })}
             </div>
 
-            {/* Menu */}
-            <div className="rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-              <div className="flex items-center gap-2 text-xs font-semibold text-slate-900 dark:text-slate-100">
-                <UtensilsCrossed className="h-3.5 w-3.5 text-slate-500" />
-                Thực đơn gọi món nhanh ({activeTable?.code})
-              </div>
-              <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {state.restaurantMenu.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    disabled={busy || !activeTable}
-                    onClick={() =>
-                      activeTable &&
-                      runMutation(
-                        `/api/erp/restaurant/tables/${activeTable.id}`,
-                        'PATCH',
-                        { action: 'add_item', name: item.name, priceVnd: item.priceVnd },
-                        `Đã thêm "${item.name}" vào ${activeTable.name}.`
-                      )
-                    }
-                    className="flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2 text-left text-xs hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800"
-                  >
-                    <div className="min-w-0 pr-2">
-                      <div className="truncate font-medium text-slate-900 dark:text-slate-100">
-                        {item.name}
-                      </div>
-                      <div className="text-[11px] text-slate-500">{item.category}</div>
-                    </div>
-                    <span className="shrink-0 font-mono-num font-semibold tabular-nums text-slate-800 dark:text-slate-200">
-                      {fmtVnd(item.priceVnd)}
+            {/* Menu (Merged Restaurant Menu + Realtime Multi-Channel Product Catalog POS F&B) */}
+            {(() => {
+              const baseNames = new Set(state.restaurantMenu.map((m) => m.name.trim().toLowerCase()));
+              const syncedCatalogFnb = (state.productCatalog || [])
+                .filter((p) => p.active && normalizeProductSalesChannels(p).posFnb && !baseNames.has(p.name.trim().toLowerCase()))
+                .slice(0, 40)
+                .map((p) => ({
+                  id: `cat_${p.id}`,
+                  name: p.name,
+                  category: p.catalogGroup || 'Đồng bộ Danh mục ERP',
+                  priceVnd: p.baseListPriceVnd || p.standardCostVnd || 0,
+                  fromCatalog: true,
+                }));
+              const mergedMenu = [
+                ...state.restaurantMenu.map((m) => ({ ...m, fromCatalog: false })),
+                ...syncedCatalogFnb,
+              ];
+              return (
+                <div className="rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-slate-900 dark:text-slate-100">
+                    <span className="inline-flex items-center gap-2">
+                      <UtensilsCrossed className="h-3.5 w-3.5 text-slate-500" />
+                      Thực đơn gọi món nhanh ({activeTable?.code})
                     </span>
-                  </button>
-                ))}
-              </div>
-            </div>
+                    {syncedCatalogFnb.length > 0 && (
+                      <span className="text-[11px] font-normal text-emerald-700 dark:text-emerald-400">
+                        +{syncedCatalogFnb.length} SP đồng bộ từ Danh mục POS F&amp;B
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-3 grid max-h-[340px] grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
+                    {mergedMenu.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        disabled={busy || !activeTable}
+                        onClick={() =>
+                          activeTable &&
+                          runMutation(
+                            `/api/erp/restaurant/tables/${activeTable.id}`,
+                            'PATCH',
+                            { action: 'add_item', name: item.name, priceVnd: item.priceVnd },
+                            `Đã thêm "${item.name}" vào ${activeTable.name}.`
+                          )
+                        }
+                        className="flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2 text-left text-xs hover:bg-slate-50 cursor-pointer dark:border-slate-800 dark:hover:bg-slate-800"
+                      >
+                        <div className="min-w-0 pr-2">
+                          <div className="truncate font-medium text-slate-900 dark:text-slate-100">
+                            {item.name}
+                          </div>
+                          <div className="truncate text-[11px] text-slate-500">
+                            {item.category}
+                            {item.fromCatalog ? ' · Đồng bộ ERP' : ''}
+                          </div>
+                        </div>
+                        <span className="shrink-0 font-mono-num font-semibold tabular-nums text-slate-800 dark:text-slate-200">
+                          {fmtVnd(item.priceVnd)}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
           </div>
 
           {/* Active Table Bill & Actions */}

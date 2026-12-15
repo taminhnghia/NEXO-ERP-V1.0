@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Barcode,
+  Camera,
   Check,
   CheckCircle2,
   ClipboardCheck,
@@ -10,12 +11,14 @@ import {
   ScanLine,
   ShieldCheck,
   Thermometer,
+  Usb,
 } from 'lucide-react';
 import type {
   ErpSopChecklist,
   ErpSubModuleId,
   ErpSuiteState,
 } from '../../types/erpTypes';
+import type { ProductItem } from '../../types';
 import { memberAuthFetch } from '../../utils/memberAuth';
 import { safeReadApiJson } from '../../utils/safeApiJson';
 import {
@@ -25,6 +28,7 @@ import {
   type PrintableCupLabelItem,
 } from '../../utils/erpPrintDocuments';
 import { CompactTabBar } from '../ui/CompactTabBar';
+import { CameraBarcodeScannerModal } from '../CameraBarcodeScannerModal';
 
 interface ErpStoreOpsPanelProps {
   state: ErpSuiteState;
@@ -69,6 +73,15 @@ export const ErpStoreOpsPanel: React.FC<ErpStoreOpsPanelProps> = ({
   const [newStNote, setNewStNote] = useState('');
   const [selectedStId, setSelectedStId] = useState<string>(stocktakes[0]?.id || '');
   const [scanInput, setScanInput] = useState('');
+  const [cameraScannerOpen, setCameraScannerOpen] = useState(false);
+  const [usbScannerMode, setUsbScannerMode] = useState(true);
+  const [lastScanResult, setLastScanResult] = useState<{
+    code: string;
+    productName: string;
+    countedQty: number;
+    at: string;
+  } | null>(null);
+  const scanInputRef = useRef<HTMLInputElement | null>(null);
 
   // Label Printer state
   const stockLots = state.stockLots || [];
@@ -169,16 +182,90 @@ export const ErpStoreOpsPanel: React.FC<ErpStoreOpsPanelProps> = ({
     }
   };
 
+  const scannerProducts = useMemo<ProductItem[]>(() => {
+    const map = new Map<string, ProductItem>();
+    for (const p of state.productCatalog || []) {
+      map.set(p.sku.toUpperCase(), {
+        id: p.id,
+        sku: p.sku,
+        name: p.name,
+        category: p.catalogGroup || p.category,
+        unit: p.unit,
+        costPrice: p.standardCostVnd || 0,
+        salePrice: p.baseListPriceVnd || p.standardCostVnd || 0,
+        stock: 0,
+        lowStockThreshold: p.minStockQty || 0,
+        updatedAt: p.updatedAt || new Date().toISOString(),
+      });
+    }
+    if (activeStocktake) {
+      for (const l of activeStocktake.lines) {
+        const key = l.sku.toUpperCase();
+        if (!map.has(key)) {
+          map.set(key, {
+            id: l.lotId,
+            sku: l.sku,
+            name: l.productName,
+            category: activeStocktake.warehouseName,
+            unit: l.unit,
+            costPrice: l.unitCostVnd,
+            salePrice: l.unitCostVnd,
+            stock: l.systemQty,
+            lowStockThreshold: 0,
+            updatedAt: activeStocktake.createdAt || new Date().toISOString(),
+          });
+        }
+      }
+    }
+    return Array.from(map.values());
+  }, [state.productCatalog, activeStocktake]);
+
+  const submitScannedCode = async (rawCode: string, sourceLabel: 'USB/Bluetooth' | 'Camera ĐT') => {
+    const code = rawCode.trim();
+    if (!activeStocktake || !code) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const res = await memberAuthFetch(`/api/erp/store-ops/stocktakes/${activeStocktake.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ scanSku: code, delta: 1 }),
+      });
+      const { data, errorText } = await safeReadApiJson<{
+        state?: ErpSuiteState;
+        matchedLine?: { sku: string; productName: string; countedQty: number; unit: string };
+        error?: string;
+      }>(res);
+      if (!res.ok || !data?.state) {
+        setFeedback({ kind: 'err', text: data?.error || errorText || `Không tìm thấy mã "${code}" trong phiếu kiểm kê.` });
+        return;
+      }
+      onStateChange(data.state);
+      const ml = data.matchedLine;
+      setLastScanResult({
+        code: ml?.sku || code,
+        productName: ml?.productName || code,
+        countedQty: ml?.countedQty ?? 1,
+        at: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+      });
+      setFeedback({
+        kind: 'ok',
+        text: `[${sourceLabel}] Đã cộng +1 cho ${ml ? `${ml.sku} — ${ml.productName} (Thực đếm: ${ml.countedQty} ${ml.unit})` : `"${code}"`}.`,
+      });
+      setScanInput('');
+      if (usbScannerMode) {
+        window.setTimeout(() => scanInputRef.current?.focus(), 40);
+      }
+    } catch {
+      setFeedback({ kind: 'err', text: 'Lỗi kết nối máy chủ ERP khi quét mã kiểm kho.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleScanSku = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeStocktake || !scanInput.trim()) return;
-    const ok = await callApi(
-      `/api/erp/store-ops/stocktakes/${activeStocktake.id}`,
-      'PATCH',
-      { scanSku: scanInput.trim(), delta: 1 },
-      `Đã cộng +1 cho mã "${scanInput.trim()}" trong phiên ${activeStocktake.code}.`
-    );
-    if (ok) setScanInput('');
+    await submitScannedCode(scanInput, 'USB/Bluetooth');
   };
 
   const handleUpdateCounted = async (lotId: string, countedQty: number) => {
@@ -480,25 +567,66 @@ export const ErpStoreOpsPanel: React.FC<ErpStoreOpsPanelProps> = ({
                   </div>
 
                   {activeStocktake.status === 'counting' && (
-                    <form onSubmit={handleScanSku} className="mt-3 flex gap-2">
-                      <div className="relative flex-1">
-                        <ScanLine className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                        <input
-                          type="text"
-                          value={scanInput}
-                          onChange={(e) => setScanInput(e.target.value)}
-                          placeholder="Quét mã vạch SKU hoặc nhập mã Lô rồi nhấn Enter để cộng +1..."
-                          className="h-9 w-full rounded-lg border border-slate-200 bg-slate-50 pl-9 pr-3 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-                        />
-                      </div>
-                      <button
-                        type="submit"
-                        disabled={busy || !scanInput.trim()}
-                        className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 cursor-pointer whitespace-nowrap"
-                      >
-                        Quét +1
-                      </button>
-                    </form>
+                    <div className="mt-3 space-y-2">
+                      <form onSubmit={handleScanSku} className="flex flex-wrap items-center gap-2">
+                        <div className="relative flex-1 min-w-[220px]">
+                          <ScanLine className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                          <input
+                            ref={scanInputRef}
+                            type="text"
+                            autoFocus={usbScannerMode}
+                            value={scanInput}
+                            onChange={(e) => setScanInput(e.target.value)}
+                            placeholder="Quét mã vạch (USB/Bluetooth) hoặc nhập SKU / EAN-13 / Số lô rồi nhấn Enter..."
+                            className="h-9 w-full rounded-lg border border-slate-200 bg-slate-50 pl-9 pr-3 text-xs text-slate-900 focus:border-slate-400 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                          />
+                        </div>
+                        <button
+                          type="submit"
+                          disabled={busy || !scanInput.trim()}
+                          className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 cursor-pointer whitespace-nowrap"
+                        >
+                          Quét +1
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setUsbScannerMode((v) => !v);
+                            if (!usbScannerMode) {
+                              window.setTimeout(() => scanInputRef.current?.focus(), 30);
+                            }
+                          }}
+                          title="Giữ con trỏ liên tục tại ô quét để nhận chuỗi từ máy quét mã vạch USB / Bluetooth"
+                          className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium whitespace-nowrap cursor-pointer ${
+                            usbScannerMode
+                              ? 'border-sky-300 bg-sky-50 text-sky-800 dark:border-sky-800 dark:bg-sky-950/50 dark:text-sky-300'
+                              : 'border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                          }`}
+                        >
+                          <Usb className="h-3.5 w-3.5" />
+                          Máy quét USB/BT {usbScannerMode ? 'Bật' : 'Tắt'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setCameraScannerOpen(true)}
+                          className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white hover:bg-slate-800 whitespace-nowrap cursor-pointer dark:bg-slate-100 dark:text-slate-900"
+                        >
+                          <Camera className="h-3.5 w-3.5" />
+                          Quét Camera ĐT
+                        </button>
+                      </form>
+                      {lastScanResult && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200/80 bg-emerald-50/60 px-3 py-1.5 text-[11px] text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-300">
+                          <span>
+                            Vừa quét lúc <strong className="font-mono">{lastScanResult.at}</strong>:{' '}
+                            <strong className="font-mono">{lastScanResult.code}</strong> — {lastScanResult.productName}
+                          </span>
+                          <span className="font-mono font-semibold tabular-nums">
+                            Thực đếm: {lastScanResult.countedQty}
+                          </span>
+                        </div>
+                      )}
+                    </div>
                   )}
 
                   <div className="mt-3 overflow-x-auto">
@@ -582,6 +710,19 @@ export const ErpStoreOpsPanel: React.FC<ErpStoreOpsPanelProps> = ({
               )}
             </div>
           </div>
+
+          <CameraBarcodeScannerModal
+            open={cameraScannerOpen}
+            onClose={() => setCameraScannerOpen(false)}
+            onDetected={(code) => {
+              void submitScannedCode(code, 'Camera ĐT');
+            }}
+            products={scannerProducts}
+            title={`Quét mã kiểm kho — ${activeStocktake?.code || ''}`}
+            subtitle="Quét Barcode EAN-13 / Code-128 / QR Code SKU hoặc Số Lô để cộng tồn thực đếm liên tục"
+            allowContinuous={true}
+            defaultContinuous={true}
+          />
         </div>
       )}
 

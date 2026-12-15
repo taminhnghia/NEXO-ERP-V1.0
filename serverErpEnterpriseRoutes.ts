@@ -15,7 +15,9 @@ import type {
   ErpLotRecallAffected,
   ErpLotRecallRecord,
   ErpPeriodClosing,
+  ErpRbacResourceKey,
   ErpRebateProgram,
+  ErpResourceCrudAction,
   ErpRfqRecord,
   ErpRolePermissionMatrix,
   ErpScheduledActivity,
@@ -29,7 +31,8 @@ import { hydrateSupplyChainState } from './serverErpSupplyChainRoutes.js';
 import { hydrateProcSalesProState } from './serverErpProcSalesProRoutes.js';
 import { hydrateWmsAcctProState } from './serverErpWmsAcctProRoutes.js';
 import { hydrateCatalogPricingState } from './serverErpCatalogPricingRoutes.js';
-import { enforceErpRoleFlag } from './serverErpRbacDemoRoutes.js';
+import { enforceErpResourceCrud, enforceErpRoleFlag } from './serverErpRbacDemoRoutes.js';
+import { resolveResourcePermissions } from './src/utils/erpRbacPermissions.js';
 import { recordCashMovementFromExternal } from './serverErpCashRoutes.js';
 import { isAccountingPeriodLocked } from './serverErpStoreOmniRoutes.js';
 
@@ -1941,6 +1944,19 @@ export function registerErpEnterpriseRoutes(app: express.Express, deps: ErpRoute
     const session = deps.requireMemberSession(req, res);
     if (!session) return;
     const state = readFullState();
+    if (
+      !enforceErpResourceCrud(
+        req,
+        res,
+        session,
+        state,
+        'system_config',
+        'edit',
+        'Cập nhật Ma trận Phân quyền RBAC'
+      )
+    ) {
+      return;
+    }
     const list = state.rolePermissions || [];
     const role = list.find((r) => r.roleId === req.params.roleId);
     if (!role) {
@@ -1985,6 +2001,66 @@ export function registerErpEnterpriseRoutes(app: express.Express, deps: ErpRoute
           severity: f === 'canClosePeriod' || f === 'canOverrideGuardrail' ? 'critical' : 'warning',
         });
       }
+    }
+
+    if (typeof body.canIssueVatInvoice === 'boolean' && body.canIssueVatInvoice !== role.canIssueVatInvoice) {
+      const oldVal = role.canIssueVatInvoice ? 'Cho phép' : 'Chặn';
+      const newVal = body.canIssueVatInvoice ? 'Cho phép' : 'Chặn';
+      role.canIssueVatInvoice = body.canIssueVatInvoice;
+      appendAuditDiff(state, {
+        actorName: actor,
+        module: 'enterprise_suite',
+        recordCode: role.roleId.toUpperCase(),
+        action: `Thay đổi quyền HĐĐT VAT (${role.roleName})`,
+        field: 'canIssueVatInvoice',
+        oldValue: oldVal,
+        newValue: newVal,
+        severity: 'warning',
+      });
+    }
+
+    // Granular CRUD resourcePermissions updates (products, branches, attendance, channels_pricing, system_config, app_store)
+    if (body.resourcePermissions && typeof body.resourcePermissions === 'object') {
+      const validResources: ErpRbacResourceKey[] = [
+        'products',
+        'branches',
+        'attendance',
+        'channels_pricing',
+        'system_config',
+        'app_store',
+      ];
+      const validActions: ErpResourceCrudAction[] = ['view', 'create', 'edit', 'delete'];
+      const resolvedCurrent = resolveResourcePermissions(role);
+      const nextMap = { ...(role.resourcePermissions || {}) };
+
+      for (const resKey of validResources) {
+        const patch = body.resourcePermissions[resKey];
+        if (!patch || typeof patch !== 'object') continue;
+        const curPerm = { ...resolvedCurrent[resKey] };
+        let changed = false;
+        for (const act of validActions) {
+          if (typeof patch[act] === 'boolean' && patch[act] !== curPerm[act]) {
+            const oldVal = curPerm[act] ? 'Cho phép' : 'Chặn';
+            const newVal = patch[act] ? 'Cho phép' : 'Chặn';
+            curPerm[act] = patch[act];
+            changed = true;
+            appendAuditDiff(state, {
+              actorName: actor,
+              module: 'enterprise_suite',
+              recordCode: role.roleId.toUpperCase(),
+              action: `Phân quyền CRUD ${resKey}.${act} (${role.roleName})`,
+              field: `${resKey}.${act}`,
+              oldValue: oldVal,
+              newValue: newVal,
+              severity: act === 'delete' || resKey === 'system_config' ? 'critical' : 'warning',
+            });
+          }
+        }
+        if (changed) {
+          nextMap[resKey] = curPerm;
+        }
+      }
+      role.resourcePermissions = nextMap;
     }
 
     if (typeof body.allowedBranchScope === 'string') {

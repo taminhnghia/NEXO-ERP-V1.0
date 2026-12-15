@@ -1,3 +1,4 @@
+import QRCode from 'qrcode';
 import type {
   ErpApprovalRecord,
   ErpAuditDiffEntry,
@@ -460,15 +461,45 @@ export function printBatchWarehouseTransfers(transfers: ErpWarehouseTransfer[]):
   });
 }
 
-function buildSalesOrderBodyHtml(so: ErpSalesOrder): string {
+function buildSalesOrderDocIdentityStrip(
+  docCode: string,
+  qrPayload: string,
+  copyNumber: 1 | 2 | 3,
+  copyTitle: string,
+  copySub: string
+): string {
+  return `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;border:1.5px solid #0f172a;border-radius:6px;padding:8px 12px;margin-bottom:10px;background:#f8fafc;">
+      <div style="flex:1;min-width:0;">
+        <div style="display:inline-block;font-size:10px;font-weight:800;letter-spacing:0.06em;text-transform:uppercase;background:#0f172a;color:#fff;padding:2px 8px;border-radius:4px;">LIÊN ${copyNumber} / 3</div>
+        <div style="font-size:14px;font-weight:800;color:#0f172a;margin-top:4px;line-height:1.25;">${esc(copyTitle)}</div>
+        <div style="font-size:10.5px;color:#475569;margin-top:2px;">${esc(copySub)}</div>
+      </div>
+      <div style="display:flex;align-items:center;gap:10px;flex-shrink:0;">
+        <div style="text-align:center;">
+          ${buildBarcodeSvg(docCode, 158, 36)}
+          <div style="font-family:monospace;font-size:9.5px;font-weight:700;letter-spacing:0.06em;color:#0f172a;margin-top:2px;">${esc(docCode)}</div>
+        </div>
+        <div style="border:1px solid #cbd5e1;border-radius:4px;padding:3px;background:#fff;text-align:center;">
+          ${buildQrMatrixSvg(qrPayload, 56)}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function buildSalesOrderCopy1Html(so: ErpSalesOrder): string {
+  const paidOrDeposit = Math.max(0, Number(so.depositPaidVnd || 0));
+  const vatVnd = Math.max(0, Number(so.taxVnd || 0));
+  const netPayable = Math.max(0, Math.round((so.totalVnd || 0) - paidOrDeposit));
   const rows = so.lines
     .map(
       (l, idx) => `
       <tr>
-        <td>${idx + 1}</td>
-        <td><strong>${esc(l.sku)}</strong></td>
+        <td style="text-align:center;">${idx + 1}</td>
+        <td><strong style="font-family:monospace;">${esc(l.sku)}</strong></td>
         <td>${esc(l.productName)}</td>
-        <td>${esc(l.unit)}</td>
+        <td style="text-align:center;">${esc(l.unit)}</td>
         <td class="num">${esc(l.qty.toLocaleString('vi-VN'))}</td>
         <td class="num">${l.bonusQty > 0 ? `+${esc(l.bonusQty.toLocaleString('vi-VN'))}` : '—'}</td>
         <td class="num">${esc(fmtVnd(l.unitPriceVnd))}</td>
@@ -481,42 +512,222 @@ function buildSalesOrderBodyHtml(so: ErpSalesOrder): string {
   return `
     <div class="doc-header">
       <div>
-        <div class="brand">NEXO ENTERPRISE</div>
-        <div class="brand-sub">Đơn Đặt Hàng Bán Sỉ FMCG & Hệ Thống Phân Phối</div>
+        <div class="brand">ERP NEXO — PHÂN PHỐI FMCG</div>
+        <div class="brand-sub">Chứng từ Bán hàng chuẩn 3 liên · Quét Barcode/QR giao nhận & đối soát</div>
       </div>
       <div class="meta-right">
         <div class="code-badge">${esc(so.code)}</div>
+        <div>Ngày lập: <strong>${esc(so.createdAt ? so.createdAt.slice(0, 10) : new Date().toISOString().slice(0, 10))}</strong></div>
         <div>Hạn thanh toán: <strong>${esc(so.dueDate)}</strong></div>
       </div>
     </div>
-    <h1>Đơn Hàng & Bảng Kê Giao Nhận (SO)</h1>
+    ${buildSalesOrderDocIdentityStrip(
+      so.code,
+      `NEXO|SO|L1|${so.code}|${Math.round(so.totalVnd || 0)}`,
+      1,
+      'HÓA ĐƠN KIÊM ĐƠN HÀNG',
+      'Bản giao Khách hàng / Đại lý làm căn cứ đối chiếu hàng hóa & thanh toán'
+    )}
     <div class="info-grid">
-      <div class="info-row"><span class="info-label">Khách hàng:</span><span class="info-val">${esc(so.customerName)}</span></div>
+      <div class="info-row"><span class="info-label">Khách hàng / Đại lý:</span><span class="info-val">${esc(so.customerName)}</span></div>
       <div class="info-row"><span class="info-label">Điện thoại:</span><span class="info-val">${esc(so.customerPhone || '—')}</span></div>
-      <div class="info-row"><span class="info-label">Kho xuất giao:</span><span class="info-val">${esc(so.warehouseName)}</span></div>
-      <div class="info-row"><span class="info-label">Nhân viên KD:</span><span class="info-val">${esc(so.salesRep)}</span></div>
+      <div class="info-row"><span class="info-label">Kho / Chi nhánh xuất:</span><span class="info-val">${esc(so.warehouseName)}</span></div>
+      <div class="info-row"><span class="info-label">Nhân viên KD (Sales):</span><span class="info-val">${esc(so.salesRep)}</span></div>
+      <div class="info-row"><span class="info-label">Ngày giao dự kiến:</span><span class="info-val">${esc(so.expectedDeliveryDate || '—')}</span></div>
+      <div class="info-row"><span class="info-label">Phiếu kho liên kết:</span><span class="info-val">${esc(so.warehouseTransferCode || 'Đang đồng bộ WMS')}</span></div>
     </div>
     <table>
       <thead>
-        <tr><th>STT</th><th>SKU</th><th>Tên sản phẩm</th><th>ĐVT</th><th class="num">SL Bán</th><th class="num">Tặng KM</th><th class="num">Đơn giá</th><th class="num">CK %</th><th class="num">Thành tiền</th></tr>
+        <tr><th style="width:32px;text-align:center;">STT</th><th>SKU</th><th>Tên sản phẩm</th><th style="text-align:center;">ĐVT</th><th class="num">SL Bán</th><th class="num">Tặng KM</th><th class="num">Đơn giá</th><th class="num">CK %</th><th class="num">Thành tiền</th></tr>
       </thead>
       <tbody>${rows}</tbody>
       <tfoot>
         <tr><td colspan="8" style="text-align:right;font-weight:600;">Tổng tiền hàng trước chiết khấu</td><td class="num">${esc(fmtVnd(so.subtotalVnd))}</td></tr>
         <tr><td colspan="8" style="text-align:right;font-weight:600;">Chiết khấu thương mại</td><td class="num">-${esc(fmtVnd(so.discountVnd))}</td></tr>
-        <tr><td colspan="8" style="text-align:right;font-weight:700;font-size:13px;">TỔNG CỘNG THANH TOÁN</td><td class="num" style="font-weight:700;font-size:13px;">${esc(fmtVnd(so.totalVnd))}</td></tr>
+        ${vatVnd > 0 ? `<tr><td colspan="8" style="text-align:right;font-weight:600;">Thuế GTGT (${esc(so.vatRatePct || 0)}%)</td><td class="num">${esc(fmtVnd(vatVnd))}</td></tr>` : ''}
+        <tr class="total-row"><td colspan="8" style="text-align:right;font-weight:700;font-size:13px;">TỔNG GIÁ TRỊ ĐƠN HÀNG</td><td class="num" style="font-weight:700;font-size:13px;">${esc(fmtVnd(so.totalVnd))}</td></tr>
+        ${paidOrDeposit > 0 ? `<tr><td colspan="8" style="text-align:right;font-weight:600;color:#059669;">Đã đặt cọc / Trả trước</td><td class="num" style="color:#059669;font-weight:600;">-${esc(fmtVnd(paidOrDeposit))}</td></tr>` : ''}
+        <tr><td colspan="8" style="text-align:right;font-weight:700;">CÒN PHẢI THANH TOÁN</td><td class="num" style="font-weight:700;">${esc(fmtVnd(netPayable))}</td></tr>
       </tfoot>
     </table>
-    ${so.note ? `<div class="content-box">${esc(so.note)}</div>` : ''}
+    ${so.note ? `<div class="content-box"><strong>Ghi chú đơn hàng:</strong> ${esc(so.note)}</div>` : ''}
     <div class="sig-grid">
-      <div><strong>ĐẠI DIỆN BÊN BÁN (NEXO)</strong><div class="sig-box"></div></div>
+      <div><strong>ĐẠI DIỆN BÊN BÁN (SALES ADMIN)</strong><div class="sig-box"></div></div>
       <div><strong>XÁC NHẬN KHÁCH HÀNG / ĐẠI LÝ</strong><div class="sig-box"></div></div>
     </div>
   `;
 }
 
-export function printSalesOrderDocument(so: ErpSalesOrder) {
-  const body = buildSalesOrderBodyHtml(so);
+function buildSalesOrderCopy2StickHtml(so: ErpSalesOrder): string {
+  const totalDemandQty = so.lines.reduce((s, l) => s + (l.qty || 0) + (l.bonusQty || 0), 0);
+  const rows = so.lines
+    .map(
+      (l, idx) => `
+      <tr>
+        <td style="text-align:center;">${idx + 1}</td>
+        <td style="text-align:center;"><span style="display:inline-block;width:14px;height:14px;border:1.5px solid #0f172a;border-radius:2px;"></span></td>
+        <td><strong style="font-family:monospace;">${esc(l.sku)}</strong></td>
+        <td>${esc(l.productName)}</td>
+        <td style="text-align:center;">${esc(l.unit)}</td>
+        <td class="num"><strong>${esc(l.qty.toLocaleString('vi-VN'))}</strong></td>
+        <td class="num">${l.bonusQty > 0 ? `+${esc(l.bonusQty.toLocaleString('vi-VN'))}` : '0'}</td>
+        <td style="width:74px;background:#f8fafc;"></td>
+        <td style="width:120px;"></td>
+      </tr>`
+    )
+    .join('');
+
+  return `
+    <div class="doc-header">
+      <div>
+        <div class="brand">ERP NEXO — KHO VẬN & GIAO NHẬN FMCG</div>
+        <div class="brand-sub">Phiếu Stick Kiểm soát Soạn hàng FEFO & Bàn giao Thực tế tại điểm bán</div>
+      </div>
+      <div class="meta-right">
+        <div class="code-badge">${esc(so.code)}-L2</div>
+        <div>Ngày giao: <strong>${esc(so.expectedDeliveryDate || new Date().toISOString().slice(0, 10))}</strong></div>
+        <div>Phiếu xuất kho: <strong>${esc(so.warehouseTransferCode || 'Theo SO')}</strong></div>
+      </div>
+    </div>
+    ${buildSalesOrderDocIdentityStrip(
+      `${so.code}-L2`,
+      `NEXO|SO|L2-STICK|${so.code}|QTY:${totalDemandQty}`,
+      2,
+      'PHIẾU KIỂM SOÁT STICK GIAO HÀNG',
+      'Thủ kho & Tài xế đánh dấu [✓] từng dòng hàng, ghi số lượng thực giao và tình trạng hàng hóa khi bàn giao'
+    )}
+    <div class="info-grid">
+      <div class="info-row"><span class="info-label">Điểm giao / Khách hàng:</span><span class="info-val">${esc(so.customerName)}</span></div>
+      <div class="info-row"><span class="info-label">SĐT người nhận:</span><span class="info-val">${esc(so.customerPhone || '—')}</span></div>
+      <div class="info-row"><span class="info-label">Kho xuất hàng:</span><span class="info-val">${esc(so.warehouseName)}</span></div>
+      <div class="info-row"><span class="info-label">Tổng số kiện / đơn vị:</span><span class="info-val">${esc(totalDemandQty.toLocaleString('vi-VN'))} đv (${so.lines.length} SKU)</span></div>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th style="width:28px;text-align:center;">STT</th>
+          <th style="width:36px;text-align:center;">Stick</th>
+          <th>Mã SKU</th>
+          <th>Tên hàng hóa (Kiểm Lô / HSD)</th>
+          <th style="text-align:center;">ĐVT</th>
+          <th class="num">SL đặt</th>
+          <th class="num">KM</th>
+          <th class="num">SL thực giao</th>
+          <th>Ghi chú / Thiếu / Bể vỡ</th>
+        </tr>
+      </thead>
+      <tbody>${rows}</tbody>
+      <tfoot>
+        <tr class="total-row">
+          <td colspan="5" style="text-align:right;">TỔNG CỘNG SỐ LƯỢNG XUẤT GIAO</td>
+          <td class="num">${esc(so.lines.reduce((s, l) => s + (l.qty || 0), 0).toLocaleString('vi-VN'))}</td>
+          <td class="num">${esc(so.lines.reduce((s, l) => s + (l.bonusQty || 0), 0).toLocaleString('vi-VN'))}</td>
+          <td></td>
+          <td></td>
+        </tr>
+      </tfoot>
+    </table>
+    <div class="content-box" style="font-size:11px;">
+      <strong>Xác nhận tình trạng giao nhận:</strong> [ &nbsp; ] Đủ hàng nguyên vẹn &nbsp;&nbsp;&nbsp; [ &nbsp; ] Thiếu hàng / Giao một phần &nbsp;&nbsp;&nbsp; [ &nbsp; ] Có hàng đổi trả / móp méo (ghi rõ lý do bên trên)
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:14px;text-align:center;font-size:11px;">
+      <div><strong>THỦ KHO XUẤT HÀNG</strong><div class="sig-box"></div></div>
+      <div><strong>TÀI XẾ / GIAO NHẬN</strong><div class="sig-box"></div></div>
+      <div><strong>KHÁCH HÀNG KÝ NHẬN ĐỦ</strong><div class="sig-box"></div></div>
+    </div>
+  `;
+}
+
+function buildSalesOrderCopy3RemittanceHtml(so: ErpSalesOrder): string {
+  const paidOrDeposit = Math.max(0, Number(so.depositPaidVnd || 0));
+  const netCodVnd = Math.max(0, Math.round((so.totalVnd || 0) - paidOrDeposit));
+  const denominations = [500000, 200000, 100000, 50000, 20000, 10000];
+  const denomRows = denominations
+    .map(
+      (d) => `
+      <tr>
+        <td style="text-align:right;font-family:monospace;font-weight:600;">${d.toLocaleString('vi-VN')} đ</td>
+        <td style="text-align:center;">×</td>
+        <td style="width:90px;"></td>
+        <td style="width:140px;"></td>
+      </tr>`
+    )
+    .join('');
+
+  return `
+    <div class="doc-header">
+      <div>
+        <div class="brand">ERP NEXO — ĐỐI SOÁT CÔNG NỢ & THU TIỀN</div>
+        <div class="brand-sub">Bàn giao Tiền mặt / Chứng từ Chuyển khoản COD về Sales Admin & Thủ quỹ</div>
+      </div>
+      <div class="meta-right">
+        <div class="code-badge">${esc(so.code)}-L3</div>
+        <div>Hạn tất toán: <strong>${esc(so.dueDate)}</strong></div>
+        <div>NV Kinh doanh: <strong>${esc(so.salesRep)}</strong></div>
+      </div>
+    </div>
+    ${buildSalesOrderDocIdentityStrip(
+      `${so.code}-L3`,
+      `NEXO|SO|L3-COD|${so.code}|COD:${netCodVnd}`,
+      3,
+      'PHIẾU NỘP TIỀN ĐỐI SOÁT VỚI SALES ADMIN',
+      'Dùng để đối soát COD, tiền đặt cọc, tiền mặt / chuyển khoản khách thanh toán và ký bàn giao cuối ngày'
+    )}
+    <div class="info-grid">
+      <div class="info-row"><span class="info-label">Khách hàng / Đại lý:</span><span class="info-val">${esc(so.customerName)}</span></div>
+      <div class="info-row"><span class="info-label">Số điện thoại:</span><span class="info-val">${esc(so.customerPhone || '—')}</span></div>
+      <div class="info-row"><span class="info-label">Điều khoản TT:</span><span class="info-val">${esc(so.paymentTerms)}</span></div>
+      <div class="info-row"><span class="info-label">Kho / Chi nhánh:</span><span class="info-val">${esc(so.warehouseName)}</span></div>
+    </div>
+    <div class="section-title">1. Bảng Đối soát Số tiền Thu hộ (COD) & Công nợ</div>
+    <table>
+      <thead>
+        <tr><th>Chỉ tiêu đối soát</th><th class="num" style="width:160px;">Số tiền theo đơn</th><th class="num" style="width:160px;">Thực thu / Ghi nhận</th><th>Ghi chú / Mã GD NH</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Tổng giá trị đơn hàng (gồm VAT)</td><td class="num"><strong>${esc(fmtVnd(so.totalVnd))}</strong></td><td></td><td></td></tr>
+        <tr><td>Tiền đặt cọc / Khách đã trả trước</td><td class="num">${esc(fmtVnd(paidOrDeposit))}</td><td></td><td></td></tr>
+        <tr style="background:#f8fafc;"><td><strong>CÒN PHẢI THU KHÁCH HÀNG (COD)</strong></td><td class="num"><strong>${esc(fmtVnd(netCodVnd))}</strong></td><td></td><td></td></tr>
+        <tr><td>Trong đó: Thu bằng Tiền mặt (TK 111)</td><td class="num">—</td><td></td><td></td></tr>
+        <tr><td>Trong đó: Khách Chuyển khoản (TK 112 / VietQR)</td><td class="num">—</td><td></td><td></td></tr>
+        <tr><td>Giảm trừ hàng trả lại / Ghi nhận công nợ 131</td><td class="num">—</td><td></td><td></td></tr>
+      </tbody>
+    </table>
+    <div class="section-title">2. Bảng kê Mệnh giá Tiền mặt nộp về Sales Admin / Thủ quỹ</div>
+    <table>
+      <thead>
+        <tr><th style="text-align:right;width:130px;">Mệnh giá</th><th style="width:30px;text-align:center;">×</th><th>Số tờ</th><th>Thành tiền (VNĐ)</th></tr>
+      </thead>
+      <tbody>
+        ${denomRows}
+        <tr class="total-row"><td colspan="3" style="text-align:right;">TỔNG TIỀN MẶT THỰC NỘP</td><td></td></tr>
+      </tbody>
+    </table>
+    <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:14px;text-align:center;font-size:11px;">
+      <div><strong>NV GIAO HÀNG NỘP TIỀN</strong><div class="sig-box"></div></div>
+      <div><strong>SALES ADMIN ĐỐI SOÁT</strong><div class="sig-box"></div></div>
+      <div><strong>THỦ QUỸ / KẾ TOÁN NHẬN</strong><div class="sig-box"></div></div>
+    </div>
+  `;
+}
+
+function buildSalesOrderBodyHtml(so: ErpSalesOrder, mode: '3copy' | 'single' = '3copy'): string {
+  if (mode === 'single') {
+    return buildSalesOrderCopy1Html(so);
+  }
+  return [
+    `<div class="nexo-batch-item nexo-batch-break">${buildSalesOrderCopy1Html(so)}</div>`,
+    `<div class="nexo-batch-item nexo-batch-break">${buildSalesOrderCopy2StickHtml(so)}</div>`,
+    `<div class="nexo-batch-item">${buildSalesOrderCopy3RemittanceHtml(so)}</div>`,
+  ].join('');
+}
+
+export function printSalesOrderDocument(
+  so: ErpSalesOrder,
+  options?: { mode?: '3copy' | 'single' }
+) {
+  const mode = options?.mode ?? '3copy';
+  const body = buildSalesOrderBodyHtml(so, mode);
   const soWatermark =
     so.status === 'cancelled'
       ? 'ĐÃ HỦY'
@@ -525,29 +736,41 @@ export function printSalesOrderDocument(so: ErpSalesOrder) {
         : so.paymentStatus === 'paid'
           ? 'ĐÃ THANH TOÁN'
           : undefined;
-  printHtmlDocument(`NEXO_DonHang_${so.code}`, body, 'A4', {
-    docType: 'sales_order',
-    watermarkText: soWatermark,
-    vietQrAmountVnd: so.paymentStatus === 'paid' ? 0 : so.totalVnd,
-    vietQrMemo: `TT ${so.code}`,
-  });
+  const paidOrDeposit = Math.max(0, Number(so.depositPaidVnd || 0));
+  const netCodVnd = Math.max(0, Math.round((so.totalVnd || 0) - paidOrDeposit));
+  printHtmlDocument(
+    mode === '3copy' ? `NEXO_DonHangFMCG_3Lien_${so.code}` : `NEXO_DonHang_${so.code}`,
+    body,
+    'A4',
+    {
+      docType: 'sales_order',
+      watermarkText: soWatermark,
+      vietQrAmountVnd: so.paymentStatus === 'paid' ? 0 : netCodVnd,
+      vietQrMemo: `TT ${so.code}`,
+      batchCount: mode === '3copy' ? 3 : 1,
+    }
+  );
+}
+
+export function printSalesOrder3CopyDocument(so: ErpSalesOrder): void {
+  printSalesOrderDocument(so, { mode: '3copy' });
 }
 
 export function printBatchSalesOrders(orders: ErpSalesOrder[]): void {
   if (!orders.length) return;
   if (orders.length === 1) {
-    printSalesOrderDocument(orders[0]);
+    printSalesOrderDocument(orders[0], { mode: '3copy' });
     return;
   }
   const combined = orders
     .map(
       (so, idx) =>
-        `<div class="nexo-batch-item${idx < orders.length - 1 ? ' nexo-batch-break' : ''}">${buildSalesOrderBodyHtml(so)}</div>`
+        `<div class="nexo-batch-item${idx < orders.length - 1 ? ' nexo-batch-break' : ''}">${buildSalesOrderBodyHtml(so, '3copy')}</div>`
     )
     .join('');
-  printHtmlDocument(`NEXO_InHangLoat_DonBan_${orders.length}don`, combined, 'A4', {
+  printHtmlDocument(`NEXO_InHangLoat_3Lien_${orders.length}don`, combined, 'A4', {
     docType: 'sales_order',
-    batchCount: orders.length,
+    batchCount: orders.length * 3,
   });
 }
 
@@ -804,72 +1027,74 @@ export function printBranchPnlDocument(periodLabel: string, rows: BranchPnlPrint
   });
 }
 
-/** Deterministic SVG Code128-style bars for offline label printing (no external network dependency) */
+/** ISO/IEC 15417 Code-128B pattern table (values 0..106) for real scannable SVG barcodes */
+const CODE128_PATTERNS: string[] = [
+  '212222','222122','222221','121223','121322','131222','122213','122312','132212','221213',
+  '221312','231212','112232','122132','122231','113222','123122','123221','223211','221132',
+  '221231','213212','223112','312131','311222','321122','321221','312212','322112','322211',
+  '212123','212321','232121','111323','131123','131321','112313','132113','132311','211313',
+  '231113','231311','112133','112331','132131','113123','113321','133121','313121','211331',
+  '231131','213113','213311','213131','311123','311321','331121','312113','312311','332111',
+  '314111','221411','431111','111224','111422','121124','121421','141122','141221','112214',
+  '112412','122114','122411','142112','142211','241211','221114','413111','241112','134111',
+  '111242','121142','121241','114212','124112','124211','411212','421112','421211','212141',
+  '214121','412121','111143','111341','131141','114113','114311','411113','411311','113141',
+  '114131','311141','411131','211412','211214','211232','2331112',
+];
+
+/** Real scannable Code-128B SVG barcode (compatible with USB/Bluetooth scanners & mobile cameras) */
 export function buildBarcodeSvg(code: string, width = 180, height = 38): string {
-  const safeCode = String(code || 'NEXO').slice(0, 32);
-  const bars: string[] = [];
-  let x = 4;
-  const pushBar = (w: number, fill: boolean) => {
-    if (fill) {
-      bars.push(`<rect x="${x}" y="0" width="${w}" height="${height}" fill="#0f172a"/>`);
-    }
-    x += w;
-  };
-  // Start guard
-  pushBar(2, true);
-  pushBar(1, false);
-  pushBar(1, true);
-  pushBar(2, false);
-  for (let i = 0; i < safeCode.length; i++) {
-    const c = safeCode.charCodeAt(i);
-    for (let b = 0; b < 5; b++) {
-      const bit = (c >> b) & 1;
-      pushBar(bit ? 2 : 1, b % 2 === 0);
-    }
-    pushBar(1, false);
+  const sanitized = String(code || 'NEXO')
+    .replace(/[^\x20-\x7E]/g, '')
+    .slice(0, 36) || 'NEXO';
+  const values: number[] = [104]; // Start Code B
+  let checksum = 104;
+  for (let i = 0; i < sanitized.length; i++) {
+    const val = Math.max(0, Math.min(94, sanitized.charCodeAt(i) - 32));
+    values.push(val);
+    checksum += val * (i + 1);
   }
-  // End guard
-  pushBar(2, true);
-  pushBar(1, false);
-  pushBar(2, true);
-  const viewW = Math.max(x + 4, 80);
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${viewW} ${height}" width="${width}" height="${height}" preserveAspectRatio="none">${bars.join('')}</svg>`;
+  values.push(checksum % 103);
+  values.push(106); // Stop pattern
+
+  const quietZone = 8;
+  let x = quietZone;
+  const bars: string[] = [];
+  for (const v of values) {
+    const pattern = CODE128_PATTERNS[v] || CODE128_PATTERNS[0];
+    for (let j = 0; j < pattern.length; j++) {
+      const w = Number(pattern[j]);
+      if (j % 2 === 0) {
+        bars.push(`<rect x="${x}" y="0" width="${w}" height="${height}" fill="#0f172a"/>`);
+      }
+      x += w;
+    }
+  }
+  const viewW = x + quietZone;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${viewW} ${height}" width="${width}" height="${height}" preserveAspectRatio="none"><rect width="${viewW}" height="${height}" fill="#ffffff"/>${bars.join('')}</svg>`;
 }
 
-/** Deterministic scannable-style QR matrix SVG for table cards & e-Invoices */
+/** Genuine ISO/IEC 18004 scannable QR Code SVG (synchronous via qrcode bit-matrix) */
 export function buildQrMatrixSvg(payload: string, size = 96): string {
-  const str = String(payload || 'NEXO-ERP');
-  const grid = 21;
-  let hash = 2166136261;
-  for (let i = 0; i < str.length; i++) {
-    hash ^= str.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  const rects: string[] = [];
-  const inFinder = (r: number, c: number) =>
-    (r < 7 && c < 7) || (r < 7 && c >= grid - 7) || (r >= grid - 7 && c < 7);
-  const isFinderBlack = (r: number, c: number) => {
-    const lr = r < 7 ? r : r - (grid - 7);
-    const lc = c < 7 ? c : c - (grid - 7);
-    if (lr === 0 || lr === 6 || lc === 0 || lc === 6) return true;
-    if (lr >= 2 && lr <= 4 && lc >= 2 && lc <= 4) return true;
-    return false;
-  };
-  for (let r = 0; r < grid; r++) {
-    for (let c = 0; c < grid; c++) {
-      let dark = false;
-      if (inFinder(r, c)) {
-        dark = isFinderBlack(r, c);
-      } else {
-        const seed = Math.imul(hash ^ (r * 31 + c * 17), 2654435761) >>> 0;
-        dark = (seed & 3) === 0 || ((r + c + (str.charCodeAt((r + c) % str.length) || 0)) % 3 === 0);
-      }
-      if (dark) {
-        rects.push(`<rect x="${c + 1}" y="${r + 1}" width="1" height="1" fill="#0f172a"/>`);
+  const str = String(payload || 'NEXO-ERP').slice(0, 240);
+  try {
+    const qr = QRCode.create(str, { errorCorrectionLevel: 'M' });
+    const count = qr.modules.size;
+    const data = qr.modules.data;
+    const quiet = 2;
+    const total = count + quiet * 2;
+    const rects: string[] = [];
+    for (let r = 0; r < count; r++) {
+      for (let c = 0; c < count; c++) {
+        if (data[r * count + c]) {
+          rects.push(`<rect x="${c + quiet}" y="${r + quiet}" width="1" height="1" fill="#0f172a"/>`);
+        }
       }
     }
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${total} ${total}" width="${size}" height="${size}" shape-rendering="crispEdges"><rect width="${total}" height="${total}" fill="#ffffff"/>${rects.join('')}</svg>`;
+  } catch {
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="${size}" height="${size}"><rect width="24" height="24" fill="#ffffff"/><rect x="3" y="3" width="18" height="18" fill="none" stroke="#0f172a" stroke-width="2"/></svg>`;
   }
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${grid + 2} ${grid + 2}" width="${size}" height="${size}"><rect width="${grid + 2}" height="${grid + 2}" fill="#ffffff"/>${rects.join('')}</svg>`;
 }
 
 export interface PrintableBarcodeLabelItem {

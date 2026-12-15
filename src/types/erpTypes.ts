@@ -677,13 +677,54 @@ export interface ErpScheduledActivity {
 }
 
 // --- Gói E: FMCG Distribution, Retail/F&B Chain, WMS FEFO & AR/AP Sub-Ledgers ---
+export interface ErpWarehouseSubLocation {
+  id: string;
+  code: string;
+  name: string;
+  usage: 'internal' | 'input' | 'output' | 'qc' | 'scrap' | 'transit';
+  active: boolean;
+}
+
 export interface ErpWarehouseLocation {
   id: string;
   code: string;
   name: string;
-  type: 'central_dc' | 'retail_store' | 'fnb_outlet' | 'cold_storage';
+  type: 'central_dc' | 'retail_store' | 'fnb_outlet' | 'cold_storage' | 'branch' | 'transit_hub';
   address: string;
   managerName: string;
+  phone?: string;
+  city?: string;
+  active?: boolean;
+  inboundSteps?: 1 | 2 | 3;
+  outboundSteps?: 1 | 2 | 3;
+  resupplyMode?: 'buy' | 'resupply_from_warehouse' | 'manufacture' | 'buy_and_resupply';
+  resupplyFromWarehouseId?: string;
+  resupplyFromWarehouseName?: string;
+  linkedSalesChannel?: string;
+  allowNegativeStock?: boolean;
+  legalEntityName?: string;
+  taxCode?: string;
+  defaultWarehouseId?: string;
+  businessLocationType?: 'headquarters' | 'branch' | 'store' | 'warehouse' | 'business_point';
+  locations?: ErpWarehouseSubLocation[];
+  updatedAt?: string;
+}
+
+export interface ErpStockRoute {
+  id: string;
+  code: string;
+  name: string;
+  routeType: 'buy_to_wh' | 'wh_to_branch' | 'branch_to_customer' | 'mto_manufacture' | 'return_to_dc';
+  sourceWarehouseId?: string;
+  sourceLabel: string;
+  destWarehouseId?: string;
+  destLabel: string;
+  steps: 1 | 2 | 3;
+  triggerMode: 'manual' | 'min_stock_reorder' | 'on_sales_order';
+  leadTimeDays: number;
+  active: boolean;
+  note?: string;
+  updatedAt: string;
 }
 
 export interface ErpStockLot {
@@ -800,7 +841,7 @@ export interface ErpSalesOrder {
   expectedDeliveryDate?: string;
   pricelistCode?: string;
   shippingMethod?: string;
-  channel: 'distributor_gt' | 'supermarket_mt' | 'retail_store' | 'fnb_b2b';
+  channel: string;
   warehouseId: string;
   warehouseName: string;
   paymentTerms: 'immediate' | 'net_7' | 'net_15' | 'net_30';
@@ -1293,6 +1334,9 @@ export interface ErpSuiteState {
   // Omnichannel Delivery Hub & VAT e-Invoices (Gói K)
   deliveryOrders?: ErpDeliveryOrder[];
   vatInvoices?: ErpVatInvoice[];
+  purchaseVatInvoices?: ErpPurchaseVatInvoice[];
+  vatSettlements?: ErpVatSettlementRecord[];
+  stockRoutes?: ErpStockRoute[];
   // FMCG DMS Routes & Franchise/Credit Limit Contracts (Gói L)
   dmsRoutes?: ErpDmsRoute[];
   franchiseContracts?: ErpFranchiseContract[];
@@ -1873,18 +1917,17 @@ export interface ErpProductMaster {
   trackLots: boolean;
   defaultVendor: string;
   description?: string;
+  salesChannels?: {
+    erpFmcg: boolean;
+    posFnb: boolean;
+    posRetail: boolean;
+  };
   active: boolean;
   createdAt: string;
   updatedAt: string;
 }
 
-export type ErpPricingChannelKey =
-  | 'distributor_gt'
-  | 'supermarket_mt'
-  | 'retail_store'
-  | 'fnb_b2b'
-  | 'vip_wholesale'
-  | 'online_omnichannel';
+export type ErpPricingChannelKey = string;
 
 export interface ErpChannelPriceConfig {
   id: string;
@@ -1896,8 +1939,59 @@ export interface ErpChannelPriceConfig {
   minMarginFloorPct: number;
   maxDiscountPct: number;
   defaultPaymentTerms: 'immediate' | 'net_7' | 'net_15' | 'net_30';
+  defaultWarehouseId?: string;
+  commissionPct?: number;
+  platformFeePct?: number;
+  description?: string;
+  isCustom?: boolean;
   active: boolean;
   updatedAt: string;
+}
+
+export interface ErpPurchaseVatInvoice {
+  id: string;
+  serialNo: string;
+  invoiceNumber: string;
+  cqtCode?: string;
+  invoiceDate: string;
+  period: string; // YYYY-MM
+  vendorName: string;
+  vendorTaxCode: string;
+  vendorAddress?: string;
+  sourcePoCode?: string;
+  sourcePoId?: string;
+  description: string;
+  subtotalVnd: number;
+  vatRatePct: 0 | 5 | 8 | 10;
+  vatAmountVnd: number;
+  totalVnd: number;
+  deductible: boolean;
+  status: 'verified' | 'pending_match' | 'rejected' | 'cancelled';
+  paymentMethod: 'bank' | 'cash';
+  journalCode?: string;
+  importSource: 'manual' | 'po_sync' | 'xml_nd123' | 'excel';
+  recordedBy: string;
+  note?: string;
+  createdAt: string;
+}
+
+export interface ErpVatSettlementRecord {
+  id: string;
+  code: string;
+  period: string; // YYYY-MM
+  outputBaseVnd: number;
+  outputVat3331Vnd: number;
+  inputBaseVnd: number;
+  inputVat1331Vnd: number;
+  priorCarryForwardVnd: number;
+  deductibleOffsetVnd: number;
+  netPayableVatVnd: number;
+  nextCarryForwardVnd: number;
+  journalCode?: string;
+  status: 'draft' | 'settled';
+  settledBy: string;
+  settledAt: string;
+  note?: string;
 }
 
 export interface ErpOrderTemplateLine {
@@ -2071,6 +2165,23 @@ export interface ErpAuditDiffEntry {
   severity: 'info' | 'warning' | 'critical';
 }
 
+export type ErpRbacResourceKey =
+  | 'products'
+  | 'branches'
+  | 'attendance'
+  | 'channels_pricing'
+  | 'system_config'
+  | 'app_store';
+
+export type ErpResourceCrudAction = 'view' | 'create' | 'edit' | 'delete';
+
+export interface ErpResourceCrudPerm {
+  view: boolean;
+  create: boolean;
+  edit: boolean;
+  delete: boolean;
+}
+
 export interface ErpRolePermissionMatrix {
   roleId: string;
   roleName: string;
@@ -2088,6 +2199,7 @@ export interface ErpRolePermissionMatrix {
   canIssueVatInvoice?: boolean;
   allowedModules?: ErpSubModuleId[] | ['ALL'];
   allowedBranchScope: string; // 'ALL' or comma-separated branch codes
+  resourcePermissions?: Partial<Record<ErpRbacResourceKey, ErpResourceCrudPerm>>;
   updatedAt: string;
 }
 

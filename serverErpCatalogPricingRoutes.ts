@@ -34,6 +34,8 @@ import {
   mergeRoarCoffeeCatalogIntoProducts,
   mergeRoarCoffeeLotsIntoStock,
 } from './serverRoarCoffeeCatalog.js';
+import { enforceErpResourceCrud } from './serverErpRbacDemoRoutes.js';
+import { normalizeProductSalesChannels } from './src/utils/erpRbacPermissions.js';
 
 function uid(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`;
@@ -545,6 +547,10 @@ export function registerErpCatalogPricingRoutes(app: express.Express, deps: ErpR
     const session = deps.requireMemberSession(req, res);
     if (!session) return;
     const body = req.body ?? {};
+    const state = readFullState();
+    if (!enforceErpResourceCrud(req, res, session, state, 'products', 'create', 'Thêm sản phẩm mới')) {
+      return;
+    }
     const sku = clampStr(body.sku, 40).toUpperCase();
     const name = clampStr(body.name, 160);
     if (!sku || !name) {
@@ -552,7 +558,6 @@ export function registerErpCatalogPricingRoutes(app: express.Express, deps: ErpR
       return;
     }
 
-    const state = readFullState();
     const catalog = state.productCatalog || [];
     if (catalog.some((p) => p.sku.toUpperCase() === sku)) {
       res.status(409).json({ error: `Mã SKU "${sku}" đã tồn tại trong danh mục sản phẩm.` });
@@ -592,6 +597,17 @@ export function registerErpCatalogPricingRoutes(app: express.Express, deps: ErpR
     const shelfLifeDays = productType === 'storable_lot' ? Math.round(clampNum(body.shelfLifeDays, 0, 3650)) : 0;
     const nowIso = new Date().toISOString();
 
+    const rawSc = body.salesChannels && typeof body.salesChannels === 'object'
+      ? body.salesChannels as Record<string, unknown>
+      : undefined;
+    const salesChannels = rawSc
+      ? {
+          erpFmcg: rawSc.erpFmcg !== false,
+          posFnb: Boolean(rawSc.posFnb),
+          posRetail: Boolean(rawSc.posRetail),
+        }
+      : normalizeProductSalesChannels({ category, productType });
+
     const product: ErpProductMaster = {
       id: uid('prod'),
       sku,
@@ -608,6 +624,7 @@ export function registerErpCatalogPricingRoutes(app: express.Express, deps: ErpR
       trackLots: productType === 'storable_lot' ? body.trackLots !== false : false,
       defaultVendor: clampStr(body.defaultVendor, 120) || 'Nhà cung cấp tiêu chuẩn',
       description: clampStr(body.description, 300) || undefined,
+      salesChannels,
       active: true,
       createdAt: nowIso,
       updatedAt: nowIso,
@@ -673,6 +690,9 @@ export function registerErpCatalogPricingRoutes(app: express.Express, deps: ErpR
     const session = deps.requireMemberSession(req, res);
     if (!session) return;
     const state = readFullState();
+    if (!enforceErpResourceCrud(req, res, session, state, 'products', 'edit', 'Chỉnh sửa thông tin sản phẩm')) {
+      return;
+    }
     const catalog = state.productCatalog || [];
     const prod = catalog.find((p) => p.id === req.params.id);
     if (!prod) {
@@ -683,23 +703,260 @@ export function registerErpCatalogPricingRoutes(app: express.Express, deps: ErpR
     if (body.name !== undefined) prod.name = clampStr(body.name, 160) || prod.name;
     if (body.barcode !== undefined) prod.barcode = clampStr(body.barcode, 40) || prod.barcode;
     if (body.unit !== undefined) prod.unit = clampStr(body.unit, 20) || prod.unit;
+    if (body.productType === 'storable_lot' || body.productType === 'consumable' || body.productType === 'service') {
+      prod.productType = body.productType;
+    }
+    const validCats: ErpProductMaster['category'][] = [
+      'fmcg_dry',
+      'fmcg_beverage',
+      'fnb_fresh',
+      'packaging',
+      'retail_goods',
+      'service_fee',
+    ];
+    if (body.category && validCats.includes(body.category)) {
+      prod.category = body.category;
+    }
+    const vatNum = Number(body.defaultVatPct);
+    if ([0, 5, 8, 10].includes(vatNum)) {
+      prod.defaultVatPct = vatNum as 0 | 5 | 8 | 10;
+    }
     if (body.standardCostVnd !== undefined) prod.standardCostVnd = Math.round(clampNum(body.standardCostVnd, 0));
     if (body.baseListPriceVnd !== undefined) prod.baseListPriceVnd = Math.round(clampNum(body.baseListPriceVnd, 0));
     if (body.minStockQty !== undefined) prod.minStockQty = Math.round(clampNum(body.minStockQty, 0, 1_000_000));
     if (body.shelfLifeDays !== undefined) prod.shelfLifeDays = Math.round(clampNum(body.shelfLifeDays, 0, 3650));
     if (body.defaultVendor !== undefined) prod.defaultVendor = clampStr(body.defaultVendor, 120);
     if (body.description !== undefined) prod.description = clampStr(body.description, 300);
+    if (body.salesChannels && typeof body.salesChannels === 'object') {
+      const sc = body.salesChannels as Record<string, unknown>;
+      prod.salesChannels = {
+        erpFmcg: Boolean(sc.erpFmcg),
+        posFnb: Boolean(sc.posFnb),
+        posRetail: Boolean(sc.posRetail),
+      };
+    }
     if (typeof body.active === 'boolean') prod.active = body.active;
     prod.updatedAt = new Date().toISOString();
 
+    appendLog(
+      state,
+      'warehouse_wms',
+      prod.sku,
+      session.payload.fullName || 'Quản trị Sản phẩm',
+      `Cập nhật sản phẩm ${prod.sku} (${prod.name})${prod.salesChannels ? ` · Kênh: ${[prod.salesChannels.erpFmcg ? 'ERP' : '', prod.salesChannels.posFnb ? 'POS F&B' : '', prod.salesChannels.posRetail ? 'POS Retail' : ''].filter(Boolean).join('/') || 'Chưa gắn'}` : ''}.`
+    );
+
     saveFullState(state);
     res.json({ ok: true, product: prod, state });
+  });
+
+  app.delete('/api/erp/catalog/products/:id', (req, res) => {
+    const session = deps.requireMemberSession(req, res);
+    if (!session) return;
+    const state = readFullState();
+    if (!enforceErpResourceCrud(req, res, session, state, 'products', 'delete', 'Xóa sản phẩm khỏi danh mục')) {
+      return;
+    }
+    const catalog = state.productCatalog || [];
+    const prod = catalog.find((p) => p.id === req.params.id);
+    if (!prod) {
+      res.status(404).json({ error: 'Không tìm thấy sản phẩm cần xóa.' });
+      return;
+    }
+    const activeStock = (state.stockLots || [])
+      .filter((l) => l.sku === prod.sku && l.qtyOnHand > 0)
+      .reduce((s, l) => s + l.qtyOnHand, 0);
+    const usedInSo = (state.salesOrders || []).some((so) =>
+      (so.lines || []).some((l) => l.sku === prod.sku)
+    );
+    if (activeStock > 0 || usedInSo) {
+      prod.active = false;
+      prod.updatedAt = new Date().toISOString();
+      appendLog(
+        state,
+        'warehouse_wms',
+        prod.sku,
+        session.payload.fullName || 'Quản trị Sản phẩm',
+        `Ngừng kinh doanh sản phẩm ${prod.sku} (${prod.name}) do đang có tồn kho (${activeStock}) hoặc phát sinh đơn hàng.`
+      );
+      saveFullState(state);
+      res.json({ ok: true, archived: true, product: prod, state });
+      return;
+    }
+
+    state.productCatalog = catalog.filter((p) => p.id !== prod.id);
+    appendLog(
+      state,
+      'warehouse_wms',
+      prod.sku,
+      session.payload.fullName || 'Quản trị Sản phẩm',
+      `Đã xóa sản phẩm ${prod.sku} (${prod.name}) khỏi danh mục chuẩn.`
+    );
+    saveFullState(state);
+    res.json({ ok: true, deleted: true, state });
+  });
+
+  app.post('/api/erp/catalog/products/bulk-import', (req, res) => {
+    const session = deps.requireMemberSession(req, res);
+    if (!session) return;
+    const state = readFullState();
+    if (!enforceErpResourceCrud(req, res, session, state, 'products', 'create', 'Nhập hàng loạt danh mục sản phẩm')) {
+      return;
+    }
+    const rawRows = Array.isArray(req.body?.rows) ? (req.body.rows as Record<string, unknown>[]) : [];
+    const updateExisting = req.body?.updateExisting !== false;
+    if (rawRows.length === 0) {
+      res.status(400).json({ error: 'Danh sách dòng sản phẩm nhập vào đang trống.' });
+      return;
+    }
+    if (rawRows.length > 500) {
+      res.status(400).json({ error: 'Mỗi lần nhập tối đa 500 dòng sản phẩm.' });
+      return;
+    }
+    if (updateExisting) {
+      const existingSkuSet = new Set((state.productCatalog || []).map((p) => p.sku.toUpperCase()));
+      const touchesExisting = rawRows.some((r) => existingSkuSet.has(clampStr(r?.sku, 40).toUpperCase()));
+      if (touchesExisting && !enforceErpResourceCrud(req, res, session, state, 'products', 'edit', 'Cập nhật sản phẩm đã tồn tại khi nhập Excel/CSV')) {
+        return;
+      }
+    }
+
+    const validTypes: ErpProductType[] = ['storable_lot', 'consumable', 'service'];
+    const validCats: ErpProductMaster['category'][] = [
+      'fmcg_dry',
+      'fmcg_beverage',
+      'fnb_fresh',
+      'packaging',
+      'retail_goods',
+      'service_fee',
+    ];
+    const validVats: Array<0 | 5 | 8 | 10> = [0, 5, 8, 10];
+    const catalog = [...(state.productCatalog || [])];
+    const errors: Array<{ rowNumber: number; sku: string; message: string }> = [];
+    let createdCount = 0;
+    let updatedCount = 0;
+    let skippedCount = 0;
+    const nowIso = new Date().toISOString();
+
+    for (let i = 0; i < rawRows.length; i++) {
+      const row = rawRows[i] || {};
+      const rowNumber = Number(row.rowNumber) || i + 2;
+      const sku = clampStr(row.sku, 40).toUpperCase().replace(/\s+/g, '-');
+      const name = clampStr(row.name, 160);
+      const unit = clampStr(row.unit, 20);
+      const costRaw = Number(row.standardCostVnd);
+      const priceRaw = Number(row.baseListPriceVnd);
+      const vatRaw = Number(row.defaultVatPct ?? 8);
+
+      const rowErrs: string[] = [];
+      if (!sku) rowErrs.push('Thiếu mã SKU');
+      if (!name) rowErrs.push('Thiếu tên sản phẩm');
+      if (!unit) rowErrs.push('Thiếu đơn vị tính');
+      if (!Number.isFinite(costRaw) || costRaw < 0) rowErrs.push('Giá vốn không hợp lệ');
+      if (!Number.isFinite(priceRaw) || priceRaw < 0) rowErrs.push('Giá bán niêm yết không hợp lệ');
+      if (!validVats.includes(vatRaw as 0 | 5 | 8 | 10)) rowErrs.push('Thuế VAT phải là 0, 5, 8 hoặc 10');
+
+      if (rowErrs.length > 0) {
+        errors.push({ rowNumber, sku: sku || '(trống)', message: rowErrs.join('; ') });
+        skippedCount += 1;
+        continue;
+      }
+
+      const productType: ErpProductType = validTypes.includes(row.productType as ErpProductType)
+        ? (row.productType as ErpProductType)
+        : 'storable_lot';
+      const category: ErpProductMaster['category'] = validCats.includes(row.category as ErpProductMaster['category'])
+        ? (row.category as ErpProductMaster['category'])
+        : productType === 'service'
+          ? 'service_fee'
+          : 'fmcg_dry';
+      const rawSc = row.salesChannels && typeof row.salesChannels === 'object'
+        ? (row.salesChannels as Record<string, unknown>)
+        : undefined;
+      const salesChannels = rawSc
+        ? {
+            erpFmcg: Boolean(rawSc.erpFmcg),
+            posFnb: Boolean(rawSc.posFnb),
+            posRetail: Boolean(rawSc.posRetail),
+          }
+        : { erpFmcg: true, posFnb: false, posRetail: true };
+      if (!salesChannels.erpFmcg && !salesChannels.posFnb && !salesChannels.posRetail) {
+        errors.push({ rowNumber, sku, message: 'Phải chọn ít nhất 1 kênh bán (ERP FMCG / POS F&B / POS Bán lẻ)' });
+        skippedCount += 1;
+        continue;
+      }
+
+      const existingIdx = catalog.findIndex((p) => p.sku.toUpperCase() === sku);
+      if (existingIdx >= 0) {
+        if (!updateExisting) {
+          skippedCount += 1;
+          continue;
+        }
+        const cur = catalog[existingIdx];
+        catalog[existingIdx] = {
+          ...cur,
+          name,
+          barcode: clampStr(row.barcode, 40) || cur.barcode,
+          productType,
+          category,
+          unit,
+          standardCostVnd: Math.round(costRaw),
+          baseListPriceVnd: Math.round(priceRaw),
+          defaultVatPct: vatRaw as 0 | 5 | 8 | 10,
+          minStockQty: productType === 'service' ? 0 : Math.round(clampNum(row.minStockQty ?? cur.minStockQty, 0, 1_000_000)),
+          shelfLifeDays: productType === 'storable_lot' ? Math.round(clampNum(row.shelfLifeDays ?? cur.shelfLifeDays, 0, 3650)) : 0,
+          defaultVendor: clampStr(row.defaultVendor, 120) || cur.defaultVendor,
+          description: clampStr(row.description, 300) || cur.description,
+          salesChannels,
+          active: row.active !== undefined ? Boolean(row.active) : cur.active,
+          updatedAt: nowIso,
+        };
+        updatedCount += 1;
+      } else {
+        catalog.unshift({
+          id: uid('prod'),
+          sku,
+          barcode: clampStr(row.barcode, 40) || `893850${String(Date.now() + i).slice(-7)}`,
+          name,
+          productType,
+          category,
+          unit,
+          standardCostVnd: Math.round(costRaw),
+          baseListPriceVnd: Math.round(priceRaw),
+          defaultVatPct: vatRaw as 0 | 5 | 8 | 10,
+          minStockQty: productType === 'service' ? 0 : Math.round(clampNum(row.minStockQty ?? 10, 0, 1_000_000)),
+          shelfLifeDays: productType === 'storable_lot' ? Math.round(clampNum(row.shelfLifeDays ?? 365, 0, 3650)) : 0,
+          trackLots: productType === 'storable_lot',
+          defaultVendor: clampStr(row.defaultVendor, 120) || 'Nhà cung cấp tiêu chuẩn',
+          description: clampStr(row.description, 300) || undefined,
+          salesChannels,
+          active: row.active !== false,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        });
+        createdCount += 1;
+      }
+    }
+
+    state.productCatalog = catalog.slice(0, 1200);
+    appendLog(
+      state,
+      'warehouse_wms',
+      'IMPORT-SP',
+      session.payload.fullName || 'Quản trị Sản phẩm',
+      `Nhập hàng loạt sản phẩm từ Excel/CSV: thêm mới ${createdCount} SKU, cập nhật ${updatedCount} SKU, bỏ qua/lỗi ${skippedCount} dòng.`
+    );
+    saveFullState(state);
+    res.json({ ok: true, createdCount, updatedCount, skippedCount, errors, state });
   });
 
   app.post('/api/erp/catalog/sync-roar-coffee', (req, res) => {
     const session = deps.requireMemberSession(req, res);
     if (!session) return;
     const state = readFullState();
+    if (!enforceErpResourceCrud(req, res, session, state, 'products', 'edit', 'Đồng bộ danh mục sản phẩm ROAR Coffee')) {
+      return;
+    }
     const forceRefresh = req.body?.forceRefresh !== false;
     const merged = mergeRoarCoffeeCatalogIntoProducts(state.productCatalog, forceRefresh);
     state.productCatalog = merged.catalog.slice(0, 800);
@@ -737,17 +994,21 @@ export function registerErpCatalogPricingRoutes(app: express.Express, deps: ErpR
     const session = deps.requireMemberSession(req, res);
     if (!session) return;
     const body = req.body ?? {};
-    const validChannels: ErpPricingChannelKey[] = [
-      'distributor_gt',
-      'supermarket_mt',
-      'retail_store',
-      'fnb_b2b',
-      'vip_wholesale',
-      'online_omnichannel',
-    ];
-    const channel: ErpPricingChannelKey = validChannels.includes(body.channel)
-      ? body.channel
-      : 'distributor_gt';
+    const rawChannel = clampStr(body.channel, 48)
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '');
+    const rawLabel = clampStr(body.label, 120);
+    const derivedSlug = rawLabel
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 36);
+    const channel: ErpPricingChannelKey = rawChannel || derivedSlug || `kenh_${Date.now().toString(36)}`;
 
     const validModes: ErpChannelPriceConfig['pricingMode'][] = [
       'markup_on_cost',
@@ -760,12 +1021,32 @@ export function registerErpCatalogPricingRoutes(app: express.Express, deps: ErpR
 
     const state = readFullState();
     const list = state.channelPriceConfigs || [];
-    const existing = list.find((c) => c.channel === channel);
+    const existing = list.find(
+      (c) => c.id === clampStr(body.id, 60) || c.channel.toLowerCase() === channel.toLowerCase()
+    );
+    if (
+      !enforceErpResourceCrud(
+        req,
+        res,
+        session,
+        state,
+        'channels_pricing',
+        existing ? 'edit' : 'create',
+        existing ? 'Điều chỉnh kênh bán hàng & giá' : 'Thêm kênh bán hàng mới'
+      )
+    ) {
+      return;
+    }
     const nowIso = new Date().toISOString();
 
-    const ratePct = clampNum(body.ratePct, 0, 90);
-    const minMarginFloorPct = clampNum(body.minMarginFloorPct, 0, 80);
+    const ratePct = clampNum(body.ratePct, 0, 95);
+    const minMarginFloorPct = clampNum(body.minMarginFloorPct, 0, 85);
     const maxDiscountPct = clampNum(body.maxDiscountPct, 0, 60);
+    const commissionPct = clampNum(body.commissionPct, 0, 50);
+    const platformFeePct = clampNum(body.platformFeePct, 0, 50);
+    const defaultWarehouseId = clampStr(body.defaultWarehouseId, 60) || undefined;
+    const description = clampStr(body.description, 260) || undefined;
+    const active = body.active !== undefined ? Boolean(body.active) : existing?.active ?? true;
     const validTerms: ErpChannelPriceConfig['defaultPaymentTerms'][] = [
       'immediate',
       'net_7',
@@ -776,27 +1057,50 @@ export function registerErpCatalogPricingRoutes(app: express.Express, deps: ErpR
       ? body.defaultPaymentTerms
       : existing?.defaultPaymentTerms || 'net_15';
 
+    const builtInKeys = new Set([
+      'distributor_gt',
+      'supermarket_mt',
+      'retail_store',
+      'fnb_b2b',
+      'vip_wholesale',
+      'online_omnichannel',
+    ]);
+
     if (existing) {
-      existing.label = clampStr(body.label, 120) || existing.label;
+      existing.label = rawLabel || existing.label;
       existing.customerSegment = clampStr(body.customerSegment, 140) || existing.customerSegment;
       existing.pricingMode = pricingMode;
       existing.ratePct = ratePct;
       existing.minMarginFloorPct = minMarginFloorPct;
       existing.maxDiscountPct = maxDiscountPct;
       existing.defaultPaymentTerms = defaultPaymentTerms;
+      if (body.defaultWarehouseId !== undefined) existing.defaultWarehouseId = defaultWarehouseId;
+      if (body.commissionPct !== undefined) existing.commissionPct = commissionPct;
+      if (body.platformFeePct !== undefined) existing.platformFeePct = platformFeePct;
+      if (body.description !== undefined) existing.description = description;
+      existing.active = active;
       existing.updatedAt = nowIso;
     } else {
+      if (!rawLabel) {
+        res.status(400).json({ error: 'Vui lòng nhập Tên kênh bán hàng mới.' });
+        return;
+      }
       list.push({
         id: uid('ch'),
         channel,
-        label: clampStr(body.label, 120) || channel,
-        customerSegment: clampStr(body.customerSegment, 140) || 'Khách hàng kênh ' + channel,
+        label: rawLabel,
+        customerSegment: clampStr(body.customerSegment, 140) || `Khách hàng ${rawLabel}`,
         pricingMode,
         ratePct,
         minMarginFloorPct,
         maxDiscountPct,
         defaultPaymentTerms,
-        active: true,
+        defaultWarehouseId,
+        commissionPct,
+        platformFeePct,
+        description,
+        isCustom: !builtInKeys.has(channel),
+        active,
         updatedAt: nowIso,
       });
     }
@@ -806,27 +1110,136 @@ export function registerErpCatalogPricingRoutes(app: express.Express, deps: ErpR
       state,
       'sales_fmcg',
       channel.toUpperCase(),
-      session.payload.fullName || 'Quản lý Giá',
-      `Cập nhật cấu hình giá kênh ${existing?.label || channel}: ${pricingMode} (${ratePct}%), biên sàn ${minMarginFloorPct}%.`
+      session.payload.fullName || 'Quản lý Kênh bán hàng',
+      `${existing ? 'Điều chỉnh' : 'Thêm mới'} kênh bán hàng "${existing?.label || rawLabel}" (${pricingMode} ${ratePct}%, biên sàn ${minMarginFloorPct}%).`
     );
 
     saveFullState(state);
     res.json({ ok: true, state });
   });
 
+  app.patch('/api/erp/pricing/channels/:id', (req, res) => {
+    const session = deps.requireMemberSession(req, res);
+    if (!session) return;
+    const body = req.body ?? {};
+    const state = readFullState();
+    if (!enforceErpResourceCrud(req, res, session, state, 'channels_pricing', 'edit', 'Điều chỉnh cấu hình kênh bán hàng')) {
+      return;
+    }
+    const list = state.channelPriceConfigs || [];
+    const target = list.find((c) => c.id === req.params.id || c.channel === req.params.id);
+    if (!target) {
+      res.status(404).json({ error: 'Không tìm thấy kênh bán hàng cần điều chỉnh.' });
+      return;
+    }
+
+    const validModes: ErpChannelPriceConfig['pricingMode'][] = [
+      'markup_on_cost',
+      'target_margin',
+      'discount_from_list',
+    ];
+    const validTerms: ErpChannelPriceConfig['defaultPaymentTerms'][] = [
+      'immediate',
+      'net_7',
+      'net_15',
+      'net_30',
+    ];
+    if (body.label !== undefined && clampStr(body.label, 120)) {
+      target.label = clampStr(body.label, 120);
+    }
+    if (body.customerSegment !== undefined) {
+      target.customerSegment = clampStr(body.customerSegment, 140);
+    }
+    if (body.pricingMode && validModes.includes(body.pricingMode)) {
+      target.pricingMode = body.pricingMode;
+    }
+    if (body.ratePct !== undefined) target.ratePct = clampNum(body.ratePct, 0, 95);
+    if (body.minMarginFloorPct !== undefined) {
+      target.minMarginFloorPct = clampNum(body.minMarginFloorPct, 0, 85);
+    }
+    if (body.maxDiscountPct !== undefined) target.maxDiscountPct = clampNum(body.maxDiscountPct, 0, 60);
+    if (body.commissionPct !== undefined) target.commissionPct = clampNum(body.commissionPct, 0, 50);
+    if (body.platformFeePct !== undefined) target.platformFeePct = clampNum(body.platformFeePct, 0, 50);
+    if (body.defaultWarehouseId !== undefined) {
+      target.defaultWarehouseId = clampStr(body.defaultWarehouseId, 60) || undefined;
+    }
+    if (body.description !== undefined) target.description = clampStr(body.description, 260) || undefined;
+    if (body.defaultPaymentTerms && validTerms.includes(body.defaultPaymentTerms)) {
+      target.defaultPaymentTerms = body.defaultPaymentTerms;
+    }
+    if (body.active !== undefined) target.active = Boolean(body.active);
+    target.updatedAt = new Date().toISOString();
+
+    state.channelPriceConfigs = list;
+    appendLog(
+      state,
+      'sales_fmcg',
+      target.channel.toUpperCase(),
+      session.payload.fullName || 'Quản lý Kênh bán hàng',
+      `Cập nhật kênh bán hàng "${target.label}" (${target.active ? 'Đang hoạt động' : 'Tạm ngưng'}).`
+    );
+    saveFullState(state);
+    res.json({ ok: true, channel: target, state });
+  });
+
+  app.delete('/api/erp/pricing/channels/:id', (req, res) => {
+    const session = deps.requireMemberSession(req, res);
+    if (!session) return;
+    const state = readFullState();
+    if (!enforceErpResourceCrud(req, res, session, state, 'channels_pricing', 'delete', 'Xóa kênh bán hàng')) {
+      return;
+    }
+    const list = state.channelPriceConfigs || [];
+    const target = list.find((c) => c.id === req.params.id || c.channel === req.params.id);
+    if (!target) {
+      res.status(404).json({ error: 'Không tìm thấy kênh bán hàng.' });
+      return;
+    }
+    const usedCount = (state.salesOrders || []).filter((so) => so.channel === target.channel).length;
+    if (usedCount > 0) {
+      target.active = false;
+      target.updatedAt = new Date().toISOString();
+      state.channelPriceConfigs = list;
+      appendLog(
+        state,
+        'sales_fmcg',
+        target.channel.toUpperCase(),
+        session.payload.fullName || 'Quản lý Kênh',
+        `Chuyển kênh "${target.label}" sang Tạm ngưng vì đang gắn với ${usedCount} đơn bán hàng.`
+      );
+      saveFullState(state);
+      res.json({ ok: true, archived: true, state });
+      return;
+    }
+
+    state.channelPriceConfigs = list.filter((c) => c.id !== target.id);
+    appendLog(
+      state,
+      'sales_fmcg',
+      target.channel.toUpperCase(),
+      session.payload.fullName || 'Quản lý Kênh',
+      `Đã xóa kênh bán hàng "${target.label}".`
+    );
+    saveFullState(state);
+    res.json({ ok: true, deleted: true, state });
+  });
+
   app.post('/api/erp/pricing/sync-pricelists', (req, res) => {
     const session = deps.requireMemberSession(req, res);
     if (!session) return;
     const body = req.body ?? {};
-    const targetChannel = clampStr(body.channel, 40) as ErpPricingChannelKey;
+    const targetChannel = clampStr(body.channel, 48) as ErpPricingChannelKey;
     const state = readFullState();
+    if (!enforceErpResourceCrud(req, res, session, state, 'channels_pricing', 'edit', 'Đồng bộ bảng giá theo kênh')) {
+      return;
+    }
     const cfg = (state.channelPriceConfigs || []).find((c) => c.channel === targetChannel);
     if (!cfg) {
       res.status(404).json({ error: 'Không tìm thấy cấu hình giá cho kênh đã chọn.' });
       return;
     }
 
-    const mappedChannel: ErpSalesOrder['channel'] =
+    const mappedChannel: ErpSalesPricelist['channel'] =
       targetChannel === 'supermarket_mt'
         ? 'supermarket_mt'
         : targetChannel === 'retail_store' || targetChannel === 'online_omnichannel'
@@ -843,7 +1256,7 @@ export function registerErpCatalogPricingRoutes(app: express.Express, deps: ErpR
 
     for (const prod of catalog) {
       const sellingPrice = computeChannelSellingPrice(prod.standardCostVnd, prod.baseListPriceVnd, cfg);
-      const code = `BG-${targetChannel.slice(0, 3).toUpperCase()}-${prod.sku.slice(0, 8)}`;
+      const code = `BG-${targetChannel.slice(0, 4).toUpperCase()}-${prod.sku.slice(0, 8)}`;
       const idx = existingPricelists.findIndex((pl) => pl.code === code);
       const record: ErpSalesPricelist = {
         id: idx >= 0 ? existingPricelists[idx].id : uid('spl'),

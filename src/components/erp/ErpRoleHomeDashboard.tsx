@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   ArrowRight,
+  Blocks,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -9,6 +10,7 @@ import {
   Lock,
   Network,
   Search,
+  Settings,
   ShieldCheck,
   UserCircle2,
 } from 'lucide-react';
@@ -41,6 +43,10 @@ interface ErpRoleHomeDashboardProps {
   allModuleIds: ErpSubModuleId[];
   canSwitchRole: boolean;
   onOpenModule: (moduleId: ErpSubModuleId) => void;
+  viewMode?: 'icons' | 'overview';
+  searchQuery?: string;
+  onOpenAppStore?: () => void;
+  onOpenSettings?: () => void;
 }
 
 const fmtVndCompact = (n: number): string => {
@@ -374,11 +380,21 @@ export const ErpRoleHomeDashboard: React.FC<ErpRoleHomeDashboardProps> = ({
   allModuleIds,
   canSwitchRole,
   onOpenModule,
+  viewMode: controlledViewMode = 'icons',
+  searchQuery: controlledSearchQuery,
+  onOpenAppStore,
+  onOpenSettings,
 }) => {
-  const [viewMode, setViewMode] = useState<'showcase' | 'icons'>('showcase');
-  const [searchQuery, setSearchQuery] = useState('');
+  const [innerViewMode, setInnerViewMode] = useState<'showcase' | 'icons'>('showcase');
+  const [innerSearchQuery, setInnerSearchQuery] = useState('');
   const [selectedDeptFilter, setSelectedDeptFilter] = useState<CompanyDepartmentId | 'all'>('all');
   const [showLockedModules, setShowLockedModules] = useState(false);
+
+  const searchQuery =
+    typeof controlledSearchQuery === 'string' ? controlledSearchQuery : innerSearchQuery;
+  const setSearchQuery = setInnerSearchQuery;
+  const viewMode = innerViewMode;
+  const setViewMode = setInnerViewMode;
 
   const profile = useMemo(() => buildRoleDashboardProfile(rbac, state), [rbac, state]);
 
@@ -469,6 +485,89 @@ export const ErpRoleHomeDashboard: React.FC<ErpRoleHomeDashboardProps> = ({
     { label: 'Vượt trần Guardrail', ok: rbac.canOverrideGuardrail },
     { label: 'Phát hành HĐĐT VAT', ok: rbac.canIssueVatInvoice },
   ];
+
+  const qLower = searchQuery.trim().toLowerCase();
+  const showAppsTile =
+    !qLower || 'ứng dụng app store kho phân hệ cài đặt'.includes(qLower) || 'ung dung'.includes(qLower);
+  const showSettingsTile =
+    !qLower || 'cài đặt cai dat phân quyền rbac hệ thống settings'.includes(qLower);
+
+  // =====================================================================
+  // MINIMALIST ODOO HOME GRID ("Thư mục" — 6-col square white icon tiles)
+  // =====================================================================
+  if (controlledViewMode === 'icons') {
+    return (
+      <div className="mx-auto w-full max-w-5xl py-3 sm:py-6">
+        <div className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 sm:gap-x-6 sm:gap-y-7 md:grid-cols-4 lg:grid-cols-6">
+          {filteredAllowed.map((mod) => {
+            const Icon = mod.icon;
+            const live = mod.liveSummary(state, rbac);
+            return (
+              <button
+                key={mod.id}
+                type="button"
+                title={`${mod.title} — ${mod.tagline}`}
+                onClick={() => onOpenModule(mod.id)}
+                className="group flex flex-col items-center text-center focus:outline-none cursor-pointer"
+              >
+                <div className="relative flex h-20 w-20 sm:h-[84px] sm:w-[84px] items-center justify-center rounded-2xl border border-slate-200/85 bg-white shadow-xs transition-all duration-150 group-hover:-translate-y-1 group-hover:border-slate-300 group-hover:shadow-md group-active:scale-[0.97] dark:border-slate-800 dark:bg-slate-900 dark:group-hover:border-slate-700">
+                  <Icon className={`h-8 w-8 sm:h-9 sm:w-9 ${mod.accentTextClass}`} />
+                  {live.badgeCount > 0 && (
+                    <span className="absolute -right-1.5 -top-1.5 flex min-w-[20px] items-center justify-center rounded-md bg-rose-600 px-1.5 py-0.5 font-mono text-[10px] font-bold leading-none text-white tabular-nums shadow-xs">
+                      {live.badgeCount > 99 ? '99+' : live.badgeCount}
+                    </span>
+                  )}
+                </div>
+                <span className="mt-2.5 max-w-[116px] text-[13px] font-medium text-slate-800 transition-colors group-hover:text-indigo-700 dark:text-slate-200 dark:group-hover:text-indigo-400 line-clamp-1">
+                  {mod.shortLabel}
+                </span>
+              </button>
+            );
+          })}
+
+          {/* Pinned at End of Grid: Ứng dụng (App Store) */}
+          {showAppsTile && onOpenAppStore && (
+            <button
+              type="button"
+              title="Kho Ứng dụng — Cài đặt & bật/tắt phân hệ"
+              onClick={onOpenAppStore}
+              className="group flex flex-col items-center text-center focus:outline-none cursor-pointer"
+            >
+              <div className="relative flex h-20 w-20 sm:h-[84px] sm:w-[84px] items-center justify-center rounded-2xl border border-slate-200/85 bg-white shadow-xs transition-all duration-150 group-hover:-translate-y-1 group-hover:border-violet-300 group-hover:shadow-md group-active:scale-[0.97] dark:border-slate-800 dark:bg-slate-900 dark:group-hover:border-violet-700">
+                <Blocks className="h-8 w-8 sm:h-9 sm:w-9 text-violet-600 dark:text-violet-400" />
+              </div>
+              <span className="mt-2.5 max-w-[116px] text-[13px] font-medium text-slate-800 transition-colors group-hover:text-violet-700 dark:text-slate-200 dark:group-hover:text-violet-400 line-clamp-1">
+                Ứng dụng
+              </span>
+            </button>
+          )}
+
+          {/* Pinned at End of Grid: Cài đặt (Settings & RBAC) */}
+          {showSettingsTile && (
+            <button
+              type="button"
+              title="Cài đặt hệ thống & Ma trận phân quyền RBAC"
+              onClick={() => (onOpenSettings ? onOpenSettings() : onOpenModule('enterprise_suite'))}
+              className="group flex flex-col items-center text-center focus:outline-none cursor-pointer"
+            >
+              <div className="relative flex h-20 w-20 sm:h-[84px] sm:w-[84px] items-center justify-center rounded-2xl border border-slate-200/85 bg-white shadow-xs transition-all duration-150 group-hover:-translate-y-1 group-hover:border-slate-300 group-hover:shadow-md group-active:scale-[0.97] dark:border-slate-800 dark:bg-slate-900 dark:group-hover:border-slate-700">
+                <Settings className="h-8 w-8 sm:h-9 sm:w-9 text-slate-700 dark:text-slate-300" />
+              </div>
+              <span className="mt-2.5 max-w-[116px] text-[13px] font-medium text-slate-800 transition-colors group-hover:text-slate-950 dark:text-slate-200 dark:group-hover:text-white line-clamp-1">
+                Cài đặt
+              </span>
+            </button>
+          )}
+        </div>
+
+        {filteredAllowed.length === 0 && !showAppsTile && !showSettingsTile && (
+          <div className="py-16 text-center text-xs text-slate-500 dark:text-slate-400">
+            Không tìm thấy ứng dụng nào khớp từ khóa &ldquo;{searchQuery}&rdquo;.
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-5">
@@ -1110,27 +1209,33 @@ export const ErpRoleHomeDashboard: React.FC<ErpRoleHomeDashboardProps> = ({
 };
 
 /**
- * Compact Odoo Role Launcher Strip rendered on the main Overview Dashboard right upon login.
- * Displays the logged-in employee's Odoo app icon tiles + 1-click button to enter full Role Home Showcase.
+ * Minimalist Odoo 6-Column Square White Icon Grid rendered on the Home Dashboard.
+ * Respects disabledModules from App Store and pins "Ứng dụng" & "Cài đặt" at the end of the grid.
  */
 interface DashboardOdooRoleStripProps {
   isManager: boolean;
   onLaunchErpModule: (moduleId: ErpSubModuleId) => void;
   onOpenFullRoleDashboard: () => void;
+  disabledModules?: string[];
+  searchQuery?: string;
+  onOpenAppStore?: () => void;
+  onOpenSettings?: () => void;
 }
 
 export const DashboardOdooRoleStrip: React.FC<DashboardOdooRoleStripProps> = ({
   isManager,
   onLaunchErpModule,
   onOpenFullRoleDashboard,
+  disabledModules = [],
+  searchQuery = '',
+  onOpenAppStore,
+  onOpenSettings,
 }) => {
   const [roleTick, setRoleTick] = useState(0);
-  const [showAllTiles, setShowAllTiles] = useState(false);
 
   React.useEffect(() => {
     return subscribeDemoRoleChange(() => {
       setRoleTick((t) => t + 1);
-      setShowAllTiles(false);
     });
   }, []);
 
@@ -1139,171 +1244,106 @@ export const DashboardOdooRoleStrip: React.FC<DashboardOdooRoleStripProps> = ({
     return resolveEffectiveErpRbac(null, isManager);
   }, [isManager, roleTick]);
 
-  const rbac = effectiveRbac.accountSpec || COMPANY_DEMO_ACCOUNTS[0];
+  const disabledSet = useMemo(() => new Set(disabledModules), [disabledModules]);
 
-  const { coreRoleModules, universalModules, totalCount } = useMemo(() => {
+  const allModules = useMemo(() => {
     const isAll = (effectiveRbac.allowedModules as string[]).includes('ALL');
     const rawIds: ErpSubModuleId[] = isAll
       ? EXECUTIVE_PRIORITY_MODULE_ORDER
-      : (effectiveRbac.allowedModules as ErpSubModuleId[]);
+      : [
+          ...(effectiveRbac.allowedModules as ErpSubModuleId[]),
+          ...UNIVERSAL_EMPLOYEE_MODULES,
+        ];
 
-    const coreIds = Array.from(
-      new Set(rawIds.filter((id) => !isUniversalEmployeeModule(id)))
+    const seen = new Set<ErpSubModuleId>();
+    const list: OdooModuleShowcaseSpec[] = [];
+    for (const id of rawIds) {
+      if (seen.has(id) || disabledSet.has(id)) continue;
+      seen.add(id);
+      const spec = ODOO_MODULE_SHOWCASE[id];
+      if (spec) list.push(spec);
+    }
+
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter(
+      (m) =>
+        m.shortLabel.toLowerCase().includes(q) ||
+        m.title.toLowerCase().includes(q) ||
+        m.tagline.toLowerCase().includes(q) ||
+        m.categoryLabel.toLowerCase().includes(q)
     );
-    const core = coreIds
-      .map((id) => ODOO_MODULE_SHOWCASE[id])
-      .filter((spec): spec is OdooModuleShowcaseSpec => Boolean(spec));
+  }, [effectiveRbac, disabledSet, searchQuery]);
 
-    const universal = UNIVERSAL_EMPLOYEE_MODULES.map((id) => ODOO_MODULE_SHOWCASE[id]).filter(
-      (spec): spec is OdooModuleShowcaseSpec => Boolean(spec)
-    );
-
-    return {
-      coreRoleModules: core,
-      universalModules: universal,
-      totalCount: core.length + universal.length,
-    };
-  }, [effectiveRbac]);
-
-  const visibleCoreModules = showAllTiles ? coreRoleModules : coreRoleModules.slice(0, 12);
+  const qLower = searchQuery.trim().toLowerCase();
+  const showAppsTile =
+    !qLower || 'ứng dụng app store kho phân hệ cài đặt'.includes(qLower) || 'ung dung'.includes(qLower);
+  const showSettingsTile =
+    !qLower || 'cài đặt cai dat phân quyền rbac hệ thống settings'.includes(qLower);
 
   return (
-    <section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-900">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-slate-100 pb-3.5 dark:border-slate-800">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 dark:text-slate-400">
-            <span className="font-mono font-semibold text-indigo-700 dark:text-indigo-400">
-              {rbac.employeeCode}
-            </span>
-            <span aria-hidden="true">·</span>
-            <span>{rbac.departmentName}</span>
-            <span aria-hidden="true">·</span>
-            <span>{rbac.fullName}</span>
-            <span aria-hidden="true">·</span>
-            <span className="font-mono font-semibold text-slate-700 dark:text-slate-200 tabular-nums">
-              {totalCount} phân hệ được cấp quyền
-            </span>
-          </div>
-          <h2 className="mt-0.5 text-base font-bold text-slate-900 dark:text-white">
-            Bàn làm việc NEXO — {rbac.titleVi}
-          </h2>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {isManager && (
-            <select
-              aria-label="Đổi vai trò xem Bàn làm việc"
-              value={rbac.roleId}
-              onChange={(e) => {
-                setActiveDemoRoleId(e.target.value || null);
-                setRoleTick((t) => t + 1);
-              }}
-              className="h-8.5 max-w-[230px] rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs font-medium text-slate-800 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-            >
-              {COMPANY_DEMO_ACCOUNTS.map((acc) => (
-                <option key={acc.roleId} value={acc.roleId}>
-                  {acc.employeeCode} · {acc.titleVi}
-                </option>
-              ))}
-            </select>
-          )}
-          {coreRoleModules.length > 12 && (
+    <section className="mx-auto w-full max-w-5xl py-3 sm:py-6">
+      <div className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 sm:gap-x-6 sm:gap-y-7 md:grid-cols-4 lg:grid-cols-6">
+        {allModules.map((mod) => {
+          const Icon = mod.icon;
+          return (
             <button
+              key={mod.id}
               type="button"
-              onClick={() => setShowAllTiles((v) => !v)}
-              className="inline-flex h-8.5 items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap cursor-pointer dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              title={`${mod.title} — ${mod.tagline}`}
+              onClick={() => onLaunchErpModule(mod.id)}
+              className="group flex flex-col items-center text-center focus:outline-none cursor-pointer"
             >
-              {showAllTiles ? (
-                <>
-                  Thu gọn
-                  <ChevronUp className="h-3.5 w-3.5" />
-                </>
-              ) : (
-                <>
-                  Xem đủ {totalCount} phân hệ
-                  <ChevronDown className="h-3.5 w-3.5" />
-                </>
-              )}
+              <div className="relative flex h-20 w-20 sm:h-[84px] sm:w-[84px] items-center justify-center rounded-2xl border border-slate-200/85 bg-white shadow-xs transition-all duration-150 group-hover:-translate-y-1 group-hover:border-slate-300 group-hover:shadow-md group-active:scale-[0.97] dark:border-slate-800 dark:bg-slate-900 dark:group-hover:border-slate-700">
+                <Icon className={`h-8 w-8 sm:h-9 sm:w-9 ${mod.accentTextClass}`} />
+              </div>
+              <span className="mt-2.5 max-w-[116px] text-[13px] font-medium text-slate-800 transition-colors group-hover:text-indigo-700 dark:text-slate-200 dark:group-hover:text-indigo-400 line-clamp-1">
+                {mod.shortLabel}
+              </span>
             </button>
-          )}
+          );
+        })}
+
+        {/* Pinned at End of Grid: Ứng dụng (App Store) */}
+        {showAppsTile && (
           <button
             type="button"
-            onClick={onOpenFullRoleDashboard}
-            className="inline-flex h-8.5 items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 text-xs font-semibold text-white hover:bg-indigo-700 whitespace-nowrap cursor-pointer transition-colors"
+            title="Kho Ứng dụng — Cài đặt & bật/tắt phân hệ"
+            onClick={() => (onOpenAppStore ? onOpenAppStore() : onOpenFullRoleDashboard())}
+            className="group flex flex-col items-center text-center focus:outline-none cursor-pointer"
           >
-            <LayoutGrid className="h-3.5 w-3.5" />
-            Mở Showcase đầy đủ
+            <div className="relative flex h-20 w-20 sm:h-[84px] sm:w-[84px] items-center justify-center rounded-2xl border border-slate-200/85 bg-white shadow-xs transition-all duration-150 group-hover:-translate-y-1 group-hover:border-violet-300 group-hover:shadow-md group-active:scale-[0.97] dark:border-slate-800 dark:bg-slate-900 dark:group-hover:border-violet-700">
+              <Blocks className="h-8 w-8 sm:h-9 sm:w-9 text-violet-600 dark:text-violet-400" />
+            </div>
+            <span className="mt-2.5 max-w-[116px] text-[13px] font-medium text-slate-800 transition-colors group-hover:text-violet-700 dark:text-slate-200 dark:group-hover:text-violet-400 line-clamp-1">
+              Ứng dụng
+            </span>
           </button>
-        </div>
+        )}
+
+        {/* Pinned at End of Grid: Cài đặt (Settings) */}
+        {showSettingsTile && (
+          <button
+            type="button"
+            title="Cài đặt hệ thống & Phân quyền RBAC"
+            onClick={() => (onOpenSettings ? onOpenSettings() : onLaunchErpModule('enterprise_suite'))}
+            className="group flex flex-col items-center text-center focus:outline-none cursor-pointer"
+          >
+            <div className="relative flex h-20 w-20 sm:h-[84px] sm:w-[84px] items-center justify-center rounded-2xl border border-slate-200/85 bg-white shadow-xs transition-all duration-150 group-hover:-translate-y-1 group-hover:border-slate-300 group-hover:shadow-md group-active:scale-[0.97] dark:border-slate-800 dark:bg-slate-900 dark:group-hover:border-slate-700">
+              <Settings className="h-8 w-8 sm:h-9 sm:w-9 text-slate-700 dark:text-slate-300" />
+            </div>
+            <span className="mt-2.5 max-w-[116px] text-[13px] font-medium text-slate-800 transition-colors group-hover:text-slate-950 dark:text-slate-200 dark:group-hover:text-white line-clamp-1">
+              Cài đặt
+            </span>
+          </button>
+        )}
       </div>
 
-      {/* Role-Specific Core App Icon Tiles */}
-      {visibleCoreModules.length > 0 && (
-        <div className="mt-3.5">
-          <div className="mb-2 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-            Phân hệ Nghiệp vụ chính ({coreRoleModules.length})
-          </div>
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-6">
-            {visibleCoreModules.map((mod) => {
-              const Icon = mod.icon;
-              return (
-                <button
-                  key={mod.id}
-                  type="button"
-                  onClick={() => onLaunchErpModule(mod.id)}
-                  className="group flex flex-col items-center rounded-xl border border-slate-100 bg-slate-50/50 p-3 text-center transition-all hover:border-indigo-300 hover:bg-white hover:shadow-xs dark:border-slate-800/80 dark:bg-slate-950/50 dark:hover:border-indigo-700 dark:hover:bg-slate-900 cursor-pointer"
-                >
-                  <div
-                    className={`flex h-12 w-12 items-center justify-center rounded-xl shadow-sm transition-transform group-hover:-translate-y-0.5 group-hover:scale-105 ${mod.iconTileClass}`}
-                  >
-                    <Icon className="h-6 w-6" />
-                  </div>
-                  <span className="mt-2 text-xs font-semibold text-slate-800 group-hover:text-indigo-700 dark:text-slate-100 dark:group-hover:text-indigo-400 line-clamp-1">
-                    {mod.shortLabel}
-                  </span>
-                  <span className="mt-0.5 text-[10px] text-slate-500 dark:text-slate-400 line-clamp-1">
-                    {mod.categoryLabel}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+      {allModules.length === 0 && !showAppsTile && !showSettingsTile && (
+        <div className="py-16 text-center text-xs text-slate-500 dark:text-slate-400">
+          Không tìm thấy ứng dụng nào khớp từ khóa &ldquo;{searchQuery}&rdquo;.
         </div>
       )}
-
-      {/* Everyday Universal Company Apps — ALWAYS visible for every employee */}
-      <div className="mt-4 border-t border-slate-100 pt-3.5 dark:border-slate-800">
-        <div className="mb-2 flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
-          <span className="font-semibold text-slate-700 dark:text-slate-300">
-            Tiện ích Chung Toàn Công ty ({universalModules.length} phân hệ mọi nhân sự đều có)
-          </span>
-          <span className="hidden sm:inline">
-            Ngày nghỉ · Thảo luận · Phê duyệt · Ký tên · Kiến thức &amp; Học tập · Sự kiện · Tài liệu
-          </span>
-        </div>
-        <div className="grid grid-cols-3 gap-2 sm:grid-cols-5 lg:grid-cols-9">
-          {universalModules.map((mod) => {
-            const Icon = mod.icon;
-            return (
-              <button
-                key={mod.id}
-                type="button"
-                onClick={() => onLaunchErpModule(mod.id)}
-                className="group flex flex-col items-center rounded-xl border border-slate-100 bg-slate-50/40 px-2 py-2.5 text-center transition-all hover:border-indigo-300 hover:bg-white hover:shadow-xs dark:border-slate-800/80 dark:bg-slate-950/40 dark:hover:border-indigo-700 dark:hover:bg-slate-900 cursor-pointer"
-              >
-                <div
-                  className={`flex h-10 w-10 items-center justify-center rounded-xl shadow-xs transition-transform group-hover:-translate-y-0.5 group-hover:scale-105 ${mod.iconTileClass}`}
-                >
-                  <Icon className="h-5 w-5" />
-                </div>
-                <span className="mt-1.5 text-[11px] font-semibold text-slate-800 group-hover:text-indigo-700 dark:text-slate-100 dark:group-hover:text-indigo-400 line-clamp-1">
-                  {mod.shortLabel}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
     </section>
   );
 };

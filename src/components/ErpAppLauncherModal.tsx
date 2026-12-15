@@ -604,6 +604,7 @@ interface ErpAppLauncherModalProps {
   config: ErpModulesConfig;
   onConfigUpdated: (next: ErpModulesConfig) => void;
   canConfigure: boolean;
+  initialManageMode?: boolean;
 }
 
 export const ErpAppLauncherModal: React.FC<ErpAppLauncherModalProps> = ({
@@ -613,10 +614,11 @@ export const ErpAppLauncherModal: React.FC<ErpAppLauncherModalProps> = ({
   config,
   onConfigUpdated,
   canConfigure,
+  initialManageMode = false,
 }) => {
   const [search, setSearch] = useState('');
   const [activeCategory, setActiveCategory] = useState<string>('all');
-  const [manageMode, setManageMode] = useState(false);
+  const [manageMode, setManageMode] = useState(initialManageMode && canConfigure);
   const [draftPreset, setDraftPreset] = useState<ErpIndustryPreset>(config.preset);
   const [draftDisabled, setDraftDisabled] = useState<string[]>(config.disabledModules);
   const [saving, setSaving] = useState(false);
@@ -629,12 +631,15 @@ export const ErpAppLauncherModal: React.FC<ErpAppLauncherModalProps> = ({
       setFeedback(null);
       return;
     }
+    setDraftPreset(config.preset);
+    setDraftDisabled([...config.disabledModules]);
+    setManageMode(Boolean(initialManageMode && canConfigure));
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
+  }, [open, onClose, initialManageMode, canConfigure, config.preset, config.disabledModules]);
 
   const disabledSet = useMemo(
     () => new Set(manageMode ? draftDisabled : config.disabledModules),
@@ -751,28 +756,26 @@ export const ErpAppLauncherModal: React.FC<ErpAppLauncherModalProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5">
-            {!manageMode && (
-              <div className="relative flex-1 sm:flex-initial">
-                <Search className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
-                <input
-                  type="text"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Tìm nhanh ứng dụng..."
-                  className="h-9 sm:h-8 w-full sm:w-48 rounded-lg border border-slate-200 bg-slate-50 pl-8 pr-7 text-xs text-slate-900 placeholder:text-slate-400 focus:border-indigo-400 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-                />
-                {search && (
-                  <button
-                    type="button"
-                    onClick={() => setSearch('')}
-                    aria-label="Xóa tìm kiếm"
-                    className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                )}
-              </div>
-            )}
+            <div className="relative flex-1 sm:flex-initial">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder={manageMode ? 'Tìm phân hệ để cài / tắt...' : 'Tìm nhanh ứng dụng...'}
+                className="h-9 sm:h-8 w-full sm:w-52 rounded-lg border border-slate-200 bg-slate-50 pl-8 pr-7 text-xs text-slate-900 placeholder:text-slate-400 focus:border-indigo-400 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+              />
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => setSearch('')}
+                  aria-label="Xóa tìm kiếm"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
 
             {canConfigure && (
               <button
@@ -785,7 +788,7 @@ export const ErpAppLauncherModal: React.FC<ErpAppLauncherModalProps> = ({
                 }`}
               >
                 <Settings2 className="h-3.5 w-3.5" />
-                <span>{manageMode ? 'Quay lại' : 'Bật/Tắt'}</span>
+                <span>{manageMode ? 'Danh mục mở nhanh' : 'Cài đặt ứng dụng'}</span>
               </button>
             )}
 
@@ -881,68 +884,129 @@ export const ErpAppLauncherModal: React.FC<ErpAppLauncherModalProps> = ({
               </div>
 
               <div>
-                <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                    Bật/Tắt chi tiết ({Object.keys(ERP_MODULE_LABELS).length} phân hệ)
-                  </h3>
-                  <button
-                    type="button"
-                    onClick={() => handleApplyPreset('all')}
-                    className="inline-flex items-center gap-1 text-[11px] font-medium text-indigo-600 hover:text-indigo-800 dark:text-indigo-400 cursor-pointer"
-                  >
-                    <RotateCcw className="h-3 w-3" />
-                    Bật tất cả
-                  </button>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                      Kho Ứng dụng — Cài đặt &amp; Bật/Tắt từng Phân hệ
+                    </h3>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono-num tabular-nums">
+                      Đang bật {Object.keys(ERP_MODULE_LABELS).length - draftDisabled.length} / {Object.keys(ERP_MODULE_LABELS).length} phân hệ · Lưu bền vững lên máy chủ &amp; áp dụng ngay cho trang chủ
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => handleApplyPreset('all')}
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-indigo-600 hover:text-indigo-800 dark:text-indigo-400 cursor-pointer"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      Bật tất cả
+                    </button>
+                  </div>
                 </div>
 
-                <div className="mt-2 grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
-                  {(Object.keys(ERP_MODULE_LABELS) as ErpSubModuleId[]).map((modId) => {
-                    const enabled = !draftDisabled.includes(modId);
-                    return (
-                      <button
-                        key={modId}
-                        type="button"
-                        onClick={() => handleToggleModule(modId)}
-                        className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-left transition-colors cursor-pointer ${
-                          enabled
-                            ? 'border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900'
-                            : 'border-slate-200/70 bg-slate-50 opacity-60 dark:border-slate-800 dark:bg-slate-950'
-                        }`}
-                      >
-                        <span className="text-xs font-medium text-slate-800 dark:text-slate-200 truncate">
-                          {ERP_MODULE_LABELS[modId]}
-                        </span>
-                        <span
-                          className={`flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded border ${
+                <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                  {(Object.keys(ERP_MODULE_LABELS) as ErpSubModuleId[])
+                    .filter((modId) => {
+                      if (!q) return true;
+                      const label = ERP_MODULE_LABELS[modId].toLowerCase();
+                      const appMeta = LAUNCHER_CATEGORIES.flatMap((c) => c.apps).find(
+                        (a) => a.toggleKey === modId
+                      );
+                      return (
+                        label.includes(q) ||
+                        modId.toLowerCase().includes(q) ||
+                        (appMeta?.hint.toLowerCase().includes(q) ?? false)
+                      );
+                    })
+                    .map((modId) => {
+                      const enabled = !draftDisabled.includes(modId);
+                      const appMeta = LAUNCHER_CATEGORIES.flatMap((c) => c.apps).find(
+                        (a) => a.toggleKey === modId
+                      );
+                      const ModIcon = appMeta?.icon || Package;
+                      return (
+                        <div
+                          key={modId}
+                          className={`flex items-center justify-between gap-2.5 rounded-xl border px-3 py-2.5 transition-colors ${
                             enabled
-                              ? 'border-emerald-600 bg-emerald-600 text-white'
-                              : 'border-slate-300 bg-white text-transparent dark:border-slate-700 dark:bg-slate-900'
+                              ? 'border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900'
+                              : 'border-slate-200/70 bg-slate-50/75 dark:border-slate-800 dark:bg-slate-950/60'
                           }`}
                         >
-                          <Check className="h-3 w-3" />
-                        </span>
-                      </button>
-                    );
-                  })}
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div
+                              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border ${
+                                enabled
+                                  ? 'border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-950'
+                                  : 'border-slate-200/60 bg-slate-100 opacity-60 dark:border-slate-800 dark:bg-slate-900'
+                              }`}
+                            >
+                              <ModIcon
+                                className={`h-4 w-4 ${
+                                  enabled
+                                    ? appMeta?.iconColorClass || 'text-indigo-600 dark:text-indigo-400'
+                                    : 'text-slate-400'
+                                }`}
+                              />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">
+                                {ERP_MODULE_LABELS[modId]}
+                              </div>
+                              {appMeta?.hint && (
+                                <div className="truncate text-[10px] text-slate-500 dark:text-slate-400">
+                                  {appMeta.hint}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => handleToggleModule(modId)}
+                            className={`inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border px-2.5 text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${
+                              enabled
+                                ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-300'
+                                : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300 hover:text-indigo-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
+                            }`}
+                          >
+                            {enabled ? (
+                              <>
+                                <Check className="h-3 w-3" />
+                                Đã cài
+                              </>
+                            ) : (
+                              'Cài đặt'
+                            )}
+                          </button>
+                        </div>
+                      );
+                    })}
                 </div>
               </div>
 
-              <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setManageMode(false)}
-                  className="h-8.5 rounded-lg border border-slate-200 px-3.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  Hủy
-                </button>
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={handleSaveConfig}
-                  className="h-8.5 rounded-lg bg-indigo-600 px-3.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50 dark:bg-indigo-500 dark:hover:bg-indigo-400 cursor-pointer"
-                >
-                  {saving ? 'Đang lưu...' : 'Lưu cấu hình'}
-                </button>
+              <div className="flex items-center justify-between gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Mọi thay đổi bật/tắt phân hệ sẽ đồng bộ tức thời lên lưới Trang chủ.
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setManageMode(false)}
+                    className="h-8.5 rounded-lg border border-slate-200 px-3.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    Hủy
+                  </button>
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={handleSaveConfig}
+                    className="h-8.5 rounded-lg bg-indigo-600 px-3.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50 dark:bg-indigo-500 dark:hover:bg-indigo-400 cursor-pointer"
+                  >
+                    {saving ? 'Đang lưu...' : 'Lưu cấu hình Kho Ứng dụng'}
+                  </button>
+                </div>
               </div>
             </div>
           ) : (

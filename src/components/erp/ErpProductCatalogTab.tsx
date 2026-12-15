@@ -1,19 +1,24 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
 import {
   AlertTriangle,
   Barcode,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
   Download,
   ExternalLink,
+  FileSpreadsheet,
   Layers,
+  Link2,
   Package,
   Pencil,
   Plus,
   RefreshCw,
   Save,
   Search,
+  Trash2,
+  Upload,
   X,
 } from 'lucide-react';
 import type {
@@ -25,6 +30,8 @@ import type {
 import { ROAR_COFFEE_CATEGORIES } from '../../data/roarCoffeeCategories';
 import { memberAuthFetch } from '../../utils/memberAuth';
 import { safeReadApiJson } from '../../utils/safeApiJson';
+import { canRbacAction, resolveEffectiveErpRbac } from '../../utils/erpRbacContext';
+import { normalizeProductSalesChannels } from '../../utils/erpRbacPermissions';
 import type { ErpDetailTarget } from './ErpRecordDetailDrawer';
 
 interface ErpProductCatalogTabProps {
@@ -32,6 +39,35 @@ interface ErpProductCatalogTabProps {
   onStateChange: (next: ErpSuiteState) => void;
   onNavigateModule?: (sub: ErpSubModuleId) => void;
   onOpenDetail?: (target: ErpDetailTarget) => void;
+  isManager?: boolean;
+}
+
+interface ParsedImportProductRow {
+  rowNumber: number;
+  sku: string;
+  name: string;
+  barcode: string;
+  productType: ErpProductType;
+  category: ErpProductMaster['category'];
+  unit: string;
+  standardCostVnd: number;
+  baseListPriceVnd: number;
+  defaultVatPct: number;
+  minStockQty: number;
+  shelfLifeDays: number;
+  defaultVendor: string;
+  description: string;
+  salesChannels: { erpFmcg: boolean; posFnb: boolean; posRetail: boolean };
+  errors: string[];
+  existsInCatalog: boolean;
+}
+
+function parseBoolCell(raw: unknown, fallback = false): boolean {
+  if (raw === undefined || raw === null || String(raw).trim() === '') return fallback;
+  const s = String(raw).trim().toLowerCase();
+  if (['1', 'true', 'yes', 'y', 'co', 'có', 'x', 'on', 'bat', 'bật'].includes(s)) return true;
+  if (['0', 'false', 'no', 'n', 'khong', 'không', 'off', 'tat', 'tắt'].includes(s)) return false;
+  return fallback;
 }
 
 const fmtVnd = (n: number) => `${Math.round(n || 0).toLocaleString('vi-VN')} đ`;
@@ -79,21 +115,46 @@ export const ErpProductCatalogTab: React.FC<ErpProductCatalogTabProps> = ({
   onStateChange,
   onNavigateModule,
   onOpenDetail,
+  isManager = false,
 }) => {
+  const rbac = useMemo(() => resolveEffectiveErpRbac(state, isManager), [state, isManager]);
+  const canCreateProduct = canRbacAction(rbac, 'products', 'create');
+  const canEditProduct = canRbacAction(rbac, 'products', 'edit');
+  const canDeleteProduct = canRbacAction(rbac, 'products', 'delete');
+  const canExport = rbac.canExportExcel;
+  const canViewCost = rbac.canViewCostAndMargin;
+
   const [typeFilter, setTypeFilter] = useState<'all' | ErpProductType>('all');
   const [groupFilter, setGroupFilter] = useState<string>('all');
+  const [channelFilter, setChannelFilter] = useState<'all' | 'erpFmcg' | 'posFnb' | 'posRetail' | 'all3'>('all');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(50);
   const [showCreate, setShowCreate] = useState(false);
   const [expandedSku, setExpandedSku] = useState<string | null>(null);
   const [editingProdId, setEditingProdId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState<{
     standardCostVnd: number;
     baseListPriceVnd: number;
     minStockQty: number;
     defaultVendor: string;
-  }>({ standardCostVnd: 0, baseListPriceVnd: 0, minStockQty: 0, defaultVendor: '' });
+    salesChannels: { erpFmcg: boolean; posFnb: boolean; posRetail: boolean };
+  }>({
+    standardCostVnd: 0,
+    baseListPriceVnd: 0,
+    minStockQty: 0,
+    defaultVendor: '',
+    salesChannels: { erpFmcg: true, posFnb: false, posRetail: true },
+  });
+
+  // Bulk Import Excel/CSV state
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [importPreview, setImportPreview] = useState<{
+    fileName: string;
+    rows: ParsedImportProductRow[];
+  } | null>(null);
+  const [importUpdateExisting, setImportUpdateExisting] = useState(true);
 
   // Create Product Form state
   const [sku, setSku] = useState('');
@@ -109,6 +170,11 @@ export const ErpProductCatalogTab: React.FC<ErpProductCatalogTabProps> = ({
   const [shelfLifeDays, setShelfLifeDays] = useState(180);
   const [defaultVendor, setDefaultVendor] = useState('');
   const [description, setDescription] = useState('');
+  const [salesChannels, setSalesChannels] = useState<{
+    erpFmcg: boolean;
+    posFnb: boolean;
+    posRetail: boolean;
+  }>({ erpFmcg: true, posFnb: true, posRetail: true });
   // Optional initial stock lot
   const [addInitialLot, setAddInitialLot] = useState(true);
   const [warehouseId, setWarehouseId] = useState(state.warehouses?.[0]?.id || 'wh_dc_hcm');
@@ -189,6 +255,13 @@ export const ErpProductCatalogTab: React.FC<ErpProductCatalogTabProps> = ({
       } else if (groupFilter !== 'all') {
         if (p.catalogGroupKey !== groupFilter) return false;
       }
+      if (channelFilter !== 'all') {
+        const sc = normalizeProductSalesChannels(p);
+        if (channelFilter === 'all3' && !(sc.erpFmcg && sc.posFnb && sc.posRetail)) return false;
+        if (channelFilter === 'erpFmcg' && !sc.erpFmcg) return false;
+        if (channelFilter === 'posFnb' && !sc.posFnb) return false;
+        if (channelFilter === 'posRetail' && !sc.posRetail) return false;
+      }
       if (
         q &&
         !p.sku.toLowerCase().includes(q) &&
@@ -204,7 +277,7 @@ export const ErpProductCatalogTab: React.FC<ErpProductCatalogTabProps> = ({
       }
       return true;
     });
-  }, [catalog, typeFilter, groupFilter, search]);
+  }, [catalog, typeFilter, groupFilter, channelFilter, search]);
 
   const totalPages = pageSize > 0 ? Math.max(1, Math.ceil(filteredCatalog.length / pageSize)) : 1;
   const safePage = Math.min(page, totalPages);
@@ -233,8 +306,16 @@ export const ErpProductCatalogTab: React.FC<ErpProductCatalogTabProps> = ({
 
   const handleCreateProduct = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canCreateProduct) {
+      setNotice({ type: 'err', text: 'Vai trò hiện tại không có quyền thêm sản phẩm mới.' });
+      return;
+    }
     if (!sku.trim() || !name.trim()) {
       setNotice({ type: 'err', text: 'Vui lòng nhập Mã SKU và Tên sản phẩm / dịch vụ.' });
+      return;
+    }
+    if (!salesChannels.erpFmcg && !salesChannels.posFnb && !salesChannels.posRetail) {
+      setNotice({ type: 'err', text: 'Vui lòng bật ít nhất 1 kênh bán hàng (ERP FMCG / POS F&B / POS Bán lẻ).' });
       return;
     }
     setBusy(true);
@@ -258,6 +339,7 @@ export const ErpProductCatalogTab: React.FC<ErpProductCatalogTabProps> = ({
           trackLots: productType === 'storable_lot',
           defaultVendor: defaultVendor.trim(),
           description: description.trim(),
+          salesChannels,
           initialQty: productType !== 'service' && addInitialLot ? initialQty : 0,
           warehouseId,
           initialLotNumber: initialLotNumber.trim(),
@@ -289,6 +371,14 @@ export const ErpProductCatalogTab: React.FC<ErpProductCatalogTabProps> = ({
   };
 
   const handleSaveEdit = async (prod: ErpProductMaster) => {
+    if (!canEditProduct) {
+      setNotice({ type: 'err', text: 'Vai trò hiện tại không có quyền chỉnh sửa sản phẩm.' });
+      return;
+    }
+    if (!editDraft.salesChannels.erpFmcg && !editDraft.salesChannels.posFnb && !editDraft.salesChannels.posRetail) {
+      setNotice({ type: 'err', text: 'Sản phẩm cần liên kết tối thiểu 1 kênh bán hàng.' });
+      return;
+    }
     setBusy(true);
     setNotice(null);
     try {
@@ -304,9 +394,45 @@ export const ErpProductCatalogTab: React.FC<ErpProductCatalogTabProps> = ({
       }
       if (data?.state) onStateChange(data.state);
       setEditingProdId(null);
-      setNotice({ type: 'ok', text: `Đã cập nhật giá vốn / niêm yết & định mức cho ${prod.sku}.` });
+      setNotice({ type: 'ok', text: `Đã cập nhật giá, định mức & kênh bán cho ${prod.sku}.` });
     } catch {
       setNotice({ type: 'err', text: 'Lỗi kết nối máy chủ ERP.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeleteProduct = async (prod: ErpProductMaster) => {
+    if (!canDeleteProduct) {
+      setNotice({ type: 'err', text: 'Vai trò hiện tại không có quyền xóa sản phẩm.' });
+      return;
+    }
+    setBusy(true);
+    setNotice(null);
+    try {
+      const res = await memberAuthFetch(`/api/erp/catalog/products/${prod.id}`, {
+        method: 'DELETE',
+      });
+      const { data, errorText } = await safeReadApiJson<{
+        state?: ErpSuiteState;
+        archived?: boolean;
+        deleted?: boolean;
+        error?: string;
+      }>(res);
+      if (errorText || !res.ok) {
+        setNotice({ type: 'err', text: errorText || 'Không xóa được sản phẩm.' });
+        return;
+      }
+      if (data?.state) onStateChange(data.state);
+      setConfirmDeleteId(null);
+      setNotice({
+        type: 'ok',
+        text: data?.archived
+          ? `Đã chuyển ${prod.sku} sang Ngừng kinh doanh (vì đang có tồn kho hoặc phát sinh đơn hàng).`
+          : `Đã xóa sản phẩm ${prod.sku} khỏi danh mục.`,
+      });
+    } catch {
+      setNotice({ type: 'err', text: 'Lỗi kết nối máy chủ ERP khi xóa sản phẩm.' });
     } finally {
       setBusy(false);
     }
@@ -345,39 +471,276 @@ export const ErpProductCatalogTab: React.FC<ErpProductCatalogTabProps> = ({
     }
   };
 
-  const exportCatalogExcel = () => {
-    const rows = filteredCatalog.map((p) => {
+  const buildStandardExportRows = () =>
+    filteredCatalog.map((p) => {
+      const sc = normalizeProductSalesChannels(p);
       const lotInfo = lotsBySku.get(p.sku.toUpperCase());
       const marginPct =
         p.baseListPriceVnd > 0
           ? Math.round(((p.baseListPriceVnd - p.standardCostVnd) / p.baseListPriceVnd) * 1000) / 10
           : 0;
       return {
-        'Mã SKU': p.sku,
-        'Mã vạch GS1-13': p.barcode,
-        'Tên sản phẩm / Dịch vụ': p.name,
-        'Tên tiếng Anh': p.nameEn || '',
-        'Thương hiệu': p.brand || '',
-        'Danh mục ROAR': p.catalogGroup || PRODUCT_CATEGORY_LABELS[p.category],
-        'Phân khúc': p.subCategory || '',
-        'Xuất xứ': p.originRegion || '',
-        'Phân loại': PRODUCT_TYPE_META[p.productType].label,
-        'ĐVT': p.unit,
-        'Giá vốn chuẩn (VNĐ)': p.standardCostVnd,
-        'Giá niêm yết (VNĐ)': p.baseListPriceVnd,
-        'Giá tham chiếu (USD)': p.priceUsd ?? '',
-        'Biên LN niêm yết (%)': marginPct,
-        'Thuế VAT (%)': p.defaultVatPct,
-        'Tồn khả dụng': p.productType === 'service' ? 'Không quản tồn' : lotInfo?.validQty || 0,
-        'Định mức tồn tối thiểu': p.minStockQty,
-        'Số Lô đang tồn': lotInfo?.lotCount || 0,
-        'NCC mặc định': p.defaultVendor,
+        SKU: p.sku,
+        TenSanPham: p.name,
+        MaVach: p.barcode,
+        LoaiSanPham: p.productType,
+        NhomHang: p.category,
+        DonViTinh: p.unit,
+        GiaVon: canViewCost ? p.standardCostVnd : 0,
+        GiaBanNiemYet: p.baseListPriceVnd,
+        VAT: p.defaultVatPct,
+        TonToiThieu: p.minStockQty,
+        HanSuDungNgay: p.shelfLifeDays,
+        NCCMacDinh: p.defaultVendor,
+        Kenh_ERP_FMCG: sc.erpFmcg ? 'CO' : 'KHONG',
+        Kenh_POS_FnB: sc.posFnb ? 'CO' : 'KHONG',
+        Kenh_POS_BanLe: sc.posRetail ? 'CO' : 'KHONG',
+        TonKhaDung: p.productType === 'service' ? 0 : lotInfo?.validQty || 0,
+        BienLoiNhuanPct: canViewCost ? marginPct : '',
+        MoTa: p.description || '',
       };
     });
-    const ws = XLSX.utils.json_to_sheet(rows);
+
+  const downloadImportTemplateExcel = () => {
+    const sampleRows = [
+      {
+        SKU: 'NEXO-CF-ARABICA-500G',
+        TenSanPham: 'Cà phê Hạt Arabica Cầu Đất 500g',
+        MaVach: '8938501209011',
+        LoaiSanPham: 'storable_lot',
+        NhomHang: 'fmcg_dry',
+        DonViTinh: 'gói',
+        GiaVon: 145000,
+        GiaBanNiemYet: 245000,
+        VAT: 8,
+        TonToiThieu: 30,
+        HanSuDungNgay: 365,
+        NCCMacDinh: 'Nông sản Cầu Đất Đà Lạt',
+        Kenh_ERP_FMCG: 'CO',
+        Kenh_POS_FnB: 'CO',
+        Kenh_POS_BanLe: 'CO',
+        MoTa: 'Bán đồng thời cả 3 kênh ERP FMCG, POS F&B và POS Chuỗi bán lẻ',
+      },
+      {
+        SKU: 'NEXO-LY-GIAY-500ML',
+        TenSanPham: 'Ly giấy 2 lớp 500ml (Lốc 50 cái)',
+        MaVach: '8938501209028',
+        LoaiSanPham: 'consumable',
+        NhomHang: 'packaging',
+        DonViTinh: 'lốc',
+        GiaVon: 38000,
+        GiaBanNiemYet: 58000,
+        VAT: 8,
+        TonToiThieu: 50,
+        HanSuDungNgay: 0,
+        NCCMacDinh: 'Bao bì Nhựa Sài Gòn',
+        Kenh_ERP_FMCG: 'CO',
+        Kenh_POS_FnB: 'KHONG',
+        Kenh_POS_BanLe: 'CO',
+        MoTa: 'Vật tư tiêu hao đóng gói',
+      },
+    ];
+    const guideRows = [
+      { Cot: 'SKU', BatBuoc: 'Bắt buộc', QuyTac: 'Mã duy nhất không khoảng trắng (VD: NEXO-CF-01)' },
+      { Cot: 'TenSanPham', BatBuoc: 'Bắt buộc', QuyTac: 'Tên đầy đủ của sản phẩm / dịch vụ' },
+      { Cot: 'LoaiSanPham', BatBuoc: 'Tùy chọn', QuyTac: 'storable_lot | consumable | service (mặc định storable_lot)' },
+      { Cot: 'NhomHang', BatBuoc: 'Tùy chọn', QuyTac: 'fmcg_dry | fmcg_beverage | fnb_fresh | packaging | retail_goods | service_fee' },
+      { Cot: 'DonViTinh', BatBuoc: 'Bắt buộc', QuyTac: 'thùng, gói, hộp, chai, lon, kg, cái...' },
+      { Cot: 'GiaVon / GiaBanNiemYet', BatBuoc: 'Bắt buộc', QuyTac: 'Số nguyên >= 0 (VNĐ)' },
+      { Cot: 'VAT', BatBuoc: 'Tùy chọn', QuyTac: 'Chỉ nhận 0, 5, 8 hoặc 10 (mặc định 8)' },
+      { Cot: 'Kenh_ERP_FMCG / Kenh_POS_FnB / Kenh_POS_BanLe', BatBuoc: 'Bắt buộc >=1 kênh', QuyTac: 'Nhập CO (hoặc 1/YES) để bật, KHONG (hoặc 0/NO) để tắt' },
+    ];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(sampleRows), 'Mau_Nhap_SanPham');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(guideRows), 'HuongDan_Cot');
+    XLSX.writeFile(wb, `ERP_NEXO_FileMau_NhapSanPham.xlsx`);
+    setNotice({ type: 'ok', text: 'Đã tải xuống File mẫu Excel chuẩn (gồm sheet Mẫu nhập & Hướng dẫn định dạng cột).' });
+  };
+
+  const exportCatalogExcel = () => {
+    if (!canExport) {
+      setNotice({ type: 'err', text: 'Vai trò hiện tại không có quyền xuất file Excel/CSV.' });
+      return;
+    }
+    const ws = XLSX.utils.json_to_sheet(buildStandardExportRows());
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'DanhMuc_SanPham');
-    XLSX.writeFile(wb, `ROAR_Coffee_DanhMuc_SanPham_${today}.xlsx`);
+    XLSX.writeFile(wb, `ERP_NEXO_DanhMuc_SanPham_${today}.xlsx`);
+  };
+
+  const exportCatalogCsv = () => {
+    if (!canExport) {
+      setNotice({ type: 'err', text: 'Vai trò hiện tại không có quyền xuất file Excel/CSV.' });
+      return;
+    }
+    const ws = XLSX.utils.json_to_sheet(buildStandardExportRows());
+    const csv = '\uFEFF' + XLSX.utils.sheet_to_csv(ws);
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `ERP_NEXO_DanhMuc_SanPham_${today}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleImportFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!canCreateProduct) {
+      setNotice({ type: 'err', text: 'Vai trò hiện tại không có quyền nhập hàng loạt sản phẩm.' });
+      return;
+    }
+    try {
+      const buf = await file.arrayBuffer();
+      const wb = XLSX.read(buf, { type: 'array' });
+      const firstSheet = wb.Sheets[wb.SheetNames[0]];
+      const rawJson = XLSX.utils.sheet_to_json<Record<string, unknown>>(firstSheet, { defval: '' });
+      if (rawJson.length === 0) {
+        setNotice({ type: 'err', text: 'File tải lên không có dòng dữ liệu nào.' });
+        return;
+      }
+      const existingSkus = new Set(catalog.map((p) => p.sku.toUpperCase()));
+      const seenInFile = new Set<string>();
+      const validTypes: ErpProductType[] = ['storable_lot', 'consumable', 'service'];
+      const validCats: ErpProductMaster['category'][] = [
+        'fmcg_dry',
+        'fmcg_beverage',
+        'fnb_fresh',
+        'packaging',
+        'retail_goods',
+        'service_fee',
+      ];
+      const validVats = [0, 5, 8, 10];
+
+      const pick = (row: Record<string, unknown>, keys: string[]): unknown => {
+        for (const k of keys) {
+          if (row[k] !== undefined && String(row[k]).trim() !== '') return row[k];
+        }
+        return '';
+      };
+
+      const parsed: ParsedImportProductRow[] = rawJson.slice(0, 500).map((r, idx) => {
+        const rowNumber = idx + 2;
+        const skuVal = String(pick(r, ['SKU', 'sku', 'Mã SKU', 'MaSKU'])).trim().toUpperCase().replace(/\s+/g, '-');
+        const nameVal = String(pick(r, ['TenSanPham', 'name', 'Tên sản phẩm / Dịch vụ', 'Tên sản phẩm'])).trim();
+        const barcodeVal = String(pick(r, ['MaVach', 'barcode', 'Mã vạch GS1-13', 'Mã vạch'])).trim();
+        const rawType = String(pick(r, ['LoaiSanPham', 'productType', 'Phân loại'])).trim().toLowerCase();
+        const productTypeVal: ErpProductType = validTypes.includes(rawType as ErpProductType)
+          ? (rawType as ErpProductType)
+          : rawType.includes('dich') || rawType.includes('service')
+            ? 'service'
+            : rawType.includes('tieu') || rawType.includes('consumable')
+              ? 'consumable'
+              : 'storable_lot';
+        const rawCat = String(pick(r, ['NhomHang', 'category'])).trim() as ErpProductMaster['category'];
+        const categoryVal: ErpProductMaster['category'] = validCats.includes(rawCat)
+          ? rawCat
+          : productTypeVal === 'service'
+            ? 'service_fee'
+            : 'fmcg_dry';
+        const unitVal = String(pick(r, ['DonViTinh', 'unit', 'ĐVT'])).trim();
+        const costNum = Number(String(pick(r, ['GiaVon', 'standardCostVnd', 'Giá vốn chuẩn (VNĐ)']) || '0').replace(/,/g, ''));
+        const priceNum = Number(String(pick(r, ['GiaBanNiemYet', 'baseListPriceVnd', 'Giá niêm yết (VNĐ)']) || '0').replace(/,/g, ''));
+        const vatRaw = pick(r, ['VAT', 'defaultVatPct', 'Thuế VAT (%)']);
+        const vatNum = vatRaw === '' ? 8 : Number(vatRaw);
+        const minStockNum = Number(pick(r, ['TonToiThieu', 'minStockQty', 'Định mức tồn tối thiểu']) || 10);
+        const shelfNum = Number(pick(r, ['HanSuDungNgay', 'shelfLifeDays']) || 365);
+        const vendorVal = String(pick(r, ['NCCMacDinh', 'defaultVendor', 'NCC mặc định'])).trim();
+        const descVal = String(pick(r, ['MoTa', 'description'])).trim();
+
+        const hasChannelCols =
+          r['Kenh_ERP_FMCG'] !== undefined ||
+          r['Kenh_POS_FnB'] !== undefined ||
+          r['Kenh_POS_BanLe'] !== undefined;
+        const sc = hasChannelCols
+          ? {
+              erpFmcg: parseBoolCell(r['Kenh_ERP_FMCG'], false),
+              posFnb: parseBoolCell(r['Kenh_POS_FnB'], false),
+              posRetail: parseBoolCell(r['Kenh_POS_BanLe'], false),
+            }
+          : { erpFmcg: true, posFnb: false, posRetail: true };
+
+        const errs: string[] = [];
+        if (!skuVal) errs.push('Thiếu mã SKU');
+        else if (seenInFile.has(skuVal)) errs.push(`Trùng mã SKU "${skuVal}" ngay trong file`);
+        else seenInFile.add(skuVal);
+        if (!nameVal) errs.push('Thiếu tên sản phẩm');
+        if (!unitVal) errs.push('Thiếu đơn vị tính');
+        if (!Number.isFinite(costNum) || costNum < 0) errs.push('Giá vốn phải là số >= 0');
+        if (!Number.isFinite(priceNum) || priceNum < 0) errs.push('Giá bán phải là số >= 0');
+        if (!Number.isFinite(vatNum) || !validVats.includes(vatNum)) errs.push('VAT chỉ nhận 0, 5, 8 hoặc 10');
+        if (!sc.erpFmcg && !sc.posFnb && !sc.posRetail) errs.push('Chưa bật kênh bán nào (ERP / POS F&B / POS Bán lẻ)');
+
+        return {
+          rowNumber,
+          sku: skuVal,
+          name: nameVal,
+          barcode: barcodeVal,
+          productType: productTypeVal,
+          category: categoryVal,
+          unit: unitVal,
+          standardCostVnd: Number.isFinite(costNum) ? Math.round(costNum) : 0,
+          baseListPriceVnd: Number.isFinite(priceNum) ? Math.round(priceNum) : 0,
+          defaultVatPct: Number.isFinite(vatNum) ? vatNum : 8,
+          minStockQty: Number.isFinite(minStockNum) ? Math.max(0, Math.round(minStockNum)) : 10,
+          shelfLifeDays: Number.isFinite(shelfNum) ? Math.max(0, Math.round(shelfNum)) : 365,
+          defaultVendor: vendorVal,
+          description: descVal,
+          salesChannels: sc,
+          errors: errs,
+          existsInCatalog: skuVal ? existingSkus.has(skuVal) : false,
+        };
+      });
+
+      setImportPreview({ fileName: file.name, rows: parsed });
+      setNotice(null);
+    } catch {
+      setNotice({ type: 'err', text: 'Không đọc được file Excel/CSV. Vui lòng dùng đúng File mẫu chuẩn.' });
+    }
+  };
+
+  const handleConfirmBulkImport = async () => {
+    if (!importPreview) return;
+    const validRows = importPreview.rows.filter((r) => r.errors.length === 0);
+    if (validRows.length === 0) {
+      setNotice({ type: 'err', text: 'Không có dòng hợp lệ nào để nhập. Vui lòng sửa các dòng báo lỗi trong file.' });
+      return;
+    }
+    setBusy(true);
+    setNotice(null);
+    try {
+      const res = await memberAuthFetch('/api/erp/catalog/products/bulk-import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          updateExisting: importUpdateExisting,
+          rows: validRows,
+        }),
+      });
+      const { data, errorText } = await safeReadApiJson<{
+        state?: ErpSuiteState;
+        createdCount?: number;
+        updatedCount?: number;
+        skippedCount?: number;
+        error?: string;
+      }>(res);
+      if (errorText || !res.ok) {
+        setNotice({ type: 'err', text: errorText || 'Không thể nhập hàng loạt sản phẩm.' });
+        return;
+      }
+      if (data?.state) onStateChange(data.state);
+      setImportPreview(null);
+      setNotice({
+        type: 'ok',
+        text: `Nhập hàng loạt thành công: thêm mới ${data?.createdCount || 0} SKU, cập nhật ${data?.updatedCount || 0} SKU${data?.skippedCount ? `, bỏ qua ${data.skippedCount} dòng` : ''}.`,
+      });
+    } catch {
+      setNotice({ type: 'err', text: 'Lỗi kết nối máy chủ ERP khi nhập hàng loạt.' });
+    } finally {
+      setBusy(false);
+    }
   };
 
   // Interlink helper: find linked SOs and POs for a SKU
@@ -446,20 +809,22 @@ export const ErpProductCatalogTab: React.FC<ErpProductCatalogTabProps> = ({
       {/* Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setShowCreate((v) => !v)}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 text-xs font-semibold text-white hover:bg-slate-800 whitespace-nowrap shrink-0 cursor-pointer dark:bg-slate-100 dark:text-slate-900"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            {showCreate ? 'Thu gọn biểu mẫu' : 'Nhập Sản phẩm / Dịch vụ mới'}
-          </button>
+          {canCreateProduct && (
+            <button
+              type="button"
+              onClick={() => setShowCreate((v) => !v)}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 text-xs font-semibold text-white hover:bg-slate-800 whitespace-nowrap shrink-0 cursor-pointer dark:bg-slate-100 dark:text-slate-900"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              {showCreate ? 'Thu gọn biểu mẫu' : 'Thêm Sản phẩm mới'}
+            </button>
+          )}
 
           <div className="flex flex-wrap items-center gap-1 rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
             {(
               [
                 { id: 'all', label: `Tất cả (${catalog.length})` },
-                { id: 'storable_lot', label: `Hàng Lô/HSD (${counts.storable})` },
+                { id: 'storable_lot', label: `Lô/HSD (${counts.storable})` },
                 { id: 'consumable', label: `Tiêu dùng (${counts.consumable})` },
                 { id: 'service', label: `Dịch vụ (${counts.service})` },
               ] as const
@@ -483,6 +848,22 @@ export const ErpProductCatalogTab: React.FC<ErpProductCatalogTabProps> = ({
           </div>
 
           <select
+            value={channelFilter}
+            onChange={(e) => {
+              setChannelFilter(e.target.value as typeof channelFilter);
+              setPage(1);
+            }}
+            aria-label="Lọc theo kênh bán đồng bộ"
+            className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 focus:border-slate-400 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+          >
+            <option value="all">Tất cả kênh bán</option>
+            <option value="erpFmcg">Kênh ERP FMCG</option>
+            <option value="posFnb">Kênh POS F&amp;B</option>
+            <option value="posRetail">Kênh POS Chuỗi bán lẻ</option>
+            <option value="all3">Liên kết đủ cả 3 kênh</option>
+          </select>
+
+          <select
             value={groupFilter}
             onChange={(e) => {
               setGroupFilter(e.target.value);
@@ -501,7 +882,7 @@ export const ErpProductCatalogTab: React.FC<ErpProductCatalogTabProps> = ({
               );
             })}
             {groupCounts.otherCount > 0 && (
-              <option value="other">Sản phẩm & Dịch vụ khác ({groupCounts.otherCount})</option>
+              <option value="other">Sản phẩm &amp; Dịch vụ khác ({groupCounts.otherCount})</option>
             )}
           </select>
         </div>
@@ -516,30 +897,202 @@ export const ErpProductCatalogTab: React.FC<ErpProductCatalogTabProps> = ({
                 setSearch(e.target.value);
                 setPage(1);
               }}
-              placeholder="Tìm SKU, GS1-13, tên SP, xuất xứ..."
-              className="h-9 w-60 rounded-lg border border-slate-200 bg-white pl-8 pr-3 text-xs text-slate-900 focus:border-slate-400 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              placeholder="Tìm SKU, GS1-13, tên SP..."
+              className="h-9 w-52 rounded-lg border border-slate-200 bg-white pl-8 pr-3 text-xs text-slate-900 focus:border-slate-400 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
             />
           </div>
+
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".xlsx,.xls,.csv"
+            onChange={handleImportFileChange}
+            className="hidden"
+          />
+
           <button
             type="button"
-            disabled={busy}
-            onClick={handleSyncRoarCoffee}
-            title="Cập nhật & đồng bộ toàn bộ 96 sản phẩm / 279 SKU chuẩn GS1-13 của ROAR Coffee Vietnam"
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 text-xs font-semibold text-amber-900 hover:bg-amber-100 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200 dark:hover:bg-amber-900/50"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${busy ? 'animate-spin' : ''}`} />
-            Đồng bộ ROAR Coffee
-          </button>
-          <button
-            type="button"
-            onClick={exportCatalogExcel}
+            onClick={downloadImportTemplateExcel}
+            title="Tải file Excel mẫu chuẩn để nhập sản phẩm hàng loạt"
             className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0 cursor-pointer dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
           >
-            <Download className="h-3.5 w-3.5" />
-            Xuất Excel
+            <FileSpreadsheet className="h-3.5 w-3.5" />
+            File mẫu
           </button>
+
+          {canCreateProduct && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => fileInputRef.current?.click()}
+              title="Nhập sản phẩm hàng loạt từ file Excel hoặc CSV theo form chuẩn"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 text-xs font-semibold text-emerald-900 hover:bg-emerald-100 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              Nhập Excel/CSV
+            </button>
+          )}
+
+          {canExport && (
+            <>
+              <button
+                type="button"
+                onClick={exportCatalogExcel}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0 cursor-pointer dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Xuất Excel
+              </button>
+              <button
+                type="button"
+                onClick={exportCatalogCsv}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0 cursor-pointer dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              >
+                CSV
+              </button>
+            </>
+          )}
+
+          {canEditProduct && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleSyncRoarCoffee}
+              title="Cập nhật & đồng bộ toàn bộ 96 sản phẩm / 279 SKU chuẩn GS1-13 của ROAR Coffee Vietnam"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 text-xs font-semibold text-amber-900 hover:bg-amber-100 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200 dark:hover:bg-amber-900/50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${busy ? 'animate-spin' : ''}`} />
+              Đồng bộ ROAR
+            </button>
+          )}
         </div>
       </div>
+
+      {/* Bulk Import Validation Preview Panel */}
+      {importPreview && (() => {
+        const validCount = importPreview.rows.filter((r) => r.errors.length === 0).length;
+        const invalidRows = importPreview.rows.filter((r) => r.errors.length > 0);
+        return (
+          <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3 dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5 dark:border-slate-800">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                  Kiểm tra dữ liệu Nhập hàng loạt — {importPreview.fileName}
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Tổng <strong className="font-mono-num">{importPreview.rows.length}</strong> dòng ·{' '}
+                  <span className="font-semibold text-emerald-700 dark:text-emerald-400">
+                    {validCount} dòng hợp lệ
+                  </span>{' '}
+                  ·{' '}
+                  <span className={invalidRows.length > 0 ? 'font-semibold text-rose-600 dark:text-rose-400' : ''}>
+                    {invalidRows.length} dòng báo lỗi định dạng
+                  </span>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setImportPreview(null)}
+                className="text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {invalidRows.length > 0 && (
+              <div className="rounded-lg border border-rose-200 bg-rose-50/70 p-3 text-xs dark:border-rose-900 dark:bg-rose-950/40">
+                <div className="font-semibold text-rose-800 dark:text-rose-300 mb-1.5">
+                  Chi tiết dòng bị lỗi (sẽ tự động bỏ qua khi nhập):
+                </div>
+                <div className="max-h-36 overflow-y-auto space-y-1">
+                  {invalidRows.map((r) => (
+                    <div key={`${r.rowNumber}_${r.sku}`} className="text-[11px] text-rose-700 dark:text-rose-300">
+                      <span className="font-mono-num font-semibold">Dòng {r.rowNumber}</span> ({r.sku || 'Trống SKU'}):{' '}
+                      {r.errors.join(' · ')}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="max-h-60 overflow-auto rounded-lg border border-slate-200 dark:border-slate-800">
+              <table className="w-full text-left text-[11px]">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50 text-slate-500 dark:border-slate-800 dark:bg-slate-950">
+                    <th className="px-2.5 py-1.5 font-medium">Dòng</th>
+                    <th className="px-2.5 py-1.5 font-medium">SKU</th>
+                    <th className="px-2.5 py-1.5 font-medium">Tên sản phẩm</th>
+                    <th className="px-2.5 py-1.5 font-medium">ĐVT</th>
+                    <th className="px-2.5 py-1.5 text-right font-medium">Giá bán</th>
+                    <th className="px-2.5 py-1.5 font-medium">Kênh bán</th>
+                    <th className="px-2.5 py-1.5 font-medium">Kiểm tra</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {importPreview.rows.slice(0, 50).map((r) => (
+                    <tr key={`${r.rowNumber}_${r.sku}`} className={r.errors.length > 0 ? 'bg-rose-50/40 dark:bg-rose-950/20' : ''}>
+                      <td className="px-2.5 py-1.5 font-mono-num text-slate-500">{r.rowNumber}</td>
+                      <td className="px-2.5 py-1.5 font-mono-num font-semibold">{r.sku || '—'}</td>
+                      <td className="px-2.5 py-1.5">{r.name || '—'}</td>
+                      <td className="px-2.5 py-1.5">{r.unit || '—'}</td>
+                      <td className="px-2.5 py-1.5 text-right font-mono-num">{fmtVnd(r.baseListPriceVnd)}</td>
+                      <td className="px-2.5 py-1.5 text-slate-600 dark:text-slate-300">
+                        {[
+                          r.salesChannels.erpFmcg ? 'ERP' : '',
+                          r.salesChannels.posFnb ? 'POS F&B' : '',
+                          r.salesChannels.posRetail ? 'POS Retail' : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' · ') || 'Không có'}
+                      </td>
+                      <td className="px-2.5 py-1.5">
+                        {r.errors.length > 0 ? (
+                          <span className="font-medium text-rose-600 dark:text-rose-400">{r.errors.join('; ')}</span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 font-medium text-emerald-700 dark:text-emerald-400">
+                            <CheckCircle2 className="h-3 w-3" />
+                            {r.existsInCatalog ? 'Hợp lệ (Cập nhật)' : 'Hợp lệ (Mới)'}
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <label className="inline-flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={importUpdateExisting}
+                  onChange={(e) => setImportUpdateExisting(e.target.checked)}
+                  className="rounded border-slate-300"
+                />
+                <span>Cập nhật đè thông tin nếu mã SKU đã tồn tại</span>
+              </label>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setImportPreview(null)}
+                  className="h-8 rounded-lg border border-slate-200 px-3 text-xs font-medium text-slate-600 hover:bg-slate-50 cursor-pointer dark:border-slate-700 dark:text-slate-300"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="button"
+                  disabled={busy || validCount === 0}
+                  onClick={handleConfirmBulkImport}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-45 cursor-pointer dark:bg-slate-100 dark:text-slate-900"
+                >
+                  <Upload className="h-3.5 w-3.5" />
+                  Xác nhận nhập {validCount} dòng hợp lệ
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Add New Product Form */}
       {showCreate && (
@@ -733,6 +1286,52 @@ export const ErpProductCatalogTab: React.FC<ErpProductCatalogTabProps> = ({
             </label>
           </div>
 
+          {/* Multi-Channel Realtime Sync Selector */}
+          <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 space-y-2 dark:border-slate-800 dark:bg-slate-950/50">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs font-semibold text-slate-800 dark:text-slate-200 inline-flex items-center gap-1.5">
+                <Link2 className="h-3.5 w-3.5 text-slate-500" />
+                Kênh bán đồng bộ tự động (ERP FMCG / POS F&amp;B / POS Chuỗi bán lẻ)
+              </div>
+              <button
+                type="button"
+                onClick={() => setSalesChannels({ erpFmcg: true, posFnb: true, posRetail: true })}
+                className="text-[11px] font-semibold text-sky-700 hover:underline cursor-pointer dark:text-sky-400"
+              >
+                Bật liên kết cả 3 kênh
+              </button>
+            </div>
+            <div className="flex flex-wrap items-center gap-4 text-xs text-slate-700 dark:text-slate-300">
+              <label className="inline-flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={salesChannels.erpFmcg}
+                  onChange={(e) => setSalesChannels((s) => ({ ...s, erpFmcg: e.target.checked }))}
+                  className="rounded border-slate-300"
+                />
+                <span>Bán trên ERP FMCG (Đơn sỉ SO / Đại lý)</span>
+              </label>
+              <label className="inline-flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={salesChannels.posFnb}
+                  onChange={(e) => setSalesChannels((s) => ({ ...s, posFnb: e.target.checked }))}
+                  className="rounded border-slate-300"
+                />
+                <span>Bán trên POS F&amp;B (Quán / Nhà hàng)</span>
+              </label>
+              <label className="inline-flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={salesChannels.posRetail}
+                  onChange={(e) => setSalesChannels((s) => ({ ...s, posRetail: e.target.checked }))}
+                  className="rounded border-slate-300"
+                />
+                <span>Bán trên POS Chuỗi bán lẻ (Quầy thu ngân)</span>
+              </label>
+            </div>
+          </div>
+
           {productType !== 'service' && (
             <div className="border-t border-slate-100 pt-3 dark:border-slate-800 space-y-2.5">
               <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-800 dark:text-slate-200 cursor-pointer">
@@ -918,9 +1517,80 @@ export const ErpProductCatalogTab: React.FC<ErpProductCatalogTabProps> = ({
                             ? `${prod.subCategory} · ${PRODUCT_TYPE_META[prod.productType].shortLabel}`
                             : PRODUCT_CATEGORY_LABELS[prod.category]}
                         </div>
+                        {editing ? (
+                          <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[10.5px] text-slate-700 dark:text-slate-300">
+                            <label className="inline-flex items-center gap-1 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={editDraft.salesChannels.erpFmcg}
+                                onChange={(e) =>
+                                  setEditDraft((d) => ({
+                                    ...d,
+                                    salesChannels: { ...d.salesChannels, erpFmcg: e.target.checked },
+                                  }))
+                                }
+                              />
+                              <span>ERP</span>
+                            </label>
+                            <label className="inline-flex items-center gap-1 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={editDraft.salesChannels.posFnb}
+                                onChange={(e) =>
+                                  setEditDraft((d) => ({
+                                    ...d,
+                                    salesChannels: { ...d.salesChannels, posFnb: e.target.checked },
+                                  }))
+                                }
+                              />
+                              <span>POS F&amp;B</span>
+                            </label>
+                            <label className="inline-flex items-center gap-1 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={editDraft.salesChannels.posRetail}
+                                onChange={(e) =>
+                                  setEditDraft((d) => ({
+                                    ...d,
+                                    salesChannels: { ...d.salesChannels, posRetail: e.target.checked },
+                                  }))
+                                }
+                              />
+                              <span>POS Bán lẻ</span>
+                            </label>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEditDraft((d) => ({
+                                  ...d,
+                                  salesChannels: { erpFmcg: true, posFnb: true, posRetail: true },
+                                }))
+                              }
+                              className="font-semibold text-sky-700 underline cursor-pointer dark:text-sky-400"
+                            >
+                              Cả 3
+                            </button>
+                          </div>
+                        ) : (
+                          (() => {
+                            const sc = normalizeProductSalesChannels(prod);
+                            const activeLabels = [
+                              sc.erpFmcg ? 'ERP FMCG' : '',
+                              sc.posFnb ? 'POS F&B' : '',
+                              sc.posRetail ? 'POS Bán lẻ' : '',
+                            ].filter(Boolean);
+                            return (
+                              <div className="mt-1 text-[10.5px] font-medium text-emerald-700 dark:text-emerald-400">
+                                {activeLabels.join(' · ') || 'Chưa gắn kênh'}
+                              </div>
+                            );
+                          })()
+                        )}
                       </td>
                       <td className="px-3 py-3 text-right font-mono-num tabular-nums text-slate-700 dark:text-slate-300">
-                        {editing ? (
+                        {!canViewCost ? (
+                          <span className="text-slate-400">•••</span>
+                        ) : editing ? (
                           <input
                             type="number"
                             value={editDraft.standardCostVnd}
@@ -1032,30 +1702,64 @@ export const ErpProductCatalogTab: React.FC<ErpProductCatalogTabProps> = ({
                             </>
                           ) : (
                             <>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setEditingProdId(prod.id);
-                                  setEditDraft({
-                                    standardCostVnd: prod.standardCostVnd,
-                                    baseListPriceVnd: prod.baseListPriceVnd,
-                                    minStockQty: prod.minStockQty,
-                                    defaultVendor: prod.defaultVendor,
-                                  });
-                                }}
-                                title="Sửa nhanh giá vốn / giá niêm yết / định mức"
-                                className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 px-2 text-[11px] text-slate-600 hover:bg-slate-100 cursor-pointer dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-                              >
-                                <Pencil className="h-3 w-3" />
-                                Sửa giá
-                              </button>
+                              {canEditProduct && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingProdId(prod.id);
+                                    setConfirmDeleteId(null);
+                                    setEditDraft({
+                                      standardCostVnd: prod.standardCostVnd,
+                                      baseListPriceVnd: prod.baseListPriceVnd,
+                                      minStockQty: prod.minStockQty,
+                                      defaultVendor: prod.defaultVendor,
+                                      salesChannels: normalizeProductSalesChannels(prod),
+                                    });
+                                  }}
+                                  title="Sửa giá, định mức & kênh bán đồng bộ"
+                                  className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 px-2 text-[11px] text-slate-600 hover:bg-slate-100 cursor-pointer dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                                >
+                                  <Pencil className="h-3 w-3" />
+                                  Sửa
+                                </button>
+                              )}
+                              {canDeleteProduct && (
+                                confirmDeleteId === prod.id ? (
+                                  <div className="inline-flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      disabled={busy}
+                                      onClick={() => handleDeleteProduct(prod)}
+                                      className="h-7 rounded-md bg-rose-600 px-2 text-[11px] font-semibold text-white hover:bg-rose-700 cursor-pointer"
+                                    >
+                                      Xác nhận xóa
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteId(null)}
+                                      className="h-7 rounded-md border border-slate-200 px-1.5 text-[11px] text-slate-500 cursor-pointer dark:border-slate-700"
+                                    >
+                                      Hủy
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteId(prod.id)}
+                                    title="Xóa hoặc ngừng kinh doanh sản phẩm"
+                                    className="inline-flex h-7 items-center justify-center rounded-md border border-slate-200 px-1.5 text-rose-600 hover:bg-rose-50 cursor-pointer dark:border-slate-700 dark:text-rose-400 dark:hover:bg-rose-950/40"
+                                  >
+                                    <Trash2 className="h-3 w-3" />
+                                  </button>
+                                )
+                              )}
                               <button
                                 type="button"
                                 onClick={() => setExpandedSku(expanded ? null : prod.sku)}
                                 className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 px-2.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100 whitespace-nowrap cursor-pointer dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
                               >
                                 <Layers className="h-3 w-3" />
-                                {prod.productType === 'service' ? 'Liên kết' : 'Lô & Liên kết'}
+                                {prod.productType === 'service' ? 'Liên kết' : 'Lô'}
                                 {expanded ? (
                                   <ChevronUp className="h-3 w-3" />
                                 ) : (
