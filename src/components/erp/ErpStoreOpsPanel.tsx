@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Barcode,
   Camera,
@@ -6,12 +6,17 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Coffee,
+  Minus,
   Plus,
   Printer,
+  QrCode,
+  RotateCcw,
   ScanLine,
   ShieldCheck,
   Thermometer,
   Usb,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import type {
   ErpSopChecklist,
@@ -27,6 +32,10 @@ import {
   type PrintableBarcodeLabelItem,
   type PrintableCupLabelItem,
 } from '../../utils/erpPrintDocuments';
+import {
+  playScanFeedbackTone,
+  useHardwareBarcodeScanner,
+} from '../../utils/useHardwareBarcodeScanner';
 import { CompactTabBar } from '../ui/CompactTabBar';
 import { CameraBarcodeScannerModal } from '../CameraBarcodeScannerModal';
 
@@ -75,12 +84,26 @@ export const ErpStoreOpsPanel: React.FC<ErpStoreOpsPanelProps> = ({
   const [scanInput, setScanInput] = useState('');
   const [cameraScannerOpen, setCameraScannerOpen] = useState(false);
   const [usbScannerMode, setUsbScannerMode] = useState(true);
-  const [lastScanResult, setLastScanResult] = useState<{
-    code: string;
-    productName: string;
-    countedQty: number;
-    at: string;
-  } | null>(null);
+  const [scanMode, setScanMode] = useState<'increment' | 'set'>('increment');
+  const [scanStep, setScanStep] = useState<number>(1);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [lastScannedLotId, setLastScannedLotId] = useState<string | null>(null);
+  const [countedDrafts, setCountedDrafts] = useState<Record<string, string>>({});
+  const [scanHistory, setScanHistory] = useState<
+    Array<{
+      id: string;
+      code: string;
+      lotId: string;
+      sku: string;
+      productName: string;
+      previousQty: number;
+      countedQty: number;
+      appliedDelta: number;
+      unit: string;
+      source: 'USB/Bluetooth' | 'Camera ĐT';
+      at: string;
+    }>
+  >([]);
   const scanInputRef = useRef<HTMLInputElement | null>(null);
 
   // Label Printer state
@@ -127,6 +150,12 @@ export const ErpStoreOpsPanel: React.FC<ErpStoreOpsPanelProps> = ({
     () => stocktakes.find((s) => s.id === selectedStId) || stocktakes[0] || null,
     [stocktakes, selectedStId]
   );
+
+  useEffect(() => {
+    setCountedDrafts({});
+    setLastScannedLotId(null);
+    setScanHistory([]);
+  }, [activeStocktake?.id]);
 
   const openStocktakeCount = stocktakes.filter((s) => s.status === 'counting').length;
   const avgSopScore = useMemo(() => {
@@ -222,46 +251,104 @@ export const ErpStoreOpsPanel: React.FC<ErpStoreOpsPanelProps> = ({
 
   const submitScannedCode = async (rawCode: string, sourceLabel: 'USB/Bluetooth' | 'Camera ĐT') => {
     const code = rawCode.trim();
-    if (!activeStocktake || !code) return;
+    if (!activeStocktake || activeStocktake.status !== 'counting' || !code) return;
     setBusy(true);
     setFeedback(null);
     try {
+      const safeStep = Math.max(1, Math.round(Number(scanStep) || 1));
+      const payload =
+        scanMode === 'set'
+          ? { scanSku: code, scanMode: 'set', setQty: safeStep }
+          : { scanSku: code, scanMode: 'increment', delta: safeStep };
+
       const res = await memberAuthFetch(`/api/erp/store-ops/stocktakes/${activeStocktake.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ scanSku: code, delta: 1 }),
+        body: JSON.stringify(payload),
       });
       const { data, errorText } = await safeReadApiJson<{
         state?: ErpSuiteState;
-        matchedLine?: { sku: string; productName: string; countedQty: number; unit: string };
+        matchedLine?: { lotId: string; sku: string; productName: string; countedQty: number; unit: string };
+        previousQty?: number;
+        appliedDelta?: number;
+        parsedCode?: string;
         error?: string;
       }>(res);
       if (!res.ok || !data?.state) {
-        setFeedback({ kind: 'err', text: data?.error || errorText || `Không tìm thấy mã "${code}" trong phiếu kiểm kê.` });
+        playScanFeedbackTone('err', soundEnabled);
+        setFeedback({
+          kind: 'err',
+          text: data?.error || errorText || `Không tìm thấy mã "${code}" trong phiếu kiểm kê.`,
+        });
         return;
       }
+      playScanFeedbackTone('ok', soundEnabled);
       onStateChange(data.state);
       const ml = data.matchedLine;
-      setLastScanResult({
-        code: ml?.sku || code,
-        productName: ml?.productName || code,
-        countedQty: ml?.countedQty ?? 1,
-        at: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+      const nowTime = new Date().toLocaleTimeString('vi-VN', {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
       });
+      if (ml) {
+        setLastScannedLotId(ml.lotId);
+        setCountedDrafts((prev) => {
+          if (!(ml.lotId in prev)) return prev;
+          const next = { ...prev };
+          delete next[ml.lotId];
+          return next;
+        });
+        const prevQty = data.previousQty ?? Math.max(0, ml.countedQty - safeStep);
+        const appliedDelta = data.appliedDelta ?? ml.countedQty - prevQty;
+        setScanHistory((prev) =>
+          [
+            {
+              id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+              code: data.parsedCode || ml.sku || code,
+              lotId: ml.lotId,
+              sku: ml.sku,
+              productName: ml.productName,
+              previousQty: prevQty,
+              countedQty: ml.countedQty,
+              appliedDelta,
+              unit: ml.unit,
+              source: sourceLabel,
+              at: nowTime,
+            },
+            ...prev,
+          ].slice(0, 8)
+        );
+      }
+      const actionText =
+        scanMode === 'set'
+          ? `Đặt thực đếm = ${ml?.countedQty ?? safeStep}`
+          : `Cộng ${data.appliedDelta && data.appliedDelta < 0 ? data.appliedDelta : `+${data.appliedDelta ?? safeStep}`}`;
       setFeedback({
         kind: 'ok',
-        text: `[${sourceLabel}] Đã cộng +1 cho ${ml ? `${ml.sku} — ${ml.productName} (Thực đếm: ${ml.countedQty} ${ml.unit})` : `"${code}"`}.`,
+        text: `[${sourceLabel}] ${actionText} cho ${ml ? `${ml.sku} — ${ml.productName} (Thực đếm: ${ml.countedQty} ${ml.unit})` : `"${code}"`}.`,
       });
       setScanInput('');
-      if (usbScannerMode) {
+      if (usbScannerMode && sourceLabel === 'USB/Bluetooth') {
         window.setTimeout(() => scanInputRef.current?.focus(), 40);
       }
     } catch {
+      playScanFeedbackTone('err', soundEnabled);
       setFeedback({ kind: 'err', text: 'Lỗi kết nối máy chủ ERP khi quét mã kiểm kho.' });
     } finally {
       setBusy(false);
     }
   };
+
+  useHardwareBarcodeScanner({
+    enabled:
+      activeTab === 'stocktake' &&
+      activeStocktake?.status === 'counting' &&
+      usbScannerMode &&
+      !cameraScannerOpen,
+    onScan: (code) => {
+      void submitScannedCode(code, 'USB/Bluetooth');
+    },
+  });
 
   const handleScanSku = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -270,12 +357,31 @@ export const ErpStoreOpsPanel: React.FC<ErpStoreOpsPanelProps> = ({
 
   const handleUpdateCounted = async (lotId: string, countedQty: number) => {
     if (!activeStocktake) return;
+    const safeVal = Math.max(0, Math.round(countedQty));
+    setCountedDrafts((prev) => {
+      const next = { ...prev };
+      delete next[lotId];
+      return next;
+    });
     await callApi(
       `/api/erp/store-ops/stocktakes/${activeStocktake.id}`,
       'PATCH',
-      { lotId, countedQty },
+      { lotId, countedQty: safeVal },
       'Đã cập nhật số đếm thực tế.'
     );
+  };
+
+  const handleUndoScanEntry = async (entryId: string, lotId: string, previousQty: number, sku: string) => {
+    if (!activeStocktake) return;
+    const res = await callApi(
+      `/api/erp/store-ops/stocktakes/${activeStocktake.id}`,
+      'PATCH',
+      { lotId, countedQty: previousQty },
+      `Đã hoàn tác lần quét ${sku} về số đếm ${previousQty}.`
+    );
+    if (res) {
+      setScanHistory((prev) => prev.filter((item) => item.id !== entryId));
+    }
   };
 
   const handleApproveStocktake = async () => {
@@ -567,18 +673,19 @@ export const ErpStoreOpsPanel: React.FC<ErpStoreOpsPanelProps> = ({
                   </div>
 
                   {activeStocktake.status === 'counting' && (
-                    <div className="mt-3 space-y-2">
+                    <div className="mt-3 space-y-2.5 rounded-lg border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-950/50">
                       <form onSubmit={handleScanSku} className="flex flex-wrap items-center gap-2">
                         <div className="relative flex-1 min-w-[220px]">
                           <ScanLine className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                           <input
                             ref={scanInputRef}
+                            data-barcode-input="true"
                             type="text"
                             autoFocus={usbScannerMode}
                             value={scanInput}
                             onChange={(e) => setScanInput(e.target.value)}
-                            placeholder="Quét mã vạch (USB/Bluetooth) hoặc nhập SKU / EAN-13 / Số lô rồi nhấn Enter..."
-                            className="h-9 w-full rounded-lg border border-slate-200 bg-slate-50 pl-9 pr-3 text-xs text-slate-900 focus:border-slate-400 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                            placeholder="Quét mã vạch (USB/Bluetooth) hoặc QR Code (SKU / EAN-13 / Số lô) rồi Enter..."
+                            className="h-9 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-3 font-mono text-xs text-slate-900 focus:border-indigo-400 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                           />
                         </div>
                         <button
@@ -586,17 +693,18 @@ export const ErpStoreOpsPanel: React.FC<ErpStoreOpsPanelProps> = ({
                           disabled={busy || !scanInput.trim()}
                           className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 cursor-pointer whitespace-nowrap"
                         >
-                          Quét +1
+                          {scanMode === 'set' ? `Đặt = ${scanStep}` : `Quét +${scanStep}`}
                         </button>
                         <button
                           type="button"
                           onClick={() => {
-                            setUsbScannerMode((v) => !v);
-                            if (!usbScannerMode) {
+                            const next = !usbScannerMode;
+                            setUsbScannerMode(next);
+                            if (next) {
                               window.setTimeout(() => scanInputRef.current?.focus(), 30);
                             }
                           }}
-                          title="Giữ con trỏ liên tục tại ô quét để nhận chuỗi từ máy quét mã vạch USB / Bluetooth"
+                          title="Tự động bắt chuỗi quét từ đầu đọc mã vạch USB / Bluetooth ngay cả khi không bấm vào ô nhập"
                           className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium whitespace-nowrap cursor-pointer ${
                             usbScannerMode
                               ? 'border-sky-300 bg-sky-50 text-sky-800 dark:border-sky-800 dark:bg-sky-950/50 dark:text-sky-300'
@@ -604,7 +712,16 @@ export const ErpStoreOpsPanel: React.FC<ErpStoreOpsPanelProps> = ({
                           }`}
                         >
                           <Usb className="h-3.5 w-3.5" />
-                          Máy quét USB/BT {usbScannerMode ? 'Bật' : 'Tắt'}
+                          USB/BT: {usbScannerMode ? 'Bật' : 'Tắt'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSoundEnabled((v) => !v)}
+                          title={soundEnabled ? 'Đang bật tiếng bíp & rung phản hồi' : 'Đã tắt tiếng bíp'}
+                          className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 cursor-pointer"
+                          aria-label="Âm báo quét mã"
+                        >
+                          {soundEnabled ? <Volume2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" /> : <VolumeX className="h-3.5 w-3.5" />}
                         </button>
                         <button
                           type="button"
@@ -612,18 +729,111 @@ export const ErpStoreOpsPanel: React.FC<ErpStoreOpsPanelProps> = ({
                           className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white hover:bg-slate-800 whitespace-nowrap cursor-pointer dark:bg-slate-100 dark:text-slate-900"
                         >
                           <Camera className="h-3.5 w-3.5" />
-                          Quét Camera ĐT
+                          <QrCode className="h-3.5 w-3.5" />
+                          Camera ĐT (QR &amp; Barcode)
                         </button>
                       </form>
-                      {lastScanResult && (
-                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200/80 bg-emerald-50/60 px-3 py-1.5 text-[11px] text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-300">
-                          <span>
-                            Vừa quét lúc <strong className="font-mono">{lastScanResult.at}</strong>:{' '}
-                            <strong className="font-mono">{lastScanResult.code}</strong> — {lastScanResult.productName}
-                          </span>
-                          <span className="font-mono font-semibold tabular-nums">
-                            Thực đếm: {lastScanResult.countedQty}
-                          </span>
+
+                      {/* Scan Mode + Quantity Stepper Bar */}
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <div className="inline-flex items-center rounded-md border border-slate-200 bg-white p-0.5 dark:border-slate-700 dark:bg-slate-900">
+                            <button
+                              type="button"
+                              onClick={() => setScanMode('increment')}
+                              className={`rounded px-2 py-1 text-[11px] font-medium whitespace-nowrap cursor-pointer ${
+                                scanMode === 'increment'
+                                  ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
+                                  : 'text-slate-600 dark:text-slate-300'
+                              }`}
+                            >
+                              Cộng dồn
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setScanMode('set')}
+                              className={`rounded px-2 py-1 text-[11px] font-medium whitespace-nowrap cursor-pointer ${
+                                scanMode === 'set'
+                                  ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
+                                  : 'text-slate-600 dark:text-slate-300'
+                              }`}
+                            >
+                              Ghi đè số đếm
+                            </button>
+                          </div>
+
+                          <div className="flex items-center gap-1">
+                            <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                              {scanMode === 'set' ? 'Số đặt:' : 'Bước nhảy:'}
+                            </span>
+                            {[1, 6, 12, 24].map((stepVal) => (
+                              <button
+                                key={stepVal}
+                                type="button"
+                                onClick={() => setScanStep(stepVal)}
+                                className={`h-7 min-w-[34px] rounded-md px-2 font-mono text-[11px] font-semibold tabular-nums cursor-pointer ${
+                                  scanStep === stepVal
+                                    ? 'bg-indigo-600 text-white'
+                                    : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+                                }`}
+                              >
+                                {scanMode === 'set' ? stepVal : `+${stepVal}`}
+                              </button>
+                            ))}
+                            <input
+                              type="number"
+                              min={1}
+                              max={10000}
+                              value={scanStep}
+                              onChange={(e) => setScanStep(Math.max(1, Number(e.target.value) || 1))}
+                              aria-label="Số lượng mỗi lần quét"
+                              className="h-7 w-14 rounded-md border border-slate-200 bg-white px-1.5 text-center font-mono text-[11px] tabular-nums text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                          Hỗ trợ EAN-13 · Code-128 · Tem QR (SKU/Lô) · Bắt mã tự động USB/Bluetooth
+                        </div>
+                      </div>
+
+                      {/* Live Scan History Strip with 1-click Undo */}
+                      {scanHistory.length > 0 && (
+                        <div className="divide-y divide-slate-200/70 rounded-lg border border-emerald-200/80 bg-white dark:divide-slate-800 dark:border-emerald-900/50 dark:bg-slate-900">
+                          {scanHistory.slice(0, 4).map((item, idx) => (
+                            <div
+                              key={item.id}
+                              className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 text-[11px]"
+                            >
+                              <div className="min-w-0 truncate text-slate-700 dark:text-slate-200">
+                                <span className="font-mono text-slate-400">{item.at}</span>
+                                {' · '}
+                                <span className="text-slate-500 dark:text-slate-400">{item.source}</span>
+                                {' · '}
+                                <strong className="font-mono text-slate-900 dark:text-white">{item.sku}</strong>
+                                {' — '}
+                                <span>{item.productName}</span>
+                              </div>
+                              <div className="flex items-center gap-2 shrink-0">
+                                <span className="font-mono font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
+                                  {item.appliedDelta >= 0 ? `+${item.appliedDelta}` : item.appliedDelta} → {item.countedQty} {item.unit}
+                                </span>
+                                {idx === 0 && (
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() =>
+                                      void handleUndoScanEntry(item.id, item.lotId, item.previousQty, item.sku)
+                                    }
+                                    className="inline-flex items-center gap-1 rounded border border-slate-200 px-1.5 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800 cursor-pointer"
+                                  >
+                                    <RotateCcw className="h-3 w-3" />
+                                    Hoàn tác
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          ))}
                         </div>
                       )}
                     </div>
@@ -642,63 +852,119 @@ export const ErpStoreOpsPanel: React.FC<ErpStoreOpsPanelProps> = ({
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
-                        {activeStocktake.lines.map((line) => (
-                          <tr key={line.lotId}>
-                            <td className="py-2.5 pr-2">
-                              <div className="font-medium text-slate-900 dark:text-white">{line.productName}</div>
-                              <div className="font-mono text-[11px] text-slate-500">{line.sku}</div>
-                            </td>
-                            <td className="py-2.5 px-2 font-mono text-[11px] text-slate-600 dark:text-slate-400">
-                              <div>{line.lotCode}</div>
-                              <div>HSD: {line.expiryDate || '—'}</div>
-                            </td>
-                            <td className="py-2.5 px-2 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300">
-                              {line.systemQty} {line.unit}
-                            </td>
-                            <td className="py-2.5 px-2 text-right">
-                              {activeStocktake.status === 'counting' ? (
-                                <input
-                                  type="number"
-                                  min={0}
-                                  defaultValue={line.countedQty}
-                                  onBlur={(e) => {
-                                    const v = Number(e.target.value);
-                                    if (Number.isFinite(v) && v !== line.countedQty) {
-                                      handleUpdateCounted(line.lotId, v);
-                                    }
-                                  }}
-                                  className="h-8 w-20 rounded-md border border-slate-200 bg-slate-50 px-2 text-right font-mono text-xs tabular-nums text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-                                />
-                              ) : (
-                                <span className="font-mono tabular-nums text-slate-900 dark:text-white">
-                                  {line.countedQty} {line.unit}
-                                </span>
-                              )}
-                            </td>
-                            <td
-                              className={`py-2.5 px-2 text-right font-mono font-semibold tabular-nums ${
-                                line.diffQty < 0
-                                  ? 'text-rose-600 dark:text-rose-400'
-                                  : line.diffQty > 0
-                                    ? 'text-emerald-600 dark:text-emerald-400'
-                                    : 'text-slate-400'
-                              }`}
+                        {activeStocktake.lines.map((line) => {
+                          const isJustScanned = lastScannedLotId === line.lotId;
+                          const draftValue =
+                            countedDrafts[line.lotId] !== undefined
+                              ? countedDrafts[line.lotId]
+                              : String(line.countedQty);
+                          return (
+                            <tr
+                              key={line.lotId}
+                              className={
+                                isJustScanned
+                                  ? 'bg-emerald-50/70 dark:bg-emerald-950/25 transition-colors'
+                                  : 'hover:bg-slate-50/60 dark:hover:bg-slate-800/30'
+                              }
                             >
-                              {line.diffQty > 0 ? `+${line.diffQty}` : line.diffQty}
-                            </td>
-                            <td
-                              className={`py-2.5 pl-2 text-right font-mono tabular-nums ${
-                                line.varianceVnd < 0
-                                  ? 'text-rose-600 dark:text-rose-400'
-                                  : line.varianceVnd > 0
-                                    ? 'text-emerald-600 dark:text-emerald-400'
-                                    : 'text-slate-400'
-                              }`}
-                            >
-                              {fmtVnd(line.varianceVnd)}
-                            </td>
-                          </tr>
-                        ))}
+                              <td className="py-2.5 pr-2">
+                                <div className="font-medium text-slate-900 dark:text-white">
+                                  {line.productName}
+                                  {isJustScanned && (
+                                    <span className="ml-2 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                                      · Vừa quét
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="font-mono text-[11px] text-slate-500">{line.sku}</div>
+                              </td>
+                              <td className="py-2.5 px-2 font-mono text-[11px] text-slate-600 dark:text-slate-400">
+                                <div>{line.lotCode}</div>
+                                <div>HSD: {line.expiryDate || '—'}</div>
+                              </td>
+                              <td className="py-2.5 px-2 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300">
+                                {line.systemQty} {line.unit}
+                              </td>
+                              <td className="py-2.5 px-2 text-right">
+                                {activeStocktake.status === 'counting' ? (
+                                  <div className="inline-flex items-center justify-end gap-1">
+                                    <button
+                                      type="button"
+                                      disabled={busy || line.countedQty <= 0}
+                                      onClick={() => void handleUpdateCounted(line.lotId, Math.max(0, line.countedQty - 1))}
+                                      className="inline-flex h-8 w-7 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 cursor-pointer"
+                                      aria-label="Giảm 1"
+                                    >
+                                      <Minus className="h-3 w-3" />
+                                    </button>
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      value={draftValue}
+                                      onChange={(e) =>
+                                        setCountedDrafts((prev) => ({ ...prev, [line.lotId]: e.target.value }))
+                                      }
+                                      onKeyDown={(e) => {
+                                        if (e.key === 'Enter') {
+                                          (e.target as HTMLInputElement).blur();
+                                        }
+                                      }}
+                                      onBlur={() => {
+                                        const v = Number(draftValue);
+                                        if (Number.isFinite(v) && v >= 0 && v !== line.countedQty) {
+                                          void handleUpdateCounted(line.lotId, v);
+                                        } else {
+                                          setCountedDrafts((prev) => {
+                                            if (!(line.lotId in prev)) return prev;
+                                            const next = { ...prev };
+                                            delete next[line.lotId];
+                                            return next;
+                                          });
+                                        }
+                                      }}
+                                      className="h-8 w-16 rounded-md border border-slate-200 bg-white px-2 text-right font-mono text-xs font-semibold tabular-nums text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                                    />
+                                    <button
+                                      type="button"
+                                      disabled={busy}
+                                      onClick={() => void handleUpdateCounted(line.lotId, line.countedQty + 1)}
+                                      className="inline-flex h-8 w-7 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 cursor-pointer"
+                                      aria-label="Tăng 1"
+                                    >
+                                      <Plus className="h-3 w-3" />
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <span className="font-mono tabular-nums text-slate-900 dark:text-white">
+                                    {line.countedQty} {line.unit}
+                                  </span>
+                                )}
+                              </td>
+                              <td
+                                className={`py-2.5 px-2 text-right font-mono font-semibold tabular-nums ${
+                                  line.diffQty < 0
+                                    ? 'text-rose-600 dark:text-rose-400'
+                                    : line.diffQty > 0
+                                      ? 'text-emerald-600 dark:text-emerald-400'
+                                      : 'text-slate-400'
+                                }`}
+                              >
+                                {line.diffQty > 0 ? `+${line.diffQty}` : line.diffQty}
+                              </td>
+                              <td
+                                className={`py-2.5 pl-2 text-right font-mono tabular-nums ${
+                                  line.varianceVnd < 0
+                                    ? 'text-rose-600 dark:text-rose-400'
+                                    : line.varianceVnd > 0
+                                      ? 'text-emerald-600 dark:text-emerald-400'
+                                      : 'text-slate-400'
+                                }`}
+                              >
+                                {fmtVnd(line.varianceVnd)}
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
@@ -719,9 +985,14 @@ export const ErpStoreOpsPanel: React.FC<ErpStoreOpsPanelProps> = ({
             }}
             products={scannerProducts}
             title={`Quét mã kiểm kho — ${activeStocktake?.code || ''}`}
-            subtitle="Quét Barcode EAN-13 / Code-128 / QR Code SKU hoặc Số Lô để cộng tồn thực đếm liên tục"
+            subtitle="Quét Barcode EAN-13 / Code-128 / QR Code SKU hoặc Số Lô để cập nhật tồn thực đếm liên tục"
             allowContinuous={true}
             defaultContinuous={true}
+            liveFeedback={feedback}
+            scanStep={scanStep}
+            onScanStepChange={setScanStep}
+            scanMode={scanMode}
+            onScanModeChange={setScanMode}
           />
         </div>
       )}

@@ -14,6 +14,8 @@ import {
 } from 'lucide-react';
 import type { ProductItem } from '../types';
 import { formatCurrency } from '../i18n';
+import { parseScannedInventoryCode } from '../utils/barcodeQrParser';
+import { playScanFeedbackTone } from '../utils/useHardwareBarcodeScanner';
 
 interface BarcodeDetectorResult {
   rawValue?: string;
@@ -26,9 +28,50 @@ interface NativeBarcodeDetector {
   ) => Promise<BarcodeDetectorResult[]>;
 }
 
+interface BarcodeDetectorConstructor {
+  new (options?: { formats?: string[] }): NativeBarcodeDetector;
+  getSupportedFormats?: () => Promise<string[]>;
+}
+
 declare global {
   interface Window {
-    BarcodeDetector?: new (options?: { formats?: string[] }) => NativeBarcodeDetector;
+    BarcodeDetector?: BarcodeDetectorConstructor;
+  }
+}
+
+const DESIRED_BARCODE_FORMATS = [
+  'qr_code',
+  'ean_13',
+  'ean_8',
+  'code_128',
+  'code_39',
+  'code_93',
+  'upc_a',
+  'upc_e',
+  'itf',
+  'codabar',
+  'data_matrix',
+  'aztec',
+];
+
+async function createSafeBarcodeDetector(): Promise<NativeBarcodeDetector | null> {
+  if (typeof window === 'undefined' || typeof window.BarcodeDetector !== 'function') {
+    return null;
+  }
+  try {
+    let formats = DESIRED_BARCODE_FORMATS;
+    if (typeof window.BarcodeDetector.getSupportedFormats === 'function') {
+      const supported = await window.BarcodeDetector.getSupportedFormats();
+      const filtered = DESIRED_BARCODE_FORMATS.filter((f) => supported.includes(f));
+      if (filtered.length > 0) formats = filtered;
+    }
+    return new window.BarcodeDetector({ formats });
+  } catch {
+    try {
+      return new window.BarcodeDetector();
+    } catch {
+      return null;
+    }
   }
 }
 
@@ -41,28 +84,11 @@ interface CameraBarcodeScannerModalProps {
   subtitle?: string;
   allowContinuous?: boolean;
   defaultContinuous?: boolean;
-}
-
-function playScanBeep() {
-  try {
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.value = 1120;
-    gain.gain.setValueAtTime(0.12, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.12);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start();
-    osc.stop(ctx.currentTime + 0.12);
-  } catch {
-    // ignore audio restrictions
-  }
+  liveFeedback?: { kind: 'ok' | 'err'; text: string } | null;
+  scanStep?: number;
+  onScanStepChange?: (step: number) => void;
+  scanMode?: 'increment' | 'set';
+  onScanModeChange?: (mode: 'increment' | 'set') => void;
 }
 
 export const CameraBarcodeScannerModal: React.FC<CameraBarcodeScannerModalProps> = ({
@@ -74,6 +100,11 @@ export const CameraBarcodeScannerModal: React.FC<CameraBarcodeScannerModalProps>
   subtitle = 'Đưa mã vạch SKU hoặc tem QR vào khung quét — hỗ trợ cả iOS Safari, Android và ảnh chụp.',
   allowContinuous = true,
   defaultContinuous = false,
+  liveFeedback = null,
+  scanStep,
+  onScanStepChange,
+  scanMode,
+  onScanModeChange,
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -120,14 +151,15 @@ export const CameraBarcodeScannerModal: React.FC<CameraBarcodeScannerModalProps>
 
   const findMatchedProduct = useCallback(
     (rawCode: string): ProductItem | undefined => {
-      const clean = rawCode.trim().toLowerCase();
-      if (!clean) return undefined;
+      const parsed = parseScannedInventoryCode(rawCode);
+      const lowerCands = parsed.candidates.map((c) => c.toLowerCase());
+      if (lowerCands.length === 0) return undefined;
       return (
-        products.find((p) => p.sku.toLowerCase() === clean) ||
-        products.find(
-          (p) => p.sku.toLowerCase().includes(clean) || clean.includes(p.sku.toLowerCase())
+        products.find((p) => lowerCands.includes(p.sku.toLowerCase())) ||
+        products.find((p) =>
+          lowerCands.some((c) => c.length >= 3 && (p.sku.toLowerCase().includes(c) || c.includes(p.sku.toLowerCase())))
         ) ||
-        products.find((p) => p.name.toLowerCase().includes(clean))
+        products.find((p) => lowerCands.some((c) => c.length >= 3 && p.name.toLowerCase().includes(c)))
       );
     },
     [products]
@@ -138,13 +170,14 @@ export const CameraBarcodeScannerModal: React.FC<CameraBarcodeScannerModalProps>
       const code = rawCode.trim();
       if (!code) return;
       const now = Date.now();
-      if (lastScanRef.current.code === code && now - lastScanRef.current.at < 1400) {
+      if (lastScanRef.current.code === code && now - lastScanRef.current.at < 1200) {
         return;
       }
       lastScanRef.current = { code, at: now };
+      const parsed = parseScannedInventoryCode(code);
       const matched = explicitProduct || findMatchedProduct(code);
-      if (soundEnabled) playScanBeep();
-      setLastScanned({ code, productName: matched?.name });
+      playScanFeedbackTone('ok', soundEnabled);
+      setLastScanned({ code: parsed.primaryCode || code, productName: matched?.name });
       setPhotoStatus('');
       onDetected(code, matched);
       if (!continuousMode) {
@@ -207,10 +240,39 @@ export const CameraBarcodeScannerModal: React.FC<CameraBarcodeScannerModalProps>
         }
         setCameraStatus('active');
 
-        if (hasNativeDetector && window.BarcodeDetector) {
-          const detector = new window.BarcodeDetector({
-            formats: ['qr_code', 'ean_13', 'ean_8', 'code_128', 'code_39', 'upc_a', 'upc_e', 'itf'],
-          });
+        const detector = await createSafeBarcodeDetector();
+        const runJsQrFrame = () => {
+          if (cancelled) return;
+          const v = videoRef.current;
+          const canvas = canvasRef.current;
+          if (!v || !canvas || v.readyState < 2 || v.videoWidth === 0 || v.videoHeight === 0) {
+            return;
+          }
+          const targetW = Math.min(640, v.videoWidth);
+          const scale = targetW / v.videoWidth;
+          const targetH = Math.max(1, Math.round(v.videoHeight * scale));
+          if (canvas.width !== targetW || canvas.height !== targetH) {
+            canvas.width = targetW;
+            canvas.height = targetH;
+          }
+          const ctx = canvas.getContext('2d', { willReadFrequently: true });
+          if (!ctx) return;
+          ctx.drawImage(v, 0, 0, targetW, targetH);
+          try {
+            const imgData = ctx.getImageData(0, 0, targetW, targetH);
+            const decoded = jsQR(imgData.data, targetW, targetH, {
+              inversionAttempts: 'dontInvert',
+            });
+            if (decoded?.data && !cancelled) {
+              emitCode(decoded.data);
+            }
+          } catch {
+            // ignore frame extraction errors
+          }
+        };
+
+        if (detector) {
+          setScanEngine('native');
           let busy = false;
           const loop = () => {
             if (cancelled) return;
@@ -233,37 +295,12 @@ export const CameraBarcodeScannerModal: React.FC<CameraBarcodeScannerModalProps>
             rafRef.current = requestAnimationFrame(loop);
           };
           rafRef.current = requestAnimationFrame(loop);
+          // Lightweight parallel jsQR assist so dense QR labels always decode quickly
+          jsQrTimerRef.current = window.setInterval(runJsQrFrame, 380);
         } else {
+          setScanEngine('jsqr');
           // Universal fallback for iOS Safari / Firefox using jsQR on offscreen canvas (~6 fps)
-          jsQrTimerRef.current = window.setInterval(() => {
-            if (cancelled) return;
-            const v = videoRef.current;
-            const canvas = canvasRef.current;
-            if (!v || !canvas || v.readyState < 2 || v.videoWidth === 0 || v.videoHeight === 0) {
-              return;
-            }
-            const targetW = Math.min(640, v.videoWidth);
-            const scale = targetW / v.videoWidth;
-            const targetH = Math.max(1, Math.round(v.videoHeight * scale));
-            if (canvas.width !== targetW || canvas.height !== targetH) {
-              canvas.width = targetW;
-              canvas.height = targetH;
-            }
-            const ctx = canvas.getContext('2d', { willReadFrequently: true });
-            if (!ctx) return;
-            ctx.drawImage(v, 0, 0, targetW, targetH);
-            try {
-              const imgData = ctx.getImageData(0, 0, targetW, targetH);
-              const decoded = jsQR(imgData.data, targetW, targetH, {
-                inversionAttempts: 'dontInvert',
-              });
-              if (decoded?.data && !cancelled) {
-                emitCode(decoded.data);
-              }
-            } catch {
-              // ignore frame extraction errors
-            }
-          }, 160);
+          jsQrTimerRef.current = window.setInterval(runJsQrFrame, 160);
         }
       } catch (err) {
         if (cancelled) return;
@@ -304,11 +341,9 @@ export const CameraBarcodeScannerModal: React.FC<CameraBarcodeScannerModalProps>
       });
 
       // 1) Try native BarcodeDetector first if supported (decodes both 1D barcodes and QR)
-      if (typeof window !== 'undefined' && typeof window.BarcodeDetector === 'function') {
+      const detector = await createSafeBarcodeDetector();
+      if (detector) {
         try {
-          const detector = new window.BarcodeDetector({
-            formats: ['qr_code', 'ean_13', 'ean_8', 'code_128', 'code_39', 'upc_a', 'upc_e', 'itf'],
-          });
           const res = await detector.detect(img);
           const hit = res.find((r) => r.rawValue && r.rawValue.trim().length > 0);
           if (hit?.rawValue) {
@@ -533,14 +568,80 @@ export const CameraBarcodeScannerModal: React.FC<CameraBarcodeScannerModalProps>
             </div>
           )}
 
-          {lastScanned && (
-            <div className="rounded-lg border border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-2 text-xs font-medium text-emerald-800 dark:text-emerald-200 flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
-              <span className="truncate">
-                Vừa nhận mã <strong className="font-mono-num">{lastScanned.code}</strong>
-                {lastScanned.productName ? ` · ${lastScanned.productName}` : ''}
-              </span>
+          {/* Optional Stocktake Step & Mode Controls directly inside Camera modal */}
+          {(onScanStepChange || onScanModeChange) && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 px-3 py-2 text-xs">
+              {onScanModeChange && scanMode && (
+                <div className="inline-flex items-center gap-1 rounded-md bg-white dark:bg-slate-900 p-0.5 border border-slate-200 dark:border-slate-700">
+                  <button
+                    type="button"
+                    onClick={() => onScanModeChange('increment')}
+                    className={`rounded px-2 py-1 text-[11px] font-medium whitespace-nowrap cursor-pointer ${
+                      scanMode === 'increment'
+                        ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
+                        : 'text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    Cộng dồn
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onScanModeChange('set')}
+                    className={`rounded px-2 py-1 text-[11px] font-medium whitespace-nowrap cursor-pointer ${
+                      scanMode === 'set'
+                        ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
+                        : 'text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    Ghi đè SL
+                  </button>
+                </div>
+              )}
+              {onScanStepChange && typeof scanStep === 'number' && (
+                <div className="flex items-center gap-1">
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400 mr-1">
+                    {scanMode === 'set' ? 'Số đặt:' : 'Mỗi lần quét:'}
+                  </span>
+                  {[1, 6, 12, 24].map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      onClick={() => onScanStepChange(n)}
+                      className={`h-7 min-w-[34px] rounded-md px-2 font-mono text-[11px] font-semibold tabular-nums cursor-pointer ${
+                        scanStep === n
+                          ? 'bg-indigo-600 text-white'
+                          : 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200'
+                      }`}
+                    >
+                      {scanMode === 'set' ? n : `+${n}`}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
+          )}
+
+          {liveFeedback ? (
+            <div
+              className={`rounded-lg border px-3 py-2 text-xs font-medium flex items-center gap-2 ${
+                liveFeedback.kind === 'ok'
+                  ? 'border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-200'
+                  : 'border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-200'
+              }`}
+            >
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span className="min-w-0 break-words">{liveFeedback.text}</span>
+            </div>
+          ) : (
+            lastScanned && (
+              <div className="rounded-lg border border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-2 text-xs font-medium text-emerald-800 dark:text-emerald-200 flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span className="truncate">
+                  Vừa nhận mã <strong className="font-mono-num">{lastScanned.code}</strong>
+                  {lastScanned.productName ? ` · ${lastScanned.productName}` : ''}
+                </span>
+              </div>
+            )
           )}
 
           {/* Manual Barcode Entry & Quick SKU Tap */}

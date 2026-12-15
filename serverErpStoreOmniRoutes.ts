@@ -24,6 +24,7 @@ import { deductStockFefo, hydrateSupplyChainState } from './serverErpSupplyChain
 import { hydrateCashTreasuryState } from './serverErpCashRoutes.js';
 import { hydrateChainRetailState } from './serverErpChainRetailRoutes.js';
 import { hydrateChainFinanceState } from './serverErpChainFinanceRoutes.js';
+import { parseScannedInventoryCode } from './src/utils/barcodeQrParser.js';
 
 function uid(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`;
@@ -489,29 +490,65 @@ export function registerErpStoreOmniRoutes(app: express.Express, deps: ErpRouter
     const body = req.body ?? {};
     let nextLines = [...cur.lines];
     let matchedLine: (typeof nextLines)[number] | undefined;
+    let previousQty: number | undefined;
+    let appliedDelta: number | undefined;
+    let parsedCode: string | undefined;
 
     if (body.scanSku) {
-      const q = clampStr(body.scanSku, 64).toLowerCase();
+      const rawScan = clampStr(body.scanSku, 256);
+      const parsed = parseScannedInventoryCode(rawScan);
+      parsedCode = parsed.primaryCode || rawScan;
+      const lowerCandidates = new Set(parsed.candidates.map((c) => c.toLowerCase()));
+
       const catalogMatch = (state.productCatalog || []).find(
         (p) =>
-          (p.barcode && p.barcode.toLowerCase() === q) ||
-          p.sku.toLowerCase() === q
+          (p.barcode && lowerCandidates.has(p.barcode.trim().toLowerCase())) ||
+          lowerCandidates.has(p.sku.trim().toLowerCase())
       );
-      const resolvedSku = catalogMatch ? catalogMatch.sku.toLowerCase() : q;
-      const hitIdx = nextLines.findIndex(
-        (l) =>
-          l.sku.toLowerCase() === q ||
-          l.sku.toLowerCase() === resolvedSku ||
-          l.lotCode.toLowerCase() === q
-      );
+      if (catalogMatch?.sku) {
+        lowerCandidates.add(catalogMatch.sku.trim().toLowerCase());
+      }
+
+      const lotHintLower = parsed.lotCode?.trim().toLowerCase();
+      let hitIdx = -1;
+      if (lotHintLower) {
+        hitIdx = nextLines.findIndex(
+          (l) =>
+            l.lotCode.trim().toLowerCase() === lotHintLower &&
+            lowerCandidates.has(l.sku.trim().toLowerCase())
+        );
+        if (hitIdx < 0) {
+          hitIdx = nextLines.findIndex((l) => l.lotCode.trim().toLowerCase() === lotHintLower);
+        }
+      }
+      if (hitIdx < 0) {
+        hitIdx = nextLines.findIndex((l) => lowerCandidates.has(l.lotCode.trim().toLowerCase()));
+      }
+      if (hitIdx < 0) {
+        hitIdx = nextLines.findIndex((l) => lowerCandidates.has(l.sku.trim().toLowerCase()));
+      }
+
       if (hitIdx < 0) {
         res.status(404).json({
-          error: `Không tìm thấy mã vạch / SKU / Lô "${body.scanSku}" trong phiên kiểm kê ${cur.code}.`,
+          error: `Không tìm thấy mã vạch / QR / SKU / Lô "${parsed.primaryCode || rawScan}" trong phiên kiểm kê ${cur.code}.`,
         });
         return;
       }
       const line = nextLines[hitIdx];
-      const nextCount = clampNum(line.countedQty + clampNum(body.delta ?? 1, -1000, 10000), 0, 1_000_000);
+      previousQty = line.countedQty;
+      const scanMode = body.scanMode === 'set' ? 'set' : 'increment';
+      let nextCount: number;
+      if (scanMode === 'set') {
+        const targetVal = body.setQty !== undefined ? body.setQty : (parsed.qtyHint ?? body.delta ?? 1);
+        nextCount = clampNum(targetVal, 0, 1_000_000);
+      } else {
+        const stepDelta =
+          body.delta !== undefined
+            ? clampNum(body.delta, -100_000, 100_000)
+            : clampNum(parsed.qtyHint ?? 1, -100_000, 100_000);
+        nextCount = clampNum(line.countedQty + stepDelta, 0, 1_000_000);
+      }
+      appliedDelta = nextCount - line.countedQty;
       const diffQty = nextCount - line.systemQty;
       matchedLine = {
         ...line,
@@ -571,7 +608,7 @@ export function registerErpStoreOmniRoutes(app: express.Express, deps: ErpRouter
 
     state.stocktakes = list.map((s, i) => (i === idx ? updated : s));
     saveFullState(state);
-    res.json({ ok: true, stocktake: updated, matchedLine, state });
+    res.json({ ok: true, stocktake: updated, matchedLine, previousQty, appliedDelta, parsedCode, state });
   });
 
   app.post('/api/erp/store-ops/stocktakes/:id/approve', (req, res) => {
