@@ -30,6 +30,11 @@ import {
   attachMeetWebSocketServer,
   registerMeetHttpRoutes,
 } from './serverMeetSignaling.js';
+import {
+  attachErpRealtimeWebSocketServer,
+  registerErpRealtimeRoutes,
+} from './serverErpRealtimeWs.js';
+import { registerErpUpgradeRoutes } from './serverErpUpgradeRoutes.js';
 
 const __filename =
   typeof import.meta?.url === 'string' ? fileURLToPath(import.meta.url) : process.cwd();
@@ -20240,6 +20245,20 @@ registerErpHrProfileRoutes(app, {
   readMembers,
 });
 
+registerErpRealtimeRoutes(app, {
+  requireMemberSession,
+  verifyAuthToken,
+});
+
+registerErpUpgradeRoutes(app, {
+  erpSuiteStateFile: ERP_SUITE_STATE_FILE,
+  erpModulesConfigFile: ERP_MODULES_CONFIG_FILE,
+  readJsonFile,
+  writeJsonFile,
+  requireMemberSession,
+  requireManagerSession,
+});
+
 registerMeetHttpRoutes(app, {
   requireMemberSession,
   verifyAuthToken,
@@ -20359,6 +20378,11 @@ export class ErrorOverlay {}
   });
 
   attachMeetWebSocketServer(server, {
+    requireMemberSession,
+    verifyAuthToken,
+  });
+
+  attachErpRealtimeWebSocketServer(server, {
     requireMemberSession,
     verifyAuthToken,
   });

@@ -37,7 +37,8 @@ export type ErpSubModuleId =
   | 'maintenance'
   | 'planning_referrals'
   | 'docs_sheets_esg'
-  | 'studio';
+  | 'studio'
+  | 'connect_upgrade';
 
 export interface ErpModulesConfig {
   preset: ErpIndustryPreset;
@@ -1382,6 +1383,12 @@ export interface ErpSuiteState {
   branchCashAudits?: ErpBranchCashAuditRecord[];
   // Gói S: Odoo-Grade Synced Employee HR Profiles (Member + 34 Company Accounts)
   employeeProfiles?: ErpEmployeeProfile[];
+  // Gói T: Enterprise Connect & Upgrade Suite (VietQR Auto-Recon, Carriers, Deep FMCG Promos, Mobile POD & Proactive Alerts)
+  carrierShipments?: ErpCarrierShipment[];
+  vietQrEvents?: ErpVietQrWebhookEvent[];
+  fmcgPromoCampaigns?: ErpFmcgPromoCampaign[];
+  proactiveAlertLogs?: ErpProactiveAlertLog[];
+  mobilePodRecords?: ErpMobilePodRecord[];
 }
 
 // --- Gói J: Store Ops (Cycle Count Stocktake & SOP Shift Checklists) ---
@@ -2374,4 +2381,100 @@ export interface ErpEmployeeProfile {
   lastSyncedAt?: string;
   updatedAt: string;
 }
+
+// --- Gói T: Enterprise Connect & Upgrade Suite ---
+export type ErpCarrierCode = 'ghn' | 'ghtk' | 'viettel_post' | 'ahamove';
+
+export interface ErpCarrierShipment {
+  id: string;
+  waybillCode: string;
+  carrier: ErpCarrierCode;
+  carrierName: string;
+  salesOrderId: string;
+  salesOrderCode: string;
+  customerName: string;
+  customerPhone: string;
+  deliveryAddress: string;
+  warehouseName: string;
+  weightGram: number;
+  shippingFeeVnd: number;
+  codAmountVnd: number;
+  codReconciled: boolean;
+  codReconciledAt?: string;
+  status: 'created' | 'picked' | 'in_transit' | 'delivered' | 'returned';
+  liveGatewayUsed: boolean;
+  trackingUrl: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ErpVietQrWebhookEvent {
+  id: string;
+  provider: 'sepay' | 'casso' | 'open_banking' | 'statement_import';
+  bankCode: string;
+  accountNumber: string;
+  transactionRef: string;
+  amountVnd: number;
+  description: string;
+  matchedDocType?: 'sales_order' | 'debt' | 'unmatched';
+  matchedDocId?: string;
+  matchedDocCode?: string;
+  partnerName?: string;
+  journalCode?: string;
+  status: 'matched' | 'unmatched' | 'period_locked';
+  receivedAt: string;
+}
+
+export interface ErpFmcgPromoCampaign {
+  id: string;
+  code: string;
+  name: string;
+  type: 'buy_x_get_y' | 'volume_tier_pct' | 'distributor_rebate';
+  targetSku?: string;
+  buyQty?: number;
+  freeQty?: number;
+  minMonthlyRevenueVnd?: number;
+  discountPct?: number;
+  rebatePct?: number;
+  channelScope: 'all' | 'erp_fmcg' | 'pos_retail' | 'pos_fnb';
+  startDate: string;
+  endDate: string;
+  active: boolean;
+  createdAt: string;
+}
+
+export interface ErpProactiveAlertLog {
+  id: string;
+  channel: 'telegram' | 'zalo_oa' | 'email_webhook' | 'in_app';
+  category: 'credit_limit' | 'fefo_expiry' | 'low_stock' | 'overdue_approval' | 'executive_digest';
+  severity: 'critical' | 'warning' | 'info';
+  title: string;
+  message: string;
+  alertCount: number;
+  deliveryMode: 'live_gateway' | 'recorded_in_app';
+  status: 'sent' | 'failed';
+  errorDetail?: string;
+  sentBy: string;
+  sentAt: string;
+}
+
+export interface ErpMobilePodRecord {
+  id: string;
+  recordType: 'dms_checkin' | 'delivery_pod';
+  salesOrderId?: string;
+  salesOrderCode?: string;
+  customerName: string;
+  customerPhone?: string;
+  gpsLat?: number;
+  gpsLng?: number;
+  gpsAccuracyM?: number;
+  photoLabel?: string;
+  signatureHash?: string;
+  codCollectedVnd?: number;
+  note?: string;
+  actorName: string;
+  createdAt: string;
+}
+
 

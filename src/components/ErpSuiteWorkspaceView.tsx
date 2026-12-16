@@ -35,6 +35,7 @@ import {
   ShieldCheck,
   ShoppingBag,
   ShoppingCart,
+  Smartphone,
   Sparkles,
   Stamp,
   UserCheck,
@@ -44,6 +45,7 @@ import {
   Warehouse,
   Wrench,
   X,
+  Zap,
 } from 'lucide-react';
 import type { Language } from '../types';
 import type {
@@ -91,6 +93,10 @@ const ErpNexoTier1SuitePanel = lazy(() => import('./erp/ErpNexoTier1SuitePanel')
 const ErpNexoFrontierSuitePanel = lazy(() => import('./erp/ErpNexoFrontierSuitePanel').then((m) => ({ default: m.ErpNexoFrontierSuitePanel })));
 const ErpNexoApexSuitePanel = lazy(() => import('./erp/ErpNexoApexSuitePanel').then((m) => ({ default: m.ErpNexoApexSuitePanel })));
 const ErpNexoHorizonSuitePanel = lazy(() => import('./erp/ErpNexoHorizonSuitePanel').then((m) => ({ default: m.ErpNexoHorizonSuitePanel })));
+const ErpConnectUpgradePanel = lazy(() => import('./erp/ErpConnectUpgradePanel').then((m) => ({ default: m.ErpConnectUpgradePanel })));
+import { ErpMobileFieldOpsModal } from './erp/ErpMobileFieldOpsModal';
+import { useErpRealtimeSync } from '../hooks/useErpRealtimeSync';
+import { OfflineIndicator, PWAInstallButton } from './PWAInstallButton';
 import { ERP_QUICK_CREATE_LABEL, ErpQuickCreateModal } from './erp/ErpQuickCreateModal';
 import { ErpCommandPalette } from './erp/ErpCommandPalette';
 import { ErpRecordDetailDrawer, type ErpDetailTarget } from './erp/ErpRecordDetailDrawer';
@@ -277,6 +283,7 @@ const ERP_MODULE_ACCENT: Record<ErpSubModuleId, ToolbarAccentKey> = {
   esign: 'sky',
   planning_referrals: 'teal',
   studio: 'violet',
+  connect_upgrade: 'indigo',
   power_governance: 'indigo',
   sales_fmcg: 'blue',
   warehouse_wms: 'amber',
@@ -382,6 +389,14 @@ const ERP_MODULES: ErpModuleTabDef[] = [
     shortLabel: 'Studio',
     subtitle: 'Tự thiết kế biểu mẫu & ứng dụng quản lý không cần lập trình cho đội ngũ',
     icon: Blocks,
+  },
+  {
+    id: 'connect_upgrade',
+    group: 'governance',
+    label: 'Trung tâm Kết nối & Tự động hóa NEXO',
+    shortLabel: 'Kết nối & Hub',
+    subtitle: 'Cổng HĐĐT thực tế (MISA/VNPT/Viettel), VietQR Webhook, GHN/GHTK/VTP, Auto-PO, KM FMCG, Realtime WS/Cloud & Cảnh báo chủ động',
+    icon: Zap,
   },
   {
     id: 'sales_fmcg',
@@ -637,6 +652,8 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
   const [quickCreateOpen, setQuickCreateOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
   const [driveBackupOpen, setDriveBackupOpen] = useState(false);
+  const [mobileFieldOpsOpen, setMobileFieldOpsOpen] = useState(false);
+  const realtimeReloadTimerRef = useRef<number | null>(null);
   const [alertCategoryFilter, setAlertCategoryFilter] = useState<
     'all' | 'warehouse' | 'debt' | 'approval' | 'order'
   >('all');
@@ -755,6 +772,23 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
     },
     [hydrateFromCloudIfAvailable]
   );
+
+  const realtime = useErpRealtimeSync(Boolean(state), () => {
+    if (realtimeReloadTimerRef.current) {
+      window.clearTimeout(realtimeReloadTimerRef.current);
+    }
+    realtimeReloadTimerRef.current = window.setTimeout(() => {
+      void loadState(true);
+    }, 1200);
+  });
+
+  useEffect(() => {
+    return () => {
+      if (realtimeReloadTimerRef.current) {
+        window.clearTimeout(realtimeReloadTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     loadState(false);
@@ -1670,6 +1704,20 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
               </button>
             </div>
 
+            <PWAInstallButton compact />
+
+            {state && (
+              <button
+                type="button"
+                onClick={() => setMobileFieldOpsOpen(true)}
+                title={tr('Chế độ Di động 1 tay: DMS Check-in, Kiểm kho Camera & Ký POD', 'One-Hand Mobile Ops: Field DMS, Camera Stocktake & POD')}
+                className="inline-flex h-8.5 items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50/80 px-2.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 whitespace-nowrap cursor-pointer dark:border-indigo-800/80 dark:bg-indigo-950/50 dark:text-indigo-300 dark:hover:bg-indigo-950"
+              >
+                <Smartphone className="h-3.5 w-3.5" />
+                <span className="hidden md:inline">{tr('Mobile DMS', 'Mobile Ops')}</span>
+              </button>
+            )}
+
             <ErpLangSwitcher lang={effectiveLang} onChange={handleChangeLang} />
 
             <button
@@ -1995,6 +2043,20 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
                 {activityLogs.length}
               </span>
             </button>
+
+            <PWAInstallButton compact />
+
+            {state && (
+              <button
+                type="button"
+                onClick={() => setMobileFieldOpsOpen(true)}
+                title={tr('Chế độ Di động 1 tay: DMS Check-in, Kiểm kho Camera & Ký POD', 'One-Hand Mobile Ops: Field DMS, Camera Stocktake & POD')}
+                className="inline-flex h-8.5 items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50/75 px-2.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 whitespace-nowrap shrink-0 transition-colors cursor-pointer dark:border-indigo-800/80 dark:bg-indigo-950/45 dark:text-indigo-300 dark:hover:bg-indigo-950"
+              >
+                <Smartphone className="h-3.5 w-3.5" />
+                <span className="hidden xl:inline">{tr('Mobile DMS', 'Mobile Ops')}</span>
+              </button>
+            )}
 
             <ErpLangSwitcher lang={effectiveLang} onChange={handleChangeLang} />
 
@@ -2745,6 +2807,18 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
               isManager={effectiveIsManager}
             />
           )}
+
+          {effectiveActive === 'connect_upgrade' && (
+            <ErpConnectUpgradePanel
+              state={state}
+              onStateChange={mergeErpState}
+              onNavigateModule={handleOpenErpModule}
+              isManager={effectiveIsManager}
+              actorName={currentUserName}
+              realtime={realtime}
+              onOpenMobileOps={() => setMobileFieldOpsOpen(true)}
+            />
+          )}
           </Suspense>
 
           {/* Contextual Cross-Module ERP & Workspace Interlink Footer */}
@@ -2795,8 +2869,17 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
             profiles={state.employeeProfiles || []}
             onNavigateModule={handleOpenErpModule}
           />
+
+          <ErpMobileFieldOpsModal
+            open={mobileFieldOpsOpen}
+            onClose={() => setMobileFieldOpsOpen(false)}
+            state={state}
+            onStateChange={mergeErpState}
+          />
         </>
       ) : null}
+
+      <OfflineIndicator />
 
       <ErpCommandPalette
         open={commandOpen}

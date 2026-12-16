@@ -88,6 +88,7 @@ const KPI_TONE_CLASS: Record<string, string> = {
 
 const EXECUTIVE_PRIORITY_MODULE_ORDER: ErpSubModuleId[] = [
   'enterprise_suite',
+  'connect_upgrade',
   'approvals',
   'sales_fmcg',
   'procurement_rfq',

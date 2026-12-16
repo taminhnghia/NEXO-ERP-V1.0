@@ -54,6 +54,7 @@ export const ERP_QUICK_CREATE_LABEL: Record<ErpSubModuleId, string> = {
   knowledge_lms: 'Viết Bài kiến thức',
   events_surveys: 'Tạo Sự kiện mới',
   studio: 'Thêm Bản ghi Studio',
+  connect_upgrade: 'Mở Trung tâm Kết nối',
 };
 
 const ERP_QUICK_GUIDE: Record<ErpSubModuleId, string> = {
@@ -121,6 +122,8 @@ const ERP_QUICK_GUIDE: Record<ErpSubModuleId, string> = {
     'Bước 1: Nhập tên sự kiện, ngày tổ chức, địa điểm và sức chứa để mở danh sách đăng ký & check-in QR.',
   studio:
     'Bước 1: Chọn ứng dụng nội bộ đã thiết kế trong NEXO Studio và nhập nhanh dữ liệu bản ghi mới.',
+  connect_upgrade:
+    'Sử dụng trực tiếp Trung tâm Kết nối & Tự động hóa NEXO: Cổng HĐĐT thực tế, VietQR Webhook, GHN/GHTK/VTP, Auto-PO, Realtime WS/Cloud & Cảnh báo chủ động.',
 };
 
 export const ErpQuickCreateModal: React.FC<ErpQuickCreateModalProps> = ({

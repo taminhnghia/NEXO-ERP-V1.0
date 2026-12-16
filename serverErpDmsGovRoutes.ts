@@ -23,6 +23,7 @@ import { hydrateCashTreasuryState } from './serverErpCashRoutes.js';
 import { hydrateChainRetailState } from './serverErpChainRetailRoutes.js';
 import { hydrateChainFinanceState } from './serverErpChainFinanceRoutes.js';
 import { hydrateStoreOmniState, isAccountingPeriodLocked } from './serverErpStoreOmniRoutes.js';
+import { enforceErpResourceCrud } from './serverErpRbacDemoRoutes.js';
 
 function uid(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`;
@@ -1040,6 +1041,9 @@ export function registerErpDmsGovRoutes(app: express.Express, deps: ErpRouterDep
     if (!session) return;
     const body = req.body ?? {};
     const state = readFullState();
+    if (!enforceErpResourceCrud(req, res, session, state, 'system_config', 'create', 'Tạo cấu hình phạm vi chi nhánh')) {
+      return;
+    }
     const memberLabel = clampStr(body.memberLabel, 120);
     if (!memberLabel) {
       res.status(400).json({ error: 'Vui lòng nhập tên nhân viên / nhóm chức danh.' });
@@ -1092,6 +1096,9 @@ export function registerErpDmsGovRoutes(app: express.Express, deps: ErpRouterDep
     const session = deps.requireManagerSession(req, res);
     if (!session) return;
     const state = readFullState();
+    if (!enforceErpResourceCrud(req, res, session, state, 'system_config', 'delete', 'Xóa cấu hình phạm vi chi nhánh')) {
+      return;
+    }
     const list = state.branchScopes || [];
     const target = list.find((s) => s.id === req.params.id);
     if (!target) {

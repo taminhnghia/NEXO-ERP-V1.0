@@ -8,9 +8,12 @@ import {
   Clock,
   CreditCard,
   Minus,
+  Pencil,
   Plus,
+  Trash2,
   UtensilsCrossed,
   Wallet,
+  X,
 } from 'lucide-react';
 import type {
   ErpFleetLog,
@@ -21,6 +24,7 @@ import type {
 import { memberAuthFetch } from '../../utils/memberAuth';
 import { safeReadApiJson } from '../../utils/safeApiJson';
 import { normalizeProductSalesChannels } from '../../utils/erpRbacPermissions';
+import { canRbacAction, resolveEffectiveErpRbac } from '../../utils/erpRbacContext';
 
 interface ErpIndustryModulesPanelProps {
   activeSubModule: Extract<
@@ -97,6 +101,13 @@ export const ErpIndustryModulesPanel: React.FC<ErpIndustryModulesPanelProps> = (
   const [tsCost, setTsCost] = useState(150000);
   const [tsBillableRate, setTsBillableRate] = useState(400000);
   const [tsBillable, setTsBillable] = useState(true);
+  const [editingTsId, setEditingTsId] = useState<string | null>(null);
+  const [confirmDeleteTsId, setConfirmDeleteTsId] = useState<string | null>(null);
+
+  const rbac = resolveEffectiveErpRbac(state, isManager);
+  const canCreateAttendance = canRbacAction(rbac, 'attendance', 'create');
+  const canEditAttendance = canRbacAction(rbac, 'attendance', 'edit');
+  const canDeleteAttendance = canRbacAction(rbac, 'attendance', 'delete');
 
   const [bdgDept, setBdgDept] = useState('Kinh doanh');
   const [bdgCategory, setBdgCategory] = useState('');
@@ -105,8 +116,8 @@ export const ErpIndustryModulesPanel: React.FC<ErpIndustryModulesPanelProps> = (
 
   const runMutation = async (
     url: string,
-    method: 'POST' | 'PATCH',
-    body: Record<string, unknown>,
+    method: 'POST' | 'PATCH' | 'DELETE',
+    body: Record<string, unknown> | undefined,
     successMsg: string
   ): Promise<boolean> => {
     setBusy(true);
@@ -114,8 +125,8 @@ export const ErpIndustryModulesPanel: React.FC<ErpIndustryModulesPanelProps> = (
     try {
       const res = await memberAuthFetch(url, {
         method,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
+        headers: body ? { 'Content-Type': 'application/json' } : undefined,
+        body: body ? JSON.stringify(body) : undefined,
       });
       const { data, errorText } = await safeReadApiJson<{ state?: ErpSuiteState; error?: string }>(res);
       if (errorText || !res.ok) {
@@ -1194,91 +1205,128 @@ export const ErpIndustryModulesPanel: React.FC<ErpIndustryModulesPanelProps> = (
       {/* Project Timesheets */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
         <div className="rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-          <div className="flex items-center gap-2">
-            <Clock className="h-4 w-4 text-slate-500" />
-            <h3 className="text-sm font-semibold">Ghi giờ công Dự án (Timesheet)</h3>
-          </div>
-          <div className="mt-3 space-y-2.5">
-            <input
-              type="text"
-              value={tsProject}
-              onChange={(e) => setTsProject(e.target.value)}
-              placeholder="Tên dự án / hợp đồng dịch vụ"
-              className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-950"
-            />
-            <input
-              type="text"
-              value={tsTask}
-              onChange={(e) => setTsTask(e.target.value)}
-              placeholder="Hạng mục công việc thực hiện"
-              className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-950"
-            />
-            <div className="grid grid-cols-3 gap-2">
-              <div>
-                <label className="text-[11px] text-slate-500">Số giờ</label>
-                <input
-                  type="number"
-                  step="0.5"
-                  min={0.25}
-                  value={tsHours}
-                  onChange={(e) => setTsHours(Number(e.target.value) || 1)}
-                  className="mt-0.5 h-9 w-full rounded-lg border border-slate-200 bg-white px-2 font-mono-num text-xs dark:border-slate-700 dark:bg-slate-950"
-                />
-              </div>
-              <div>
-                <label className="text-[11px] text-slate-500">Chi phí/giờ</label>
-                <input
-                  type="number"
-                  value={tsCost}
-                  onChange={(e) => setTsCost(Number(e.target.value) || 0)}
-                  className="mt-0.5 h-9 w-full rounded-lg border border-slate-200 bg-white px-2 font-mono-num text-xs dark:border-slate-700 dark:bg-slate-950"
-                />
-              </div>
-              <div>
-                <label className="text-[11px] text-slate-500">Giá tính KH</label>
-                <input
-                  type="number"
-                  value={tsBillableRate}
-                  onChange={(e) => setTsBillableRate(Number(e.target.value) || 0)}
-                  className="mt-0.5 h-9 w-full rounded-lg border border-slate-200 bg-white px-2 font-mono-num text-xs dark:border-slate-700 dark:bg-slate-950"
-                />
-              </div>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Clock className="h-4 w-4 text-slate-500" />
+              <h3 className="text-sm font-semibold">
+                {editingTsId ? 'Cập nhật Giờ công (Timesheet)' : 'Ghi giờ công Dự án (Timesheet)'}
+              </h3>
             </div>
-            <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
+            {editingTsId && (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingTsId(null);
+                  setTsProject('');
+                  setTsTask('');
+                  setTsHours(4);
+                  setTsCost(150000);
+                  setTsBillableRate(400000);
+                  setTsBillable(true);
+                }}
+                className="inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="h-3 w-3" /> Hủy sửa
+              </button>
+            )}
+          </div>
+          {!editingTsId && !canCreateAttendance ? (
+            <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-300">
+              Vai trò hiện tại chỉ có quyền xem bảng chấm công dự án (RBAC).
+            </p>
+          ) : (
+            <div className="mt-3 space-y-2.5">
               <input
-                type="checkbox"
-                checked={tsBillable}
-                onChange={(e) => setTsBillable(e.target.checked)}
-                className="rounded border-slate-300"
+                type="text"
+                value={tsProject}
+                onChange={(e) => setTsProject(e.target.value)}
+                placeholder="Tên dự án / hợp đồng dịch vụ"
+                className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-950"
               />
-              Tính doanh thu khách hàng (Billable)
-            </label>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={async () => {
-                const ok = await runMutation(
-                  '/api/erp/timesheets',
-                  'POST',
-                  {
+              <input
+                type="text"
+                value={tsTask}
+                onChange={(e) => setTsTask(e.target.value)}
+                placeholder="Hạng mục công việc thực hiện"
+                className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-950"
+              />
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <label className="text-[11px] text-slate-500">Số giờ</label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min={0.25}
+                    value={tsHours}
+                    onChange={(e) => setTsHours(Number(e.target.value) || 1)}
+                    className="mt-0.5 h-9 w-full rounded-lg border border-slate-200 bg-white px-2 font-mono-num text-xs dark:border-slate-700 dark:bg-slate-950"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] text-slate-500">Chi phí/giờ</label>
+                  <input
+                    type="number"
+                    value={tsCost}
+                    onChange={(e) => setTsCost(Number(e.target.value) || 0)}
+                    className="mt-0.5 h-9 w-full rounded-lg border border-slate-200 bg-white px-2 font-mono-num text-xs dark:border-slate-700 dark:bg-slate-950"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] text-slate-500">Giá tính KH</label>
+                  <input
+                    type="number"
+                    value={tsBillableRate}
+                    onChange={(e) => setTsBillableRate(Number(e.target.value) || 0)}
+                    className="mt-0.5 h-9 w-full rounded-lg border border-slate-200 bg-white px-2 font-mono-num text-xs dark:border-slate-700 dark:bg-slate-950"
+                  />
+                </div>
+              </div>
+              <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={tsBillable}
+                  onChange={(e) => setTsBillable(e.target.checked)}
+                  className="rounded border-slate-300"
+                />
+                Tính doanh thu khách hàng (Billable)
+              </label>
+              <button
+                type="button"
+                disabled={busy || (editingTsId ? !canEditAttendance : !canCreateAttendance)}
+                onClick={async () => {
+                  const payload = {
                     projectName: tsProject,
                     taskTitle: tsTask,
                     hours: tsHours,
                     hourlyCostVnd: tsCost,
                     billableRateVnd: tsBillable ? tsBillableRate : 0,
                     billable: tsBillable,
-                  },
-                  'Đã ghi nhận bảng chấm công dự án.'
-                );
-                if (ok) {
-                  setTsTask('');
-                }
-              }}
-              className="h-9 w-full rounded-lg bg-slate-900 text-xs font-semibold text-white dark:bg-slate-100 dark:text-slate-900"
-            >
-              Lưu Giờ công
-            </button>
-          </div>
+                  };
+                  const ok = editingTsId
+                    ? await runMutation(
+                        `/api/erp/timesheets/${encodeURIComponent(editingTsId)}`,
+                        'PATCH',
+                        payload,
+                        'Đã cập nhật bản ghi giờ công dự án.'
+                      )
+                    : await runMutation(
+                        '/api/erp/timesheets',
+                        'POST',
+                        payload,
+                        'Đã ghi nhận bảng chấm công dự án.'
+                      );
+                  if (ok) {
+                    setEditingTsId(null);
+                    setTsTask('');
+                    if (editingTsId) setTsProject('');
+                  }
+                }}
+                className="h-9 w-full rounded-lg bg-slate-900 text-xs font-semibold text-white disabled:opacity-50 dark:bg-slate-100 dark:text-slate-900"
+              >
+                {editingTsId ? 'Lưu cập nhật Giờ công' : 'Lưu Giờ công'}
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="lg:col-span-2 space-y-3">
@@ -1311,6 +1359,9 @@ export const ErpIndustryModulesPanel: React.FC<ErpIndustryModulesPanelProps> = (
                   <th className="px-3.5 py-2.5 text-right font-semibold">Giờ</th>
                   <th className="px-3.5 py-2.5 text-right font-semibold">Chi phí</th>
                   <th className="px-3.5 py-2.5 text-right font-semibold">Billable</th>
+                  {(canEditAttendance || canDeleteAttendance) && (
+                    <th className="px-3.5 py-2.5 text-right font-semibold">Thao tác</th>
+                  )}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
@@ -1330,6 +1381,73 @@ export const ErpIndustryModulesPanel: React.FC<ErpIndustryModulesPanelProps> = (
                     <td className="px-3.5 py-2.5 text-right font-mono-num tabular-nums text-emerald-700 dark:text-emerald-400">
                       {ts.billable ? fmtVnd(ts.hours * ts.billableRateVnd) : 'Nội bộ'}
                     </td>
+                    {(canEditAttendance || canDeleteAttendance) && (
+                      <td className="px-3.5 py-2.5 text-right">
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          {canEditAttendance && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              title="Sửa giờ công"
+                              onClick={() => {
+                                setEditingTsId(ts.id);
+                                setTsProject(ts.projectName);
+                                setTsTask(ts.taskTitle);
+                                setTsHours(ts.hours);
+                                setTsCost(ts.hourlyCostVnd);
+                                setTsBillableRate(ts.billableRateVnd || 400000);
+                                setTsBillable(ts.billable);
+                                setConfirmDeleteTsId(null);
+                              }}
+                              className="rounded border border-slate-200 p-1 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                          {canDeleteAttendance &&
+                            (confirmDeleteTsId === ts.id ? (
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={async () => {
+                                    const ok = await runMutation(
+                                      `/api/erp/timesheets/${encodeURIComponent(ts.id)}`,
+                                      'DELETE',
+                                      undefined,
+                                      'Đã xóa bản ghi giờ công.'
+                                    );
+                                    if (ok) {
+                                      setConfirmDeleteTsId(null);
+                                      if (editingTsId === ts.id) setEditingTsId(null);
+                                    }
+                                  }}
+                                  className="rounded bg-rose-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-rose-700"
+                                >
+                                  Xác nhận
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteTsId(null)}
+                                  className="rounded border border-slate-200 px-1.5 py-0.5 text-[11px] text-slate-500 dark:border-slate-700"
+                                >
+                                  Hủy
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                title="Xóa giờ công"
+                                onClick={() => setConfirmDeleteTsId(ts.id)}
+                                className="rounded border border-rose-200 p-1 text-rose-600 hover:bg-rose-50 dark:border-rose-900/50 dark:text-rose-400 dark:hover:bg-rose-950/30"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            ))}
+                        </div>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>

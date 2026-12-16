@@ -268,6 +268,20 @@ export function registerErpRbacDemoRoutes(app: express.Express, deps: ErpRbacDem
   app.post('/api/erp/enterprise/rbac/seed-company-org', (req, res) => {
     const session = deps.requireManagerSession(req, res);
     if (!session) return;
+    const state = readFullState();
+    if (
+      !enforceErpResourceCrud(
+        req,
+        res,
+        session,
+        state,
+        'system_config',
+        'edit',
+        'Đồng bộ sơ đồ tổ chức và phân quyền RBAC'
+      )
+    ) {
+      return;
+    }
     const resetDefaults = Boolean(req.body?.resetDefaults);
     const now = new Date().toISOString();
 
@@ -316,7 +330,6 @@ export function registerErpRbacDemoRoutes(app: express.Express, deps: ErpRbacDem
     }
     deps.writeMembers(members);
 
-    const state = readFullState();
     const default34 = buildDefaultEnterpriseRoleMatrix();
     const existingMap = new Map((state.rolePermissions || []).map((r) => [r.roleId, r]));
     const merged: ErpRolePermissionMatrix[] = default34.map((def) => {

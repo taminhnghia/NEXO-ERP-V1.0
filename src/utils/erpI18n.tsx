@@ -181,6 +181,13 @@ export const ERP_MODULE_EN: Record<
     categoryLabel: 'Digital',
     quickCreateLabel: 'New Studio App',
   },
+  connect_upgrade: {
+    label: 'Connect Hub & Automation (E-Invoice, VietQR, Carriers, Realtime)',
+    shortLabel: 'Connect Hub',
+    subtitle: 'Live E-Invoice Gateways, VietQR Bank Webhook, GHN/GHTK/VTP Shipping, Auto-PO, FMCG Promos, Realtime WS/Cloud & Proactive Alerts',
+    categoryLabel: 'Enterprise',
+    quickCreateLabel: 'Open Connect Hub',
+  },
   sales_fmcg: {
     label: 'FMCG Sales & Sales Orders (SO)',
     shortLabel: 'Sales (SO)',

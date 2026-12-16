@@ -243,6 +243,19 @@ export const ERP_INTERLINK_GRAPH: Record<ErpSubModuleId, ErpModuleInterlinkMeta>
       { tab: 'settings', label: 'Cài đặt', relation: 'Quản trị hệ thống' },
     ],
   },
+  connect_upgrade: {
+    flowId: 'governance_ai',
+    erpLinks: [
+      { moduleId: 'omnichannel_tax', relation: 'Phát hành HĐĐT MISA/VNPT/Viettel & VAT mua vào', direction: 'related' },
+      { moduleId: 'sales_fmcg', relation: 'Đẩy vận đơn GHN/GHTK/VTP & Khuyến mãi FMCG', direction: 'upstream' },
+      { moduleId: 'warehouse_wms', relation: 'Tự động gợi ý đặt PO & Kiểm kho di động', direction: 'related' },
+      { moduleId: 'accounting_gl', relation: 'Tự động khớp VietQR / SePay vào 112/131', direction: 'downstream' },
+    ],
+    workspaceLinks: [
+      { tab: 'automation', label: 'Tự động hóa', relation: 'Cảnh báo Zalo/Telegram & Webhook' },
+      { tab: 'settings', label: 'Cài đặt', relation: 'Cấu hình cổng tích hợp & PWA' },
+    ],
+  },
   sales_fmcg: {
     flowId: 'o2c',
     erpLinks: [

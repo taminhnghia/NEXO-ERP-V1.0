@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
+import { memberAuthFetch } from './memberAuth';
 
-export type OfflineActionKind = 'pos_checkout' | 'field_visit';
+export type OfflineActionKind = 'pos_checkout' | 'field_visit' | 'stocktake_scan' | 'dms_field_order';
 
 export interface OfflineQueuedAction {
   id: string;
   kind: OfflineActionKind;
   endpoint: string;
+  method?: 'POST' | 'PATCH';
   payload: Record<string, unknown>;
   label: string;
   createdAt: string;
@@ -37,6 +39,7 @@ function saveOfflineQueue(items: OfflineQueuedAction[]) {
 export function enqueueOfflineAction(input: {
   kind: OfflineActionKind;
   endpoint: string;
+  method?: 'POST' | 'PATCH';
   payload: Record<string, unknown>;
   label: string;
 }): OfflineQueuedAction {
@@ -44,6 +47,7 @@ export function enqueueOfflineAction(input: {
     id: `off_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
     kind: input.kind,
     endpoint: input.endpoint,
+    method: input.method || 'POST',
     payload: input.payload,
     label: input.label,
     createdAt: new Date().toISOString(),
@@ -73,8 +77,8 @@ export async function flushOfflineQueue(): Promise<{ synced: number; failed: num
 
   for (const item of queue) {
     try {
-      const res = await fetch(item.endpoint, {
-        method: 'POST',
+      const res = await memberAuthFetch(item.endpoint, {
+        method: item.method || 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(item.payload),
       });

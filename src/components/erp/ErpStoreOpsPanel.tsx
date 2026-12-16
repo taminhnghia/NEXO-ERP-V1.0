@@ -38,6 +38,7 @@ import {
 } from '../../utils/useHardwareBarcodeScanner';
 import { CompactTabBar } from '../ui/CompactTabBar';
 import { CameraBarcodeScannerModal } from '../CameraBarcodeScannerModal';
+import { enqueueOfflineAction } from '../../utils/offlineSyncQueue';
 
 interface ErpStoreOpsPanelProps {
   state: ErpSuiteState;
@@ -332,8 +333,24 @@ export const ErpStoreOpsPanel: React.FC<ErpStoreOpsPanelProps> = ({
         window.setTimeout(() => scanInputRef.current?.focus(), 40);
       }
     } catch {
-      playScanFeedbackTone('err', soundEnabled);
-      setFeedback({ kind: 'err', text: 'Lỗi kết nối máy chủ ERP khi quét mã kiểm kho.' });
+      const safeStep = Math.max(1, Math.round(Number(scanStep) || 1));
+      const payload =
+        scanMode === 'set'
+          ? { scanSku: code, scanMode: 'set', setQty: safeStep }
+          : { scanSku: code, scanMode: 'increment', delta: safeStep };
+      enqueueOfflineAction({
+        kind: 'stocktake_scan',
+        method: 'PATCH',
+        endpoint: `/api/erp/store-ops/stocktakes/${activeStocktake.id}`,
+        payload,
+        label: `[${sourceLabel}] Kiểm kho Offline mã ${code} (${scanMode === 'set' ? `=${safeStep}` : `+${safeStep}`})`,
+      });
+      playScanFeedbackTone('ok', soundEnabled);
+      setFeedback({
+        kind: 'ok',
+        text: `[Offline · ${sourceLabel}] Đã lưu tạm quét "${code}" vào hàng đợi — sẽ tự đồng bộ lên kho khi có mạng.`,
+      });
+      setScanInput('');
     } finally {
       setBusy(false);
     }

@@ -78,38 +78,38 @@ const PILLAR_ITEMS: PillarItem[] = [
   {
     id: 'erpEnterprise',
     code: '01',
-    labelVi: 'ERP 360° & Điều hành CEO',
-    labelEn: '360° ERP & Executive Control',
+    labelVi: 'ERP 360° · Kho Ứng dụng & VI/EN',
+    labelEn: '360° ERP · App Store & VI/EN',
     summaryVi:
-      'Tổng Giám đốc nắm trọn bán hàng, mua hàng, tồn kho FEFO, công nợ 131/331, dòng tiền dự báo 90 ngày và sơ đồ tổ chức trên một màn hình.',
+      'Giao diện chuẩn Odoo tối giản có Kho Ứng dụng bật/tắt phân hệ, chuyển đổi song ngữ VI/EN toàn diện, phân quyền CRUD chi tiết và bàn điều hành CEO 360°.',
     summaryEn:
-      'General Directors see sales, purchasing, FEFO inventory, AR/AP, 90-day cashflow forecasts, and organization structure in one view.',
-    highlightsVi: ['Kiểm soát chéo 8 chiều', 'Liên thông chứng từ 1 chạm', 'Phê duyệt đa cấp có lịch sử'],
-    highlightsEn: ['8-point cross-audit', '1-click record drill-down', 'Multi-tier approvals with audit log'],
+      'Minimalist Odoo-style workspace with an App Store to toggle modules, full VI/EN bilingual switching, granular CRUD RBAC, and a 360° CEO cockpit.',
+    highlightsVi: ['Kho Ứng dụng & Song ngữ VI/EN', 'Phân quyền CRUD chi tiết UI + API', 'Kiểm soát chéo 8 chiều & Phê duyệt'],
+    highlightsEn: ['App Store & VI/EN Bilingual ERP', 'Granular UI + API CRUD RBAC', '8-point cross-audit & Approvals'],
   },
   {
     id: 'posSupply',
     code: '02',
-    labelVi: 'Kho WMS FEFO & POS Chuỗi',
-    labelEn: 'FEFO WMS & Chain POS',
+    labelVi: 'Đa chi nhánh · Kho WMS & POS Chuỗi',
+    labelEn: 'Multi-Branch · FEFO WMS & POS',
     summaryVi:
-      'Kiểm tồn thực tế trước khi xuất kho, chặn xuất lô hết hạn, tự tách Backorder phần thiếu và đồng bộ POS quầy bán hàng + F&B KDS tức thời.',
+      'Quản lý đa chi nhánh/cửa hàng/luồng kho chuẩn Odoo, thiết lập sản phẩm đồng bộ 3 kênh (ERP FMCG · POS F&B · POS Bán lẻ), in đơn FMCG 3 liên có Barcode/QR và kiểm kho quét mã bằng máy quét hoặc camera.',
     summaryEn:
-      'Atomic pre-shipment stock verification, expired-lot blocking, automatic backorder splitting, and live retail POS + F&B KDS sync.',
-    highlightsVi: ['Nhập danh mục Excel 1 chạm', 'Mã vạch GS1-13 & Đa ĐVT', 'Đóng ca mù & Màn hình khách VietQR'],
-    highlightsEn: ['1-click Excel catalog import', 'GS1-13 barcodes & Multi-UOM', 'Blind shift close & VietQR display'],
+      'Manage multi-branch/store/warehouse routes, sync products across 3 channels (ERP FMCG · POS F&B · POS Retail), print 3-copy FMCG Barcode/QR orders, and run scanner/camera stocktakes.',
+    highlightsVi: ['In 3 liên FMCG + Kiểm kho Barcode/QR', 'Đồng bộ sản phẩm 3 kênh & Excel chuẩn', 'Đa chi nhánh & Luồng kho kiểu Odoo'],
+    highlightsEn: ['3-copy FMCG Print + Barcode/QR Stocktake', '3-channel Product Sync & Excel Import', 'Multi-Branch & Odoo Stock Routes'],
   },
   {
     id: 'financeTax',
     code: '03',
-    labelVi: 'Kế toán TT200 & Công nợ Thực tế',
-    labelEn: 'TT200 Accounting & Net AR/AP',
+    labelVi: 'Kế toán TT200 · VAT & Quyết toán Thuế',
+    labelEn: 'TT200 Accounting & VAT Settlement',
     summaryVi:
-      'Thu cọc / trả trước trước hoặc sau giao hàng, hạch toán 511/632/156/1331 đúng theo số lượng thực xuất – thực nhập và tự bù trừ AR 131 / AP 331.',
+      'Thu cọc / trả trước trước hoặc sau giao hàng, hạch toán theo số lượng thực xuất – thực nhập, kết nối xuất hóa đơn VAT đầu ra (3331), nhập VAT mua hàng (1331) và lập tờ khai quyết toán thuế TT80.',
     summaryEn:
-      'Track deposits before or after delivery, post 511/632/156/1331 strictly on actual quantities, and auto-net AR 131 / AP 331.',
-    highlightsVi: ['Đối khớp 3 chiều (PO–GRN–AP)', '0 trùng lặp bút toán sổ cái', 'Phát hành HĐĐT chuẩn NĐ123'],
-    highlightsEn: ['3-Way Match (PO–GRN–AP)', 'Zero duplicate GL journals', 'Decree 123 VAT e-invoicing'],
+      'Track deposits before or after delivery, post strictly on actual quantities, and reconcile Output VAT (3331), Purchase Input VAT (1331), and Circular 80 tax settlement.',
+    highlightsVi: ['HĐĐT VAT đầu ra & VAT mua vào 1331', 'Tờ khai quyết toán thuế & Xuất XML', 'Đối khớp 3 chiều (PO–GRN–AP)'],
+    highlightsEn: ['Output VAT & Purchase Input VAT 1331', 'Tax settlement & HTKK XML export', '3-Way Match (PO–GRN–AP)'],
   },
   {
     id: 'crm',

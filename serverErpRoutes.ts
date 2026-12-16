@@ -4,6 +4,7 @@ import { hydrateDeliveryOpsState } from './serverErpDeliveryOpsRoutes.js';
 import { hydrateHrProfilesState } from './serverErpHrProfileRoutes.js';
 import { hydrateSupplyChainState } from './serverErpSupplyChainRoutes.js';
 import { hydrateCatalogPricingState } from './serverErpCatalogPricingRoutes.js';
+import { hydrateUpgradeSuiteState } from './serverErpUpgradeRoutes.js';
 import {
   enforceErpResourceCrud,
   maskStateByRbac,
@@ -839,8 +840,10 @@ export function registerErpRoutes(app: express.Express, deps: ErpRouterDeps) {
   app.get('/api/erp/state', (req, res) => {
     const session = deps.requireMemberSession(req, res);
     if (!session) return;
-    const rawState = hydrateHrProfilesState(
-      hydrateDeliveryOpsState(hydrateCatalogPricingState(hydrateSupplyChainState(readState())))
+    const rawState = hydrateUpgradeSuiteState(
+      hydrateHrProfilesState(
+        hydrateDeliveryOpsState(hydrateCatalogPricingState(hydrateSupplyChainState(readState())))
+      )
     );
     const effectiveRole = resolveRequestEffectiveRole(req, session, rawState);
     const maskedState = maskStateByRbac(rawState, effectiveRole);
@@ -2104,6 +2107,10 @@ export function registerErpRoutes(app: express.Express, deps: ErpRouterDeps) {
   app.post('/api/erp/timesheets', (req, res) => {
     const session = deps.requireMemberSession(req, res);
     if (!session) return;
+    const state = readState();
+    if (!enforceErpResourceCrud(req, res, session, state, 'attendance', 'create', 'Tạo bản ghi giờ công / chấm công')) {
+      return;
+    }
     const body = req.body ?? {};
     const projectName = clampStr(body.projectName, 120);
     const taskTitle = clampStr(body.taskTitle, 140);
@@ -2111,7 +2118,6 @@ export function registerErpRoutes(app: express.Express, deps: ErpRouterDeps) {
       res.status(400).json({ error: 'Vui lòng nhập tên dự án và công việc đã thực hiện.' });
       return;
     }
-    const state = readState();
     const entry: ErpTimesheetEntry = {
       id: uid('ts'),
       projectName,
@@ -2126,6 +2132,70 @@ export function registerErpRoutes(app: express.Express, deps: ErpRouterDeps) {
     state.timesheets = [entry, ...state.timesheets].slice(0, 500);
     saveState(state);
     res.status(201).json({ ok: true, entry, state });
+  });
+
+  app.patch('/api/erp/timesheets/:id', (req, res) => {
+    const session = deps.requireMemberSession(req, res);
+    if (!session) return;
+    const state = readState();
+    if (!enforceErpResourceCrud(req, res, session, state, 'attendance', 'edit', 'Sửa bản ghi giờ công / chấm công')) {
+      return;
+    }
+    const existing = state.timesheets.find((t) => t.id === req.params.id);
+    if (!existing) {
+      res.status(404).json({ error: 'Không tìm thấy bản ghi giờ công.' });
+      return;
+    }
+    const body = req.body ?? {};
+    if (body.projectName !== undefined) {
+      const nextProject = clampStr(body.projectName, 120);
+      if (!nextProject) {
+        res.status(400).json({ error: 'Tên dự án không được để trống.' });
+        return;
+      }
+      existing.projectName = nextProject;
+    }
+    if (body.taskTitle !== undefined) {
+      const nextTask = clampStr(body.taskTitle, 140);
+      if (!nextTask) {
+        res.status(400).json({ error: 'Hạng mục công việc không được để trống.' });
+        return;
+      }
+      existing.taskTitle = nextTask;
+    }
+    if (body.employeeName !== undefined) {
+      const nextEmp = clampStr(body.employeeName, 80);
+      if (nextEmp) existing.employeeName = nextEmp;
+    }
+    if (body.date !== undefined) {
+      const nextDate = clampStr(body.date, 20);
+      if (nextDate) existing.date = nextDate;
+    }
+    if (body.hours !== undefined) existing.hours = clampNum(body.hours, 0.25, 24);
+    if (body.hourlyCostVnd !== undefined) existing.hourlyCostVnd = Math.round(clampNum(body.hourlyCostVnd, 0));
+    if (body.billable !== undefined) existing.billable = Boolean(body.billable);
+    if (body.billableRateVnd !== undefined) {
+      existing.billableRateVnd = existing.billable ? Math.round(clampNum(body.billableRateVnd, 0)) : 0;
+    }
+    saveState(state);
+    res.json({ ok: true, entry: existing, state });
+  });
+
+  app.delete('/api/erp/timesheets/:id', (req, res) => {
+    const session = deps.requireMemberSession(req, res);
+    if (!session) return;
+    const state = readState();
+    if (!enforceErpResourceCrud(req, res, session, state, 'attendance', 'delete', 'Xóa bản ghi giờ công / chấm công')) {
+      return;
+    }
+    const exists = state.timesheets.some((t) => t.id === req.params.id);
+    if (!exists) {
+      res.status(404).json({ error: 'Không tìm thấy bản ghi giờ công.' });
+      return;
+    }
+    state.timesheets = state.timesheets.filter((t) => t.id !== req.params.id);
+    saveState(state);
+    res.json({ ok: true, state });
   });
 
   app.post('/api/erp/budgets', (req, res) => {

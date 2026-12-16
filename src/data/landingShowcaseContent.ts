@@ -166,9 +166,9 @@ export const SUITE_DATA_EN: SuiteCopyConfig[] = [
     metricValue: '15 sec',
     metricLabel: 'Average checkout with stock deduction, receipt print & customer VietQR',
     highlights: [
-      'Camera barcode POS, counter exchanges/returns, deposits, shift closing, barcode/shipping labels, and a dual customer-facing VietQR screen.',
-      'Multi-branch & multi-warehouse control, two-way stock transfers, cycle counts, product bundles, FEFO expiry batches, and Serial/IMEI tracking.',
-      'Verified packing sessions with carrier handover slips, marketplace sync, supplier PO management, stockout forecasting, and slow-stock clearance.',
+      'Multi-branch, store & warehouse directory (Odoo-style stock routes), multi-channel product sync (ERP FMCG · POS F&B · POS Retail) & Excel template bulk import/export.',
+      '3-copy FMCG order printing with Barcode/QR slips, plus Stocktake scanning via USB/Bluetooth barcode guns and smartphone cameras.',
+      'Verified packing sessions with carrier handover slips, FEFO expiry batches, two-way transfers, supplier PO management, and slow-stock clearance.',
     ],
     modules: [
       {
@@ -286,9 +286,9 @@ export const SUITE_DATA_EN: SuiteCopyConfig[] = [
     metricValue: '360°',
     metricLabel: '8-point cross-audit · 4 live flowcharts · 90-day cashflow simulation',
     highlights: [
-      '360° Control Center & BI Charts: 8-point automated cross-reconciliation matrix (1-click Excel audit export), 90-day What-If revenue/margin simulator, AR/AP aging, and FEFO shelf-life analytics.',
-      '4 Interactive Live Flowcharts (O2C Order-to-Cash, P2P Procure-to-Pay, Multi-tier Approvals, Period Close): click any stage to inspect pending documents and department bottlenecks.',
-      'Custom 1–3 Tier Approval Builder with in-place Revision Loop, MRP/BOM manufacturing, QC inspection, Landed Cost allocation, Rebates, TT200 period close, and automated Risk Guardrails.',
+      'Odoo-inspired minimalist Home + App Store to install/toggle modules, full VI/EN bilingual ERP interface, and granular UI + API CRUD RBAC across products, branches, attendance & configs.',
+      '360° Control Center, 4 Interactive Live Flowcharts (O2C, P2P, Approvals, Period Close), 90-day What-If simulator, and Output/Input VAT Tax Settlement (Circular 80/2021 XML).',
+      'Custom 1–3 Tier Approval Builder with Revision Loop, MRP/BOM manufacturing, QC inspection, Landed Cost allocation, TT200 period close, and automated Risk Guardrails.',
     ],
     modules: [
       {

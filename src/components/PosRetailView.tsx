@@ -65,6 +65,8 @@ import { CameraBarcodeScannerModal } from './CameraBarcodeScannerModal';
 import { PosFnbChainProPanel } from './PosFnbChainProPanel';
 import { PosChainIntelligencePanel } from './PosChainIntelligencePanel';
 import { PosRetailEndlessAisleModal } from './PosRetailEndlessAisleModal';
+import type { ErpProductMaster, ErpStockLot } from '../types/erpTypes';
+import { normalizeProductSalesChannels } from '../utils/erpRbacPermissions';
 
 interface PosRetailViewProps {
   uid: string;
@@ -148,8 +150,55 @@ export const PosRetailView: React.FC<PosRetailViewProps> = ({
     }
   };
 
+  const [erpRetailProducts, setErpRetailProducts] = useState<ProductItem[]>([]);
+
+  const loadErpRetailCatalog = async () => {
+    try {
+      const res = await memberAuthFetch('/api/erp/state');
+      if (!res.ok) return;
+      const data = await res.json();
+      const catalog: ErpProductMaster[] = Array.isArray(data?.state?.productCatalog)
+        ? data.state.productCatalog
+        : [];
+      const lots: ErpStockLot[] = Array.isArray(data?.state?.stockLots) ? data.state.stockLots : [];
+      const stockBySku = new Map<string, number>();
+      for (const lot of lots) {
+        const key = String(lot.sku || '').toUpperCase();
+        if (!key) continue;
+        stockBySku.set(key, (stockBySku.get(key) || 0) + Math.max(0, Number(lot.qtyOnHand) || 0));
+      }
+      const synced: ProductItem[] = catalog
+        .filter((p) => p.active && normalizeProductSalesChannels(p).posRetail)
+        .map((p) => {
+          const skuKey = String(p.sku || '').toUpperCase();
+          const lotStock = stockBySku.get(skuKey);
+          return {
+            id: p.id,
+            sku: p.sku,
+            name: p.name,
+            category: p.catalogGroup || p.category || 'POS Retail',
+            unit: p.unit || 'cái',
+            costPrice: Number(p.standardCostVnd) || 0,
+            salePrice: Number(p.baseListPriceVnd) || 0,
+            stock: lotStock !== undefined ? lotStock : Math.max(Number(p.minStockQty) || 0, 20),
+            lowStockThreshold: Math.max(1, Number(p.minStockQty) || 5),
+            updatedAt: p.createdAt || new Date().toISOString(),
+          };
+        });
+      setErpRetailProducts(synced);
+    } catch {
+      // keep existing synced catalog
+    }
+  };
+
   useEffect(() => {
     void loadChainProState();
+    void loadErpRetailCatalog();
+    const onFocus = () => {
+      void loadErpRetailCatalog();
+    };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
   }, []);
 
   // Live Price Tier & Automatic Promotions state
@@ -285,16 +334,27 @@ export const PosRetailView: React.FC<PosRetailViewProps> = ({
     }
   }, [heldCarts]);
 
+  const mergedProducts = useMemo(() => {
+    const bySku = new Map<string, ProductItem>();
+    for (const p of products) {
+      bySku.set(p.sku.toUpperCase(), p);
+    }
+    for (const ep of erpRetailProducts) {
+      bySku.set(ep.sku.toUpperCase(), ep);
+    }
+    return Array.from(bySku.values());
+  }, [products, erpRetailProducts]);
+
   const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return products;
-    return products.filter(
+    if (!q) return mergedProducts;
+    return mergedProducts.filter(
       (p) =>
         p.name.toLowerCase().includes(q) ||
         p.sku.toLowerCase().includes(q) ||
         p.category.toLowerCase().includes(q)
     );
-  }, [products, search]);
+  }, [mergedProducts, search]);
 
   const subtotalVnd = useMemo(
     () => cart.reduce((sum, item) => sum + item.unitPrice * item.qty, 0),
@@ -542,7 +602,7 @@ export const PosRetailView: React.FC<PosRetailViewProps> = ({
     setPriceTier(nextTier);
     setCart((prev) =>
       prev.map((item) => {
-        const prod = products.find((p) => p.id === item.productId);
+        const prod = mergedProducts.find((p) => p.id === item.productId || p.sku === item.sku);
         return prod ? { ...item, unitPrice: getTierUnitPrice(prod, nextTier) } : item;
       })
     );
@@ -608,7 +668,7 @@ export const PosRetailView: React.FC<PosRetailViewProps> = ({
     if (!raw) return;
     if (handleParseWeightBarcode(raw)) return;
     const code = raw.toLowerCase();
-    const found = products.find(
+    const found = mergedProducts.find(
       (p) => p.sku.toLowerCase() === code || p.name.toLowerCase().includes(code)
     );
     if (!found) {
@@ -2002,16 +2062,17 @@ export const PosRetailView: React.FC<PosRetailViewProps> = ({
       <PosExchangeModal
         isOpen={exchangeModalOpen}
         onClose={() => setExchangeModalOpen(false)}
-        products={products}
+        products={mergedProducts}
         actorName={actorName}
         onRefreshProducts={() => {
           void onRefreshProducts();
+          void loadErpRetailCatalog();
         }}
       />
       <CameraBarcodeScannerModal
         open={cameraScannerOpen}
         onClose={() => setCameraScannerOpen(false)}
-        products={products}
+        products={mergedProducts}
         title="Quét mã vạch Camera thêm nhanh vào giỏ POS"
         subtitle="Hướng camera vào mã vạch sản phẩm hoặc mã QR SKU để thêm trực tiếp vào đơn bán hàng."
         onDetected={(code, matched) => {

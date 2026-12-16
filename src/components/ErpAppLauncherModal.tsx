@@ -44,6 +44,7 @@ import {
   Warehouse,
   Wrench,
   X,
+  Zap,
 } from 'lucide-react';
 import type { Language } from '../types';
 import type {
@@ -475,6 +476,15 @@ const LAUNCHER_CATEGORIES: LauncherCategory[] = [
         toggleKey: 'studio',
       },
       {
+        id: 'connect_upgrade',
+        label: 'Kết nối & Tự động hóa',
+        hint: 'HĐĐT, VietQR, GHN/GHTK, Auto-PO & Realtime',
+        icon: Zap,
+        iconColorClass: 'text-indigo-600 dark:text-indigo-400',
+        target: { tab: 'erp', erpSubModule: 'connect_upgrade' },
+        toggleKey: 'connect_upgrade',
+      },
+      {
         id: 'operations',
         label: 'Đội ngũ & OKR',
         hint: 'Lương, hoa hồng & KPI nhóm',
@@ -590,6 +600,7 @@ const ERP_MODULE_LABELS: Record<ErpSubModuleId, string> = {
   planning_referrals: 'Xếp ca & Giới thiệu Tuyển dụng',
   docs_sheets_esg: 'Tài liệu, Bảng tính & ESG',
   studio: 'NEXO Studio (No-Code)',
+  connect_upgrade: 'Kết nối HĐĐT, VietQR, Vận chuyển & Realtime',
   pos_restaurant: 'POS Nhà hàng / F&B',
   rental: 'Quản lý Cho thuê',
   fleet: 'Quản lý Đội xe',

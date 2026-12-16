@@ -28,6 +28,7 @@ import {
   UtensilsCrossed,
   Warehouse,
   Wrench,
+  Zap,
 } from 'lucide-react';
 import type React from 'react';
 import type { ErpSubModuleId, ErpSuiteState } from '../types/erpTypes';
@@ -257,6 +258,30 @@ export const ODOO_MODULE_SHOWCASE: Record<ErpSubModuleId, OdooModuleShowcaseSpec
       secondary: 'No-code cho quản trị viên',
       badgeCount: 0,
     }),
+  },
+  connect_upgrade: {
+    id: 'connect_upgrade',
+    title: 'Kết nối & Tự động hóa NEXO',
+    shortLabel: 'Kết nối & Hub',
+    tagline: 'HĐĐT thực tế, VietQR Webhook, GHN/GHTK/VTP, Auto-PO, KM FMCG, Realtime WS/Cloud & Mobile DMS/POD',
+    categoryLabel: 'Tích hợp & Mở rộng',
+    icon: Zap,
+    iconTileClass: 'bg-indigo-600 text-white shadow-indigo-600/20',
+    accentTextClass: 'text-indigo-700 dark:text-indigo-400',
+    previewKind: 'executive_cockpit',
+    highlights: ['HĐĐT, VietQR & Đơn vị vận chuyển', 'Realtime WS, PWA & Mobile POD'],
+    liveSummary: (s) => {
+      const shipments = (s?.carrierShipments || []).length;
+      const qrCount = (s?.vietQrEvents || []).length;
+      const pendingCod = (s?.carrierShipments || []).filter(
+        (c) => c.codAmountVnd > 0 && !c.codReconciled
+      ).length;
+      return {
+        primary: `${shipments} vận đơn · ${qrCount} VietQR`,
+        secondary: `${(s?.fmcgPromoCampaigns || []).length} CTKM FMCG & Auto-PO`,
+        badgeCount: pendingCod,
+      };
+    },
   },
   power_governance: {
     id: 'power_governance',
