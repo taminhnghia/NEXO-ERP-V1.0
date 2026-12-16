@@ -2673,6 +2673,8 @@ function KovaCRMWorkspace() {
 
             {activeTab === 'erp' && (
               <ErpSuiteWorkspaceView
+                lang={lang}
+                onChangeLang={handleSetLang}
                 activeSubModule={erpSubModule}
                 onSelectSubModule={(sub) => {
                   setErpStartOnRoleHome(false);
@@ -2905,6 +2907,8 @@ function KovaCRMWorkspace() {
         <Suspense fallback={null}>
           <ErpAppLauncherModal
             open={erpLauncherOpen}
+            lang={lang}
+            onChangeLang={handleSetLang}
             onClose={() => {
               setErpLauncherOpen(false);
               setErpLauncherManageMode(false);

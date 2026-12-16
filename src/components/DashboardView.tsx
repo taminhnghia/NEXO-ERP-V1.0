@@ -407,14 +407,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               setAppSearch(e.target.value);
               if (homeMode !== 'directory') setHomeMode('directory');
             }}
-            placeholder="Tìm ứng dụng nhanh..."
+            placeholder={lang === 'en' ? 'Quick search apps...' : 'Tìm ứng dụng nhanh...'}
             className="h-8.5 w-full rounded-lg border border-slate-200 bg-slate-50/80 pl-8 pr-7 text-xs text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
           />
           {appSearch && (
             <button
               type="button"
               onClick={() => setAppSearch('')}
-              aria-label="Xóa tìm kiếm"
+              aria-label={lang === 'en' ? 'Clear search' : 'Xóa tìm kiếm'}
               className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
             >
               <X className="h-3.5 w-3.5" />
@@ -428,7 +428,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <div className="flex items-center gap-1.5">
               <UserCircle2 className="h-4 w-4 text-slate-400 shrink-0 hidden sm:block" />
               <select
-                aria-label="Chuyển vai trò hiển thị"
+                aria-label={lang === 'en' ? 'Switch active role' : 'Chuyển vai trò hiển thị'}
                 value={currentRbac.roleId}
                 onChange={(e) => {
                   setActiveDemoRoleId(e.target.value || null);
@@ -456,7 +456,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               }`}
             >
               <Grid3x3 className="h-3.5 w-3.5" />
-              <span>Thư mục</span>
+              <span>{lang === 'en' ? 'Apps Grid' : 'Thư mục'}</span>
             </button>
             <button
               type="button"
@@ -468,7 +468,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               }`}
             >
               <BarChart3 className="h-3.5 w-3.5" />
-              <span>Báo cáo tổng quan</span>
+              <span>{lang === 'en' ? 'Overview Report' : 'Báo cáo tổng quan'}</span>
             </button>
           </div>
         </div>
@@ -484,6 +484,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           searchQuery={appSearch}
           onOpenAppStore={onOpenAppStore}
           onOpenSettings={onOpenSettings}
+          lang={lang}
         />
       )}
 

@@ -36,6 +36,8 @@ import {
   type EffectiveErpRbac,
 } from '../../utils/erpRbacContext';
 import { openEmployeeProfileModal } from '../../utils/erpEmployeeOrgChart';
+import type { Language } from '../../types';
+import { ERP_MODULE_EN } from '../../utils/erpI18n';
 
 interface ErpRoleHomeDashboardProps {
   rbac: EffectiveErpRbac;
@@ -47,13 +49,32 @@ interface ErpRoleHomeDashboardProps {
   searchQuery?: string;
   onOpenAppStore?: () => void;
   onOpenSettings?: () => void;
+  lang?: Language;
 }
 
-const fmtVndCompact = (n: number): string => {
-  if (!n || n <= 0) return 'Không duyệt tiền';
-  if (n >= 1_000_000_000) return `${(n / 1_000_000_000).toFixed(1)} tỷ đ`;
-  if (n >= 1_000_000) return `${Math.round(n / 1_000_000).toLocaleString('vi-VN')} tr đ`;
-  return `${Math.round(n).toLocaleString('vi-VN')} đ`;
+const fmtVndCompact = (n: number, isEn = false): string => {
+  if (!n || n <= 0) return isEn ? 'No approval limit' : 'Không duyệt tiền';
+  if (n >= 1_000_000_000) return `${(n / 1_000_000_000).toFixed(1)} ${isEn ? 'B VND' : 'tỷ đ'}`;
+  if (n >= 1_000_000) return `${Math.round(n / 1_000_000).toLocaleString(isEn ? 'en-US' : 'vi-VN')} ${isEn ? 'M VND' : 'tr đ'}`;
+  return `${Math.round(n).toLocaleString(isEn ? 'en-US' : 'vi-VN')} ${isEn ? 'VND' : 'đ'}`;
+};
+
+const getLocalizedSpecText = (mod: OdooModuleShowcaseSpec, isEn: boolean) => {
+  if (!isEn) {
+    return {
+      title: mod.title,
+      shortLabel: mod.shortLabel,
+      tagline: mod.tagline,
+      categoryLabel: mod.categoryLabel,
+    };
+  }
+  const en = ERP_MODULE_EN[mod.id];
+  return {
+    title: en?.label || mod.title,
+    shortLabel: en?.shortLabel || mod.shortLabel,
+    tagline: en?.subtitle || mod.tagline,
+    categoryLabel: en?.categoryLabel || mod.categoryLabel,
+  };
 };
 
 const KPI_TONE_CLASS: Record<string, string> = {
@@ -384,7 +405,10 @@ export const ErpRoleHomeDashboard: React.FC<ErpRoleHomeDashboardProps> = ({
   searchQuery: controlledSearchQuery,
   onOpenAppStore,
   onOpenSettings,
+  lang = 'vi',
 }) => {
+  const isEn = lang === 'en';
+  const tr = (vi: string, en: string) => (isEn ? en : vi);
   const [innerViewMode, setInnerViewMode] = useState<'showcase' | 'icons'>('showcase');
   const [innerSearchQuery, setInnerSearchQuery] = useState('');
   const [selectedDeptFilter, setSelectedDeptFilter] = useState<CompanyDepartmentId | 'all'>('all');
@@ -451,13 +475,19 @@ export const ErpRoleHomeDashboard: React.FC<ErpRoleHomeDashboardProps> = ({
   const filterSpecs = (list: OdooModuleShowcaseSpec[]) => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return list;
-    return list.filter(
-      (m) =>
+    return list.filter((m) => {
+      const en = ERP_MODULE_EN[m.id];
+      return (
         m.title.toLowerCase().includes(q) ||
         m.shortLabel.toLowerCase().includes(q) ||
         m.tagline.toLowerCase().includes(q) ||
-        m.categoryLabel.toLowerCase().includes(q)
-    );
+        m.categoryLabel.toLowerCase().includes(q) ||
+        Boolean(en?.label.toLowerCase().includes(q)) ||
+        Boolean(en?.shortLabel.toLowerCase().includes(q)) ||
+        Boolean(en?.subtitle.toLowerCase().includes(q)) ||
+        Boolean(en?.categoryLabel.toLowerCase().includes(q))
+      );
+    });
   };
 
   const filteredCore = useMemo(() => filterSpecs(roleCoreSpecs), [roleCoreSpecs, searchQuery]);
@@ -476,21 +506,21 @@ export const ErpRoleHomeDashboard: React.FC<ErpRoleHomeDashboardProps> = ({
   const displayName = accountSpec?.fullName || rbac.roleName;
 
   const permissionItems = [
-    { label: 'Xem Giá vốn & Biên LN', ok: rbac.canViewCostAndMargin },
-    { label: 'Phê duyệt Đơn hàng', ok: rbac.canApproveOrders },
-    { label: 'Khóa / Mở sổ Kỳ KT', ok: rbac.canClosePeriod },
-    { label: 'Xuất dữ liệu Excel', ok: rbac.canExportExcel },
-    { label: 'Quản lý Bảng giá', ok: rbac.canManagePricing },
-    { label: 'Thu hồi Lô hàng FEFO', ok: rbac.canRecallLots },
-    { label: 'Vượt trần Guardrail', ok: rbac.canOverrideGuardrail },
-    { label: 'Phát hành HĐĐT VAT', ok: rbac.canIssueVatInvoice },
+    { label: tr('Xem Giá vốn & Biên LN', 'View Cost & Margin'), ok: rbac.canViewCostAndMargin },
+    { label: tr('Phê duyệt Đơn hàng', 'Approve Orders'), ok: rbac.canApproveOrders },
+    { label: tr('Khóa / Mở sổ Kỳ KT', 'Lock / Reopen Period'), ok: rbac.canClosePeriod },
+    { label: tr('Xuất dữ liệu Excel', 'Export Excel Data'), ok: rbac.canExportExcel },
+    { label: tr('Quản lý Bảng giá', 'Manage Price Lists'), ok: rbac.canManagePricing },
+    { label: tr('Thu hồi Lô hàng FEFO', 'FEFO Lot Recall'), ok: rbac.canRecallLots },
+    { label: tr('Vượt trần Guardrail', 'Guardrail Override'), ok: rbac.canOverrideGuardrail },
+    { label: tr('Phát hành HĐĐT VAT', 'Issue VAT e-Invoice'), ok: rbac.canIssueVatInvoice },
   ];
 
   const qLower = searchQuery.trim().toLowerCase();
   const showAppsTile =
-    !qLower || 'ứng dụng app store kho phân hệ cài đặt'.includes(qLower) || 'ung dung'.includes(qLower);
+    !qLower || 'ứng dụng apps app store kho phân hệ cài đặt modules'.includes(qLower) || 'ung dung'.includes(qLower);
   const showSettingsTile =
-    !qLower || 'cài đặt cai dat phân quyền rbac hệ thống settings'.includes(qLower);
+    !qLower || 'cài đặt cai dat phân quyền rbac hệ thống settings config'.includes(qLower);
 
   // =====================================================================
   // MINIMALIST ODOO HOME GRID ("Thư mục" — 6-col square white icon tiles)
@@ -502,11 +532,12 @@ export const ErpRoleHomeDashboard: React.FC<ErpRoleHomeDashboardProps> = ({
           {filteredAllowed.map((mod) => {
             const Icon = mod.icon;
             const live = mod.liveSummary(state, rbac);
+            const loc = getLocalizedSpecText(mod, isEn);
             return (
               <button
                 key={mod.id}
                 type="button"
-                title={`${mod.title} — ${mod.tagline}`}
+                title={`${loc.title} — ${loc.tagline}`}
                 onClick={() => onOpenModule(mod.id)}
                 className="group flex flex-col items-center text-center focus:outline-none cursor-pointer"
               >
@@ -519,7 +550,7 @@ export const ErpRoleHomeDashboard: React.FC<ErpRoleHomeDashboardProps> = ({
                   )}
                 </div>
                 <span className="mt-2.5 max-w-[116px] text-[13px] font-medium text-slate-800 transition-colors group-hover:text-indigo-700 dark:text-slate-200 dark:group-hover:text-indigo-400 line-clamp-1">
-                  {mod.shortLabel}
+                  {loc.shortLabel}
                 </span>
               </button>
             );
@@ -529,7 +560,7 @@ export const ErpRoleHomeDashboard: React.FC<ErpRoleHomeDashboardProps> = ({
           {showAppsTile && onOpenAppStore && (
             <button
               type="button"
-              title="Kho Ứng dụng — Cài đặt & bật/tắt phân hệ"
+              title={tr('Kho Ứng dụng — Cài đặt & bật/tắt phân hệ', 'App Store — Install & toggle ERP modules')}
               onClick={onOpenAppStore}
               className="group flex flex-col items-center text-center focus:outline-none cursor-pointer"
             >
@@ -537,7 +568,7 @@ export const ErpRoleHomeDashboard: React.FC<ErpRoleHomeDashboardProps> = ({
                 <Blocks className="h-8 w-8 sm:h-9 sm:w-9 text-violet-600 dark:text-violet-400" />
               </div>
               <span className="mt-2.5 max-w-[116px] text-[13px] font-medium text-slate-800 transition-colors group-hover:text-violet-700 dark:text-slate-200 dark:group-hover:text-violet-400 line-clamp-1">
-                Ứng dụng
+                {tr('Ứng dụng', 'Apps')}
               </span>
             </button>
           )}
@@ -546,7 +577,7 @@ export const ErpRoleHomeDashboard: React.FC<ErpRoleHomeDashboardProps> = ({
           {showSettingsTile && (
             <button
               type="button"
-              title="Cài đặt hệ thống & Ma trận phân quyền RBAC"
+              title={tr('Cài đặt hệ thống & Ma trận phân quyền RBAC', 'System Settings & RBAC Matrix')}
               onClick={() => (onOpenSettings ? onOpenSettings() : onOpenModule('enterprise_suite'))}
               className="group flex flex-col items-center text-center focus:outline-none cursor-pointer"
             >
@@ -554,7 +585,7 @@ export const ErpRoleHomeDashboard: React.FC<ErpRoleHomeDashboardProps> = ({
                 <Settings className="h-8 w-8 sm:h-9 sm:w-9 text-slate-700 dark:text-slate-300" />
               </div>
               <span className="mt-2.5 max-w-[116px] text-[13px] font-medium text-slate-800 transition-colors group-hover:text-slate-950 dark:text-slate-200 dark:group-hover:text-white line-clamp-1">
-                Cài đặt
+                {tr('Cài đặt', 'Settings')}
               </span>
             </button>
           )}
@@ -562,7 +593,9 @@ export const ErpRoleHomeDashboard: React.FC<ErpRoleHomeDashboardProps> = ({
 
         {filteredAllowed.length === 0 && !showAppsTile && !showSettingsTile && (
           <div className="py-16 text-center text-xs text-slate-500 dark:text-slate-400">
-            Không tìm thấy ứng dụng nào khớp từ khóa &ldquo;{searchQuery}&rdquo;.
+            {isEn
+              ? `No apps found matching "${searchQuery}".`
+              : `Không tìm thấy ứng dụng nào khớp từ khóa "${searchQuery}".`}
           </div>
         )}
       </div>
@@ -601,19 +634,19 @@ export const ErpRoleHomeDashboard: React.FC<ErpRoleHomeDashboardProps> = ({
                 <span aria-hidden="true">·</span>
                 <span>{rbac.departmentName}</span>
                 <span aria-hidden="true">·</span>
-                <span>Phạm vi: {rbac.allowedBranchScope}</span>
+                <span>{tr('Phạm vi:', 'Scope:')} {rbac.allowedBranchScope}</span>
                 {rbac.isDemoImpersonating && (
                   <>
                     <span aria-hidden="true">·</span>
                     <span className="font-semibold text-amber-700 dark:text-amber-400">
-                      Đang xem góc nhìn Demo
+                      {tr('Đang xem góc nhìn Demo', 'Viewing Demo Role')}
                     </span>
                   </>
                 )}
               </div>
 
               <h2 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-white text-balance">
-                Xin chào,{' '}
+                {tr('Xin chào,', 'Welcome,')}{' '}
                 <button
                   type="button"
                   onClick={() =>
@@ -639,7 +672,7 @@ export const ErpRoleHomeDashboard: React.FC<ErpRoleHomeDashboardProps> = ({
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-0.5 text-xs text-slate-500 dark:text-slate-400">
                 {accountSpec?.reportsTo && (
                   <span>
-                    Báo cáo trực tiếp:{' '}
+                    {tr('Báo cáo trực tiếp:', 'Reports to:')}{' '}
                     <button
                       type="button"
                       onClick={() => openEmployeeProfileModal({ name: accountSpec.reportsTo })}
@@ -651,11 +684,14 @@ export const ErpRoleHomeDashboard: React.FC<ErpRoleHomeDashboardProps> = ({
                 )}
                 <span aria-hidden="true">·</span>
                 <span className="font-mono tabular-nums">
-                  Hạn mức duyệt: <strong className="text-slate-800 dark:text-slate-200">{fmtVndCompact(rbac.approvalLimitVnd)}</strong>
+                  {tr('Hạn mức duyệt:', 'Approval limit:')}{' '}
+                  <strong className="text-slate-800 dark:text-slate-200">
+                    {fmtVndCompact(rbac.approvalLimitVnd, isEn)}
+                  </strong>
                 </span>
                 <span aria-hidden="true">·</span>
                 <span>
-                  Giá vốn:{' '}
+                  {tr('Giá vốn:', 'Cost & Margin:')}{' '}
                   <strong
                     className={
                       rbac.canViewCostAndMargin
@@ -663,7 +699,9 @@ export const ErpRoleHomeDashboard: React.FC<ErpRoleHomeDashboardProps> = ({
                         : 'text-amber-700 dark:text-amber-400'
                     }
                   >
-                    {rbac.canViewCostAndMargin ? 'Được xem' : 'Đang ẩn bảo mật'}
+                    {rbac.canViewCostAndMargin
+                      ? tr('Được xem', 'Visible')
+                      : tr('Đang ẩn bảo mật', 'Hidden (RBAC)')}
                   </strong>
                 </span>
               </div>
@@ -684,7 +722,7 @@ export const ErpRoleHomeDashboard: React.FC<ErpRoleHomeDashboardProps> = ({
               className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 whitespace-nowrap cursor-pointer dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
             >
               <Network className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
-              Hồ sơ &amp; Sơ đồ cấp trên/dưới
+              {tr('Hồ sơ & Sơ đồ cấp trên/dưới', 'Profile & Org Chart')}
             </button>
             {rbac.isDemoImpersonating && (
               <button
@@ -692,7 +730,7 @@ export const ErpRoleHomeDashboard: React.FC<ErpRoleHomeDashboardProps> = ({
                 onClick={() => setActiveDemoRoleId(null)}
                 className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 text-xs font-semibold text-white hover:bg-slate-800 whitespace-nowrap cursor-pointer dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white"
               >
-                Về tài khoản gốc
+                {tr('Về tài khoản gốc', 'Back to original account')}
               </button>
             )}
           </div>
@@ -704,7 +742,7 @@ export const ErpRoleHomeDashboard: React.FC<ErpRoleHomeDashboardProps> = ({
             <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
               <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
                 <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 whitespace-nowrap shrink-0 mr-1">
-                  Đổi góc nhìn 34 vai trò:
+                  {tr('Đổi góc nhìn 34 vai trò:', 'Switch 34-role view:')}
                 </span>
                 <button
                   type="button"
@@ -715,7 +753,7 @@ export const ErpRoleHomeDashboard: React.FC<ErpRoleHomeDashboardProps> = ({
                       : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'
                   }`}
                 >
-                  Tất cả (34)
+                  {tr('Tất cả (34)', 'All (34)')}
                 </button>
                 {COMPANY_DEPARTMENTS.map((dept) => (
                   <button
@@ -736,7 +774,7 @@ export const ErpRoleHomeDashboard: React.FC<ErpRoleHomeDashboardProps> = ({
               <div className="flex items-center gap-2 shrink-0">
                 <UserCircle2 className="h-4 w-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
                 <select
-                  aria-label="Chọn vai trò nhân sự để xem Bàn làm việc riêng"
+                  aria-label={tr('Chọn vai trò nhân sự để xem Bàn làm việc riêng', 'Select employee role to preview workspace')}
                   value={rbac.roleId}
                   onChange={(e) => setActiveDemoRoleId(e.target.value || null)}
                   className="h-8.5 max-w-[320px] rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs font-semibold text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
@@ -800,10 +838,12 @@ export const ErpRoleHomeDashboard: React.FC<ErpRoleHomeDashboardProps> = ({
         <div className="flex flex-col gap-3 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between dark:border-slate-800">
           <div>
             <h3 className="text-base font-bold text-slate-900 dark:text-white">
-              Màn hình &amp; Ứng dụng được cấp quyền cho {rbac.roleName}
+              {tr('Màn hình & Ứng dụng được cấp quyền cho', 'Authorized Screens & Apps for')} {rbac.roleName}
             </h3>
             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-              {allowedSpecs.length} phân hệ đang mở · {lockedSpecs.length} phân hệ ẩn theo phân quyền · Bấm trực tiếp vào bất kỳ màn hình nào để làm việc ngay
+              {isEn
+                ? `${allowedSpecs.length} active modules · ${lockedSpecs.length} hidden by RBAC · Click any screen to start working`
+                : `${allowedSpecs.length} phân hệ đang mở · ${lockedSpecs.length} phân hệ ẩn theo phân quyền · Bấm trực tiếp vào bất kỳ màn hình nào để làm việc ngay`}
             </p>
           </div>
 
@@ -814,7 +854,7 @@ export const ErpRoleHomeDashboard: React.FC<ErpRoleHomeDashboardProps> = ({
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Tìm màn hình..."
+                placeholder={tr('Tìm màn hình...', 'Search screens...')}
                 className="h-8.5 w-44 rounded-lg border border-slate-200 bg-slate-50 pl-8 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
               />
             </div>
@@ -830,7 +870,7 @@ export const ErpRoleHomeDashboard: React.FC<ErpRoleHomeDashboardProps> = ({
                 }`}
               >
                 <LayoutGrid className="h-3.5 w-3.5" />
-                Showcase màn hình
+                {tr('Showcase màn hình', 'Screen Showcase')}
               </button>
               <button
                 type="button"
@@ -842,7 +882,7 @@ export const ErpRoleHomeDashboard: React.FC<ErpRoleHomeDashboardProps> = ({
                 }`}
               >
                 <Grid3x3 className="h-3.5 w-3.5" />
-                Lưới Biểu tượng
+                {tr('Lưới Biểu tượng', 'Icon Grid')}
               </button>
             </div>
           </div>
@@ -853,10 +893,10 @@ export const ErpRoleHomeDashboard: React.FC<ErpRoleHomeDashboardProps> = ({
           <div className="mt-4">
             <div className="mb-2.5 flex items-center justify-between gap-2">
               <div className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                Phân hệ Nghiệp vụ theo Vai trò ({filteredCore.length})
+                {tr('Phân hệ Nghiệp vụ theo Vai trò', 'Role Operational Modules')} ({filteredCore.length})
               </div>
               <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                Cấp theo chức danh &amp; phòng ban
+                {tr('Cấp theo chức danh & phòng ban', 'Assigned by role & department')}
               </span>
             </div>
 
@@ -865,6 +905,7 @@ export const ErpRoleHomeDashboard: React.FC<ErpRoleHomeDashboardProps> = ({
                 {filteredCore.map((mod) => {
                   const Icon = mod.icon;
                   const live = mod.liveSummary(state, rbac);
+                  const loc = getLocalizedSpecText(mod, isEn);
                   return (
                     <button
                       key={mod.id}
@@ -887,10 +928,10 @@ export const ErpRoleHomeDashboard: React.FC<ErpRoleHomeDashboardProps> = ({
                           </div>
                           <div className="min-w-0 flex-1">
                             <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                              {mod.categoryLabel}
+                              {loc.categoryLabel}
                             </div>
                             <h4 className="text-sm font-bold text-slate-900 group-hover:text-indigo-700 dark:text-white dark:group-hover:text-indigo-400 truncate">
-                              {mod.title}
+                              {loc.title}
                             </h4>
                             <div
                               className={`mt-0.5 font-mono text-xs font-semibold tabular-nums ${mod.accentTextClass}`}
@@ -900,13 +941,13 @@ export const ErpRoleHomeDashboard: React.FC<ErpRoleHomeDashboardProps> = ({
                           </div>
                         </div>
                         <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400 line-clamp-2">
-                          {mod.tagline}
+                          {loc.tagline}
                         </p>
                       </div>
                       <div className="mt-3.5 flex items-center justify-between gap-2 border-t border-slate-100 pt-2.5 text-[11px] text-slate-500 dark:border-slate-800 dark:text-slate-400">
                         <span className="truncate">{live.secondary}</span>
                         <span className="inline-flex items-center gap-1 font-semibold text-indigo-700 dark:text-indigo-400 whitespace-nowrap shrink-0">
-                          Mở màn hình
+                          {tr('Mở màn hình', 'Open')}
                           <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
                         </span>
                       </div>
@@ -919,6 +960,7 @@ export const ErpRoleHomeDashboard: React.FC<ErpRoleHomeDashboardProps> = ({
                 {filteredCore.map((mod) => {
                   const Icon = mod.icon;
                   const live = mod.liveSummary(state, rbac);
+                  const loc = getLocalizedSpecText(mod, isEn);
                   return (
                     <button
                       key={mod.id}
@@ -937,7 +979,7 @@ export const ErpRoleHomeDashboard: React.FC<ErpRoleHomeDashboardProps> = ({
                         )}
                       </div>
                       <span className="mt-2.5 text-xs font-bold text-slate-900 group-hover:text-indigo-700 dark:text-slate-100 dark:group-hover:text-indigo-400 line-clamp-1">
-                        {mod.shortLabel}
+                        {loc.shortLabel}
                       </span>
                       <span className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 line-clamp-1 font-mono tabular-nums">
                         {live.primary}
@@ -956,10 +998,15 @@ export const ErpRoleHomeDashboard: React.FC<ErpRoleHomeDashboardProps> = ({
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h4 className="text-xs font-bold text-slate-900 dark:text-white">
-                  Tiện ích Chung Toàn Công ty ({filteredUniversal.length} phân hệ mọi nhân sự đều có)
+                  {isEn
+                    ? `Company-Wide Everyday Apps (${filteredUniversal.length} modules for all staff)`
+                    : `Tiện ích Chung Toàn Công ty (${filteredUniversal.length} phân hệ mọi nhân sự đều có)`}
                 </h4>
                 <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                  Ngày nghỉ phép, Thảo luận, Phê duyệt, Ký tên điện tử, Kiến thức &amp; Học tập, Sự kiện &amp; Khảo sát, Tài liệu, Ca làm &amp; Chấm công
+                  {tr(
+                    'Ngày nghỉ phép, Thảo luận, Phê duyệt, Ký tên điện tử, Kiến thức & Học tập, Sự kiện & Khảo sát, Tài liệu, Ca làm & Chấm công',
+                    'Leave requests, Discuss, Approvals, e-Sign, Knowledge & LMS, Events & Surveys, Documents, Shifts & Timesheets'
+                  )}
                 </p>
               </div>
             </div>
@@ -969,6 +1016,7 @@ export const ErpRoleHomeDashboard: React.FC<ErpRoleHomeDashboardProps> = ({
                 {filteredUniversal.map((mod) => {
                   const Icon = mod.icon;
                   const live = mod.liveSummary(state, rbac);
+                  const loc = getLocalizedSpecText(mod, isEn);
                   return (
                     <button
                       key={mod.id}
@@ -991,10 +1039,10 @@ export const ErpRoleHomeDashboard: React.FC<ErpRoleHomeDashboardProps> = ({
                           </div>
                           <div className="min-w-0 flex-1">
                             <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                              {mod.categoryLabel}
+                              {loc.categoryLabel}
                             </div>
                             <h4 className="text-sm font-bold text-slate-900 group-hover:text-indigo-700 dark:text-white dark:group-hover:text-indigo-400 truncate">
-                              {mod.title}
+                              {loc.title}
                             </h4>
                             <div
                               className={`mt-0.5 font-mono text-xs font-semibold tabular-nums ${mod.accentTextClass}`}
@@ -1004,13 +1052,13 @@ export const ErpRoleHomeDashboard: React.FC<ErpRoleHomeDashboardProps> = ({
                           </div>
                         </div>
                         <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400 line-clamp-2">
-                          {mod.tagline}
+                          {loc.tagline}
                         </p>
                       </div>
                       <div className="mt-3.5 flex items-center justify-between gap-2 border-t border-slate-200/70 pt-2.5 text-[11px] text-slate-500 dark:border-slate-800 dark:text-slate-400">
                         <span className="truncate">{live.secondary}</span>
                         <span className="inline-flex items-center gap-1 font-semibold text-indigo-700 dark:text-indigo-400 whitespace-nowrap shrink-0">
-                          Mở màn hình
+                          {tr('Mở màn hình', 'Open')}
                           <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
                         </span>
                       </div>
@@ -1023,6 +1071,7 @@ export const ErpRoleHomeDashboard: React.FC<ErpRoleHomeDashboardProps> = ({
                 {filteredUniversal.map((mod) => {
                   const Icon = mod.icon;
                   const live = mod.liveSummary(state, rbac);
+                  const loc = getLocalizedSpecText(mod, isEn);
                   return (
                     <button
                       key={mod.id}
@@ -1041,7 +1090,7 @@ export const ErpRoleHomeDashboard: React.FC<ErpRoleHomeDashboardProps> = ({
                         )}
                       </div>
                       <span className="mt-2.5 text-xs font-bold text-slate-900 group-hover:text-indigo-700 dark:text-slate-100 dark:group-hover:text-indigo-400 line-clamp-1">
-                        {mod.shortLabel}
+                        {loc.shortLabel}
                       </span>
                       <span className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 line-clamp-1 font-mono tabular-nums">
                         {live.primary}
@@ -1056,7 +1105,9 @@ export const ErpRoleHomeDashboard: React.FC<ErpRoleHomeDashboardProps> = ({
 
         {filteredAllowed.length === 0 && (
           <div className="py-10 text-center text-xs text-slate-500 dark:text-slate-400">
-            Không tìm thấy màn hình nào khớp từ khóa &ldquo;{searchQuery}&rdquo; trong phạm vi phân quyền của vai trò này.
+            {isEn
+              ? `No screens found matching "${searchQuery}" within this role's permissions.`
+              : `Không tìm thấy màn hình nào khớp từ khóa "${searchQuery}" trong phạm vi phân quyền của vai trò này.`}
           </div>
         )}
 
@@ -1070,7 +1121,9 @@ export const ErpRoleHomeDashboard: React.FC<ErpRoleHomeDashboardProps> = ({
             >
               <Lock className="h-3.5 w-3.5" />
               <span>
-                {showLockedModules ? 'Ẩn' : 'Xem'} {lockedSpecs.length} phân hệ ngoài phạm vi phân quyền của {rbac.roleName}
+                {isEn
+                  ? `${showLockedModules ? 'Hide' : 'Show'} ${lockedSpecs.length} modules outside ${rbac.roleName}'s scope`
+                  : `${showLockedModules ? 'Ẩn' : 'Xem'} ${lockedSpecs.length} phân hệ ngoài phạm vi phân quyền của ${rbac.roleName}`}
               </span>
               {showLockedModules ? (
                 <ChevronUp className="h-3.5 w-3.5" />
@@ -1083,6 +1136,7 @@ export const ErpRoleHomeDashboard: React.FC<ErpRoleHomeDashboardProps> = ({
               <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
                 {lockedSpecs.map((mod) => {
                   const Icon = mod.icon;
+                  const loc = getLocalizedSpecText(mod, isEn);
                   return (
                     <div
                       key={mod.id}
@@ -1090,7 +1144,7 @@ export const ErpRoleHomeDashboard: React.FC<ErpRoleHomeDashboardProps> = ({
                     >
                       <Icon className="h-3.5 w-3.5 shrink-0 text-slate-400" />
                       <span className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                        {mod.shortLabel}
+                        {loc.shortLabel}
                       </span>
                       <Lock className="ml-auto h-3 w-3 shrink-0 text-slate-400" />
                     </div>
@@ -1110,10 +1164,13 @@ export const ErpRoleHomeDashboard: React.FC<ErpRoleHomeDashboardProps> = ({
         <div className="rounded-xl border border-slate-200 bg-white p-5 lg:col-span-7 dark:border-slate-800 dark:bg-slate-900">
           <div className="border-b border-slate-100 pb-3 dark:border-slate-800">
             <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-              Tác vụ trọng tâm hôm nay — {rbac.roleName}
+              {tr('Tác vụ trọng tâm hôm nay', "Today's Focus Queue")} — {rbac.roleName}
             </h3>
             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              Danh sách công việc ưu tiên tổng hợp trực tiếp từ dữ liệu vận hành theo đúng phòng ban
+              {tr(
+                'Danh sách công việc ưu tiên tổng hợp trực tiếp từ dữ liệu vận hành theo đúng phòng ban',
+                'Priority actions aggregated live from departmental operational data'
+              )}
             </p>
           </div>
 
@@ -1132,7 +1189,7 @@ export const ErpRoleHomeDashboard: React.FC<ErpRoleHomeDashboardProps> = ({
                       </span>
                       {task.urgent && (
                         <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-400">
-                          · Cần xử lý
+                          · {tr('Cần xử lý', 'Action Needed')}
                         </span>
                       )}
                     </div>
@@ -1162,10 +1219,10 @@ export const ErpRoleHomeDashboard: React.FC<ErpRoleHomeDashboardProps> = ({
           <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
             <div>
               <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                Quyền hạn Thực thi (RBAC)
+                {tr('Quyền hạn Thực thi (RBAC)', 'Active Permissions (RBAC)')}
               </h3>
               <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                Áp dụng tức thì cho phiên đăng nhập hiện tại
+                {tr('Áp dụng tức thì cho phiên đăng nhập hiện tại', 'Enforced in real time for your active session')}
               </p>
             </div>
             <ShieldCheck className="h-4.5 w-4.5 text-indigo-600 dark:text-indigo-400" />
@@ -1190,12 +1247,12 @@ export const ErpRoleHomeDashboard: React.FC<ErpRoleHomeDashboardProps> = ({
                   {perm.ok ? (
                     <>
                       <CheckCircle2 className="h-3.5 w-3.5" />
-                      Được cấp
+                      {tr('Được cấp', 'Granted')}
                     </>
                   ) : (
                     <>
                       <Lock className="h-3 w-3" />
-                      Khóa
+                      {tr('Khóa', 'Locked')}
                     </>
                   )}
                 </span>
@@ -1220,6 +1277,7 @@ interface DashboardOdooRoleStripProps {
   searchQuery?: string;
   onOpenAppStore?: () => void;
   onOpenSettings?: () => void;
+  lang?: Language;
 }
 
 export const DashboardOdooRoleStrip: React.FC<DashboardOdooRoleStripProps> = ({
@@ -1230,7 +1288,10 @@ export const DashboardOdooRoleStrip: React.FC<DashboardOdooRoleStripProps> = ({
   searchQuery = '',
   onOpenAppStore,
   onOpenSettings,
+  lang = 'vi',
 }) => {
+  const isEn = lang === 'en';
+  const tr = (vi: string, en: string) => (isEn ? en : vi);
   const [roleTick, setRoleTick] = useState(0);
 
   React.useEffect(() => {
@@ -1266,31 +1327,37 @@ export const DashboardOdooRoleStrip: React.FC<DashboardOdooRoleStripProps> = ({
 
     const q = searchQuery.trim().toLowerCase();
     if (!q) return list;
-    return list.filter(
-      (m) =>
+    return list.filter((m) => {
+      const en = ERP_MODULE_EN[m.id];
+      return (
         m.shortLabel.toLowerCase().includes(q) ||
         m.title.toLowerCase().includes(q) ||
         m.tagline.toLowerCase().includes(q) ||
-        m.categoryLabel.toLowerCase().includes(q)
-    );
+        m.categoryLabel.toLowerCase().includes(q) ||
+        Boolean(en?.label.toLowerCase().includes(q)) ||
+        Boolean(en?.shortLabel.toLowerCase().includes(q)) ||
+        Boolean(en?.subtitle.toLowerCase().includes(q))
+      );
+    });
   }, [effectiveRbac, disabledSet, searchQuery]);
 
   const qLower = searchQuery.trim().toLowerCase();
   const showAppsTile =
-    !qLower || 'ứng dụng app store kho phân hệ cài đặt'.includes(qLower) || 'ung dung'.includes(qLower);
+    !qLower || 'ứng dụng apps app store kho phân hệ cài đặt modules'.includes(qLower) || 'ung dung'.includes(qLower);
   const showSettingsTile =
-    !qLower || 'cài đặt cai dat phân quyền rbac hệ thống settings'.includes(qLower);
+    !qLower || 'cài đặt cai dat phân quyền rbac hệ thống settings config'.includes(qLower);
 
   return (
     <section className="mx-auto w-full max-w-5xl py-3 sm:py-6">
       <div className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 sm:gap-x-6 sm:gap-y-7 md:grid-cols-4 lg:grid-cols-6">
         {allModules.map((mod) => {
           const Icon = mod.icon;
+          const loc = getLocalizedSpecText(mod, isEn);
           return (
             <button
               key={mod.id}
               type="button"
-              title={`${mod.title} — ${mod.tagline}`}
+              title={`${loc.title} — ${loc.tagline}`}
               onClick={() => onLaunchErpModule(mod.id)}
               className="group flex flex-col items-center text-center focus:outline-none cursor-pointer"
             >
@@ -1298,7 +1365,7 @@ export const DashboardOdooRoleStrip: React.FC<DashboardOdooRoleStripProps> = ({
                 <Icon className={`h-8 w-8 sm:h-9 sm:w-9 ${mod.accentTextClass}`} />
               </div>
               <span className="mt-2.5 max-w-[116px] text-[13px] font-medium text-slate-800 transition-colors group-hover:text-indigo-700 dark:text-slate-200 dark:group-hover:text-indigo-400 line-clamp-1">
-                {mod.shortLabel}
+                {loc.shortLabel}
               </span>
             </button>
           );
@@ -1308,7 +1375,7 @@ export const DashboardOdooRoleStrip: React.FC<DashboardOdooRoleStripProps> = ({
         {showAppsTile && (
           <button
             type="button"
-            title="Kho Ứng dụng — Cài đặt & bật/tắt phân hệ"
+            title={tr('Kho Ứng dụng — Cài đặt & bật/tắt phân hệ', 'App Store — Install & toggle ERP modules')}
             onClick={() => (onOpenAppStore ? onOpenAppStore() : onOpenFullRoleDashboard())}
             className="group flex flex-col items-center text-center focus:outline-none cursor-pointer"
           >
@@ -1316,7 +1383,7 @@ export const DashboardOdooRoleStrip: React.FC<DashboardOdooRoleStripProps> = ({
               <Blocks className="h-8 w-8 sm:h-9 sm:w-9 text-violet-600 dark:text-violet-400" />
             </div>
             <span className="mt-2.5 max-w-[116px] text-[13px] font-medium text-slate-800 transition-colors group-hover:text-violet-700 dark:text-slate-200 dark:group-hover:text-violet-400 line-clamp-1">
-              Ứng dụng
+              {tr('Ứng dụng', 'Apps')}
             </span>
           </button>
         )}
@@ -1325,7 +1392,7 @@ export const DashboardOdooRoleStrip: React.FC<DashboardOdooRoleStripProps> = ({
         {showSettingsTile && (
           <button
             type="button"
-            title="Cài đặt hệ thống & Phân quyền RBAC"
+            title={tr('Cài đặt hệ thống & Phân quyền RBAC', 'System Settings & RBAC Matrix')}
             onClick={() => (onOpenSettings ? onOpenSettings() : onLaunchErpModule('enterprise_suite'))}
             className="group flex flex-col items-center text-center focus:outline-none cursor-pointer"
           >
@@ -1333,7 +1400,7 @@ export const DashboardOdooRoleStrip: React.FC<DashboardOdooRoleStripProps> = ({
               <Settings className="h-8 w-8 sm:h-9 sm:w-9 text-slate-700 dark:text-slate-300" />
             </div>
             <span className="mt-2.5 max-w-[116px] text-[13px] font-medium text-slate-800 transition-colors group-hover:text-slate-950 dark:text-slate-200 dark:group-hover:text-white line-clamp-1">
-              Cài đặt
+              {tr('Cài đặt', 'Settings')}
             </span>
           </button>
         )}
@@ -1341,7 +1408,9 @@ export const DashboardOdooRoleStrip: React.FC<DashboardOdooRoleStripProps> = ({
 
       {allModules.length === 0 && !showAppsTile && !showSettingsTile && (
         <div className="py-16 text-center text-xs text-slate-500 dark:text-slate-400">
-          Không tìm thấy ứng dụng nào khớp từ khóa &ldquo;{searchQuery}&rdquo;.
+          {isEn
+            ? `No apps found matching "${searchQuery}".`
+            : `Không tìm thấy ứng dụng nào khớp từ khóa "${searchQuery}".`}
         </div>
       )}
     </section>

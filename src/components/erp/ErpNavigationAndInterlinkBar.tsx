@@ -14,6 +14,8 @@ import {
   X,
 } from 'lucide-react';
 import type { ErpSubModuleId } from '../../types/erpTypes';
+import type { Language } from '../../types';
+import { ERP_FLOW_EN, WORKSPACE_TAB_EN } from '../../utils/erpI18n';
 import {
   ERP_INTERLINK_GRAPH,
   ERP_WORKFLOW_FLOWS,
@@ -35,10 +37,16 @@ export interface ErpNavGroupDescriptor {
   shortLabel: string;
 }
 
-const DIRECTION_LABEL: Record<'upstream' | 'downstream' | 'related', string> = {
+const DIRECTION_LABEL_VI: Record<'upstream' | 'downstream' | 'related', string> = {
   upstream: 'Đầu vào',
   downstream: 'Bước kế',
   related: 'Liên kết',
+};
+
+const DIRECTION_LABEL_EN: Record<'upstream' | 'downstream' | 'related', string> = {
+  upstream: 'Upstream',
+  downstream: 'Next',
+  related: 'Related',
 };
 
 const DIRECTION_TONE: Record<'upstream' | 'downstream' | 'related', string> = {
@@ -78,6 +86,7 @@ interface ErpInternalNavStripProps {
   onOpenLauncher: () => void;
   onNavigateWorkspace?: (tab: WorkspaceNavTarget) => void;
   onOpenMobileInterlinks?: () => void;
+  lang?: Language;
 }
 
 export const ErpInternalNavStrip: React.FC<ErpInternalNavStripProps> = ({
@@ -95,7 +104,10 @@ export const ErpInternalNavStrip: React.FC<ErpInternalNavStripProps> = ({
   onOpenLauncher,
   onNavigateWorkspace,
   onOpenMobileInterlinks,
+  lang = 'vi',
 }) => {
+  const isEn = lang === 'en';
+  const tr = (vi: string, en: string) => (isEn ? en : vi);
   const moduleById = useMemo(() => {
     const map = new Map<ErpSubModuleId, ErpNavModuleDescriptor>();
     visibleModules.forEach((m) => map.set(m.id, m));
@@ -129,7 +141,7 @@ export const ErpInternalNavStrip: React.FC<ErpInternalNavStripProps> = ({
 
   return (
     <nav
-      aria-label="Điều hướng nội bộ ERP và luồng nghiệp vụ"
+      aria-label={tr('Điều hướng nội bộ ERP và luồng nghiệp vụ', 'ERP navigation and business workflow')}
       className="rounded-xl border border-slate-200/90 bg-white dark:border-slate-800 dark:bg-slate-900 overflow-hidden"
     >
       {/* Row 1: History Back/Forward + Breadcrumb + 4-Domain Group Switcher */}
@@ -140,8 +152,8 @@ export const ErpInternalNavStrip: React.FC<ErpInternalNavStripProps> = ({
               type="button"
               onClick={onGoBack}
               disabled={!canGoBack}
-              title="Quay lại phân hệ trước"
-              aria-label="Quay lại phân hệ trước"
+              title={tr('Quay lại phân hệ trước', 'Previous module')}
+              aria-label={tr('Quay lại phân hệ trước', 'Previous module')}
               className="flex h-7 w-7 sm:h-7.5 sm:w-7.5 items-center justify-center text-slate-600 hover:text-slate-900 disabled:opacity-30 disabled:cursor-not-allowed dark:text-slate-300 dark:hover:text-white cursor-pointer"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
@@ -151,8 +163,8 @@ export const ErpInternalNavStrip: React.FC<ErpInternalNavStripProps> = ({
               type="button"
               onClick={onGoForward}
               disabled={!canGoForward}
-              title="Tiến tới phân hệ sau"
-              aria-label="Tiến tới phân hệ sau"
+              title={tr('Tiến tới phân hệ sau', 'Next module')}
+              aria-label={tr('Tiến tới phân hệ sau', 'Next module')}
               className="flex h-7 w-7 sm:h-7.5 sm:w-7.5 items-center justify-center text-slate-600 hover:text-slate-900 disabled:opacity-30 disabled:cursor-not-allowed dark:text-slate-300 dark:hover:text-white cursor-pointer"
             >
               <ArrowRight className="h-3.5 w-3.5" />
@@ -229,7 +241,7 @@ export const ErpInternalNavStrip: React.FC<ErpInternalNavStripProps> = ({
               className="md:hidden inline-flex h-7 items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50/80 px-2 text-[11px] font-semibold text-indigo-700 whitespace-nowrap shrink-0 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300"
             >
               <Link2 className="h-3 w-3" />
-              <span>Liên kết</span>
+              <span>{tr('Liên kết', 'Links')}</span>
             </button>
           )}
         </div>
@@ -243,11 +255,15 @@ export const ErpInternalNavStrip: React.FC<ErpInternalNavStripProps> = ({
             <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar min-w-0 flex-1">
               <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap shrink-0 pr-1">
                 <Compass className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
-                <span className="hidden sm:inline">Luồng liên kết:</span>
+                <span className="hidden sm:inline">{tr('Luồng liên kết:', 'Workflow:')}</span>
               </span>
               {flowSteps.map((step, idx) => {
                 const isActive = step.moduleId === activeModule.id;
                 const count = pendingCounts[step.moduleId] || 0;
+                const stepLabel =
+                  isEn && workflowFlow
+                    ? ERP_FLOW_EN[workflowFlow.id]?.steps?.[step.moduleId] || step.label
+                    : step.label;
                 return (
                   <React.Fragment key={step.moduleId}>
                     {idx > 0 && (
@@ -265,7 +281,7 @@ export const ErpInternalNavStrip: React.FC<ErpInternalNavStripProps> = ({
                           : 'text-slate-600 hover:bg-slate-200/70 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white'
                       }`}
                     >
-                      <span>{step.label}</span>
+                      <span>{stepLabel}</span>
                       {count > 0 && (
                         <span
                           className={`font-mono-num text-[10px] font-semibold tabular-nums ${
@@ -289,7 +305,7 @@ export const ErpInternalNavStrip: React.FC<ErpInternalNavStripProps> = ({
             <div className="hidden xl:flex items-center gap-2 shrink-0 pl-3 border-l border-slate-200 dark:border-slate-800">
               <span className="inline-flex items-center gap-1 text-[11px] text-slate-400 dark:text-slate-500 whitespace-nowrap">
                 <History className="h-3 w-3" />
-                <span>Vừa mở:</span>
+                <span>{tr('Vừa mở:', 'Recent:')}</span>
               </span>
               {recentItems.map((item) => (
                 <button
@@ -315,6 +331,7 @@ interface ErpInterlinkFooterPanelProps {
   pendingCounts: Partial<Record<ErpSubModuleId, number>>;
   onSelectModule: (id: ErpSubModuleId) => void;
   onNavigateWorkspace?: (tab: WorkspaceNavTarget) => void;
+  lang?: Language;
 }
 
 export const ErpInterlinkFooterPanel: React.FC<ErpInterlinkFooterPanelProps> = ({
@@ -323,7 +340,12 @@ export const ErpInterlinkFooterPanel: React.FC<ErpInterlinkFooterPanelProps> = (
   pendingCounts,
   onSelectModule,
   onNavigateWorkspace,
+  lang = 'vi',
 }) => {
+  const isEn = lang === 'en';
+  const tr = (vi: string, en: string) => (isEn ? en : vi);
+  const directionLabel = isEn ? DIRECTION_LABEL_EN : DIRECTION_LABEL_VI;
+
   const moduleById = useMemo(() => {
     const map = new Map<ErpSubModuleId, ErpNavModuleDescriptor>();
     visibleModules.forEach((m) => map.set(m.id, m));
@@ -352,19 +374,19 @@ export const ErpInterlinkFooterPanel: React.FC<ErpInterlinkFooterPanelProps> = (
 
   return (
     <section
-      aria-label="Liên kết phân hệ ERP liên quan"
+      aria-label={tr('Liên kết phân hệ ERP liên quan', 'Related ERP module links')}
       className="rounded-xl border border-slate-200/90 bg-white dark:border-slate-800 dark:bg-slate-900 overflow-hidden"
     >
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-slate-100 dark:border-slate-800/80">
         <div className="flex items-center gap-2 min-w-0">
           <Link2 className="h-4 w-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
           <h3 className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-white truncate">
-            Liên kết nghiệp vụ từ {activeModule.shortLabel}
+            {tr('Liên kết nghiệp vụ từ', 'Business links from')} {activeModule.shortLabel}
           </h3>
         </div>
         {flow && (
           <span className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-            {flow.title}
+            {isEn ? ERP_FLOW_EN[flow.id]?.title || flow.title : flow.title}
           </span>
         )}
       </div>
@@ -373,7 +395,7 @@ export const ErpInterlinkFooterPanel: React.FC<ErpInterlinkFooterPanelProps> = (
         {/* Left: ERP <-> ERP Interlinks */}
         <div className="lg:col-span-8 p-3 sm:p-4">
           <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-2.5">
-            Chuyển nhanh sang phân hệ ERP liên quan
+            {tr('Chuyển nhanh sang phân hệ ERP liên quan', 'Jump to related ERP modules')}
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {erpLinks.map((link) => {
@@ -397,7 +419,7 @@ export const ErpInterlinkFooterPanel: React.FC<ErpInterlinkFooterPanelProps> = (
                           ·
                         </span>
                         <span className={`text-[11px] font-medium shrink-0 ${DIRECTION_TONE[link.direction]}`}>
-                          {DIRECTION_LABEL[link.direction]}
+                          {directionLabel[link.direction]}
                         </span>
                       </div>
                       <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
@@ -422,7 +444,7 @@ export const ErpInterlinkFooterPanel: React.FC<ErpInterlinkFooterPanelProps> = (
         {/* Right: ERP <-> NEXO Workspace Interlinks */}
         <div className="lg:col-span-4 p-3 sm:p-4 bg-slate-50/40 dark:bg-slate-950/30">
           <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-2.5">
-            Liên kết đồng bộ ngoài ERP
+            {tr('Liên kết đồng bộ ngoài ERP', 'Workspace links')}
           </div>
           <div className="divide-y divide-slate-200/70 dark:divide-slate-800/80">
             {workspaceLinks.map((ws) => (
@@ -435,7 +457,7 @@ export const ErpInterlinkFooterPanel: React.FC<ErpInterlinkFooterPanelProps> = (
               >
                 <div className="min-w-0">
                   <div className="text-xs font-semibold text-slate-800 group-hover:text-indigo-700 dark:text-slate-100 dark:group-hover:text-indigo-300 truncate">
-                    {ws.label}
+                    {isEn ? WORKSPACE_TAB_EN[ws.tab]?.label || ws.label : ws.label}
                   </div>
                   <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                     {ws.relation}
@@ -461,6 +483,7 @@ interface ErpMobileInterlinkSheetProps {
   recentModules: ErpSubModuleId[];
   onSelectModule: (id: ErpSubModuleId) => void;
   onNavigateWorkspace?: (tab: WorkspaceNavTarget) => void;
+  lang?: Language;
 }
 
 export const ErpMobileInterlinkSheet: React.FC<ErpMobileInterlinkSheetProps> = ({
@@ -473,7 +496,11 @@ export const ErpMobileInterlinkSheet: React.FC<ErpMobileInterlinkSheetProps> = (
   recentModules,
   onSelectModule,
   onNavigateWorkspace,
+  lang = 'vi',
 }) => {
+  const isEn = lang === 'en';
+  const tr = (vi: string, en: string) => (isEn ? en : vi);
+  const directionLabel = isEn ? DIRECTION_LABEL_EN : DIRECTION_LABEL_VI;
   const [sheetTab, setSheetTab] = useState<'interlinks' | 'modules' | 'workspace'>('interlinks');
   const [query, setQuery] = useState('');
 
@@ -531,7 +558,7 @@ export const ErpMobileInterlinkSheet: React.FC<ErpMobileInterlinkSheetProps> = (
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Điều hướng và liên kết ERP"
+        aria-label={tr('Điều hướng và liên kết ERP', 'ERP navigation & links')}
         className="w-full max-h-[84dvh] flex flex-col rounded-t-3xl bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 shadow-2xl pb-safe"
         onClick={(e) => e.stopPropagation()}
       >
@@ -544,16 +571,16 @@ export const ErpMobileInterlinkSheet: React.FC<ErpMobileInterlinkSheetProps> = (
         <div className="flex items-center justify-between gap-2 px-4 py-2 border-b border-slate-100 dark:border-slate-800 shrink-0">
           <div className="min-w-0">
             <h3 className="text-sm font-semibold text-slate-900 dark:text-white truncate">
-              Điều hướng & Liên kết ERP
+              {tr('Điều hướng & Liên kết ERP', 'ERP Navigation & Links')}
             </h3>
             <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-              Đang mở: {activeModule.shortLabel}
+              {tr('Đang mở:', 'Active:')} {activeModule.shortLabel}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Đóng bảng điều hướng ERP"
+            aria-label={tr('Đóng bảng điều hướng ERP', 'Close ERP navigation sheet')}
             className="flex h-11 w-11 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
           >
             <X className="h-5 w-5" />
@@ -573,7 +600,7 @@ export const ErpMobileInterlinkSheet: React.FC<ErpMobileInterlinkSheetProps> = (
               }`}
             >
               <Link2 className="h-3.5 w-3.5" />
-              <span>Liên kết</span>
+              <span>{tr('Liên kết', 'Links')}</span>
             </button>
             <button
               type="button"
@@ -585,7 +612,7 @@ export const ErpMobileInterlinkSheet: React.FC<ErpMobileInterlinkSheetProps> = (
               }`}
             >
               <Grid2x2 className="h-3.5 w-3.5" />
-              <span>Phân hệ ({visibleModules.length})</span>
+              <span>{tr('Phân hệ', 'Modules')} ({visibleModules.length})</span>
             </button>
             <button
               type="button"
@@ -609,13 +636,16 @@ export const ErpMobileInterlinkSheet: React.FC<ErpMobileInterlinkSheetProps> = (
               {flow && (
                 <div className="space-y-2">
                   <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                    {flow.title}
+                    {isEn ? ERP_FLOW_EN[flow.id]?.title || flow.title : flow.title}
                   </div>
                   <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
                     {flow.steps
                       .filter((s) => moduleById.has(s.moduleId))
                       .map((step, idx) => {
                         const active = step.moduleId === activeModule.id;
+                        const stepLabel = isEn
+                          ? ERP_FLOW_EN[flow.id]?.steps?.[step.moduleId] || step.label
+                          : step.label;
                         return (
                           <React.Fragment key={step.moduleId}>
                             {idx > 0 && (
@@ -633,7 +663,7 @@ export const ErpMobileInterlinkSheet: React.FC<ErpMobileInterlinkSheetProps> = (
                                   : 'border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-200'
                               }`}
                             >
-                              {step.label}
+                              {stepLabel}
                             </button>
                           </React.Fragment>
                         );
@@ -644,7 +674,7 @@ export const ErpMobileInterlinkSheet: React.FC<ErpMobileInterlinkSheetProps> = (
 
               <div className="space-y-1.5">
                 <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                  Liên kết trực tiếp từ {activeModule.shortLabel}
+                  {tr('Liên kết trực tiếp từ', 'Direct links from')} {activeModule.shortLabel}
                 </div>
                 <div className="divide-y divide-slate-100 dark:divide-slate-800 rounded-2xl border border-slate-200/80 dark:border-slate-800 overflow-hidden">
                   {contextualLinks.map((link) => {
@@ -671,7 +701,7 @@ export const ErpMobileInterlinkSheet: React.FC<ErpMobileInterlinkSheetProps> = (
                                 ·
                               </span>
                               <span className={`text-[11px] font-medium ${DIRECTION_TONE[link.direction]}`}>
-                                {DIRECTION_LABEL[link.direction]}
+                                {directionLabel[link.direction]}
                               </span>
                             </div>
                             <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
@@ -696,7 +726,7 @@ export const ErpMobileInterlinkSheet: React.FC<ErpMobileInterlinkSheetProps> = (
               {recentItems.length > 0 && (
                 <div className="space-y-2">
                   <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                    Phân hệ vừa mở gần đây
+                    {tr('Phân hệ vừa mở gần đây', 'Recently opened modules')}
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     {recentItems.map((item) => {
@@ -723,7 +753,7 @@ export const ErpMobileInterlinkSheet: React.FC<ErpMobileInterlinkSheetProps> = (
               {meta && meta.workspaceLinks.length > 0 && onNavigateWorkspace && (
                 <div className="space-y-1.5">
                   <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                    Liên kết ngoài ERP
+                    {tr('Liên kết ngoài ERP', 'Workspace links')}
                   </div>
                   <div className="grid grid-cols-1 gap-1.5">
                     {meta.workspaceLinks.map((ws) => (
@@ -738,7 +768,7 @@ export const ErpMobileInterlinkSheet: React.FC<ErpMobileInterlinkSheetProps> = (
                       >
                         <div className="min-w-0">
                           <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">
-                            {ws.label}
+                            {isEn ? WORKSPACE_TAB_EN[ws.tab]?.label || ws.label : ws.label}
                           </div>
                           <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                             {ws.relation}
@@ -761,14 +791,14 @@ export const ErpMobileInterlinkSheet: React.FC<ErpMobileInterlinkSheetProps> = (
                   type="text"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Tìm nhanh phân hệ ERP..."
+                  placeholder={tr('Tìm nhanh phân hệ ERP...', 'Search ERP modules...')}
                   className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                 />
                 {query && (
                   <button
                     type="button"
                     onClick={() => setQuery('')}
-                    aria-label="Xóa từ khóa"
+                    aria-label={tr('Xóa từ khóa', 'Clear search')}
                     className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400"
                   >
                     <X className="h-4 w-4" />
@@ -837,27 +867,30 @@ export const ErpMobileInterlinkSheet: React.FC<ErpMobileInterlinkSheetProps> = (
 
           {sheetTab === 'workspace' && (
             <div className="divide-y divide-slate-100 dark:divide-slate-800 rounded-2xl border border-slate-200/80 dark:border-slate-800 overflow-hidden">
-              {WORKSPACE_QUICK_LIST.map((ws) => (
-                <button
-                  key={ws.tab}
-                  type="button"
-                  onClick={() => {
-                    onNavigateWorkspace?.(ws.tab);
-                    onClose();
-                  }}
-                  className="w-full min-h-[54px] flex items-center justify-between gap-3 bg-white dark:bg-slate-900 px-3.5 py-2.5 text-left active:bg-slate-50 dark:active:bg-slate-800 cursor-pointer"
-                >
-                  <div className="min-w-0">
-                    <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">
-                      {ws.label}
+              {WORKSPACE_QUICK_LIST.map((ws) => {
+                const wsLoc = isEn ? WORKSPACE_TAB_EN[ws.tab] : undefined;
+                return (
+                  <button
+                    key={ws.tab}
+                    type="button"
+                    onClick={() => {
+                      onNavigateWorkspace?.(ws.tab);
+                      onClose();
+                    }}
+                    className="w-full min-h-[54px] flex items-center justify-between gap-3 bg-white dark:bg-slate-900 px-3.5 py-2.5 text-left active:bg-slate-50 dark:active:bg-slate-800 cursor-pointer"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                        {wsLoc?.label || ws.label}
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                        {wsLoc?.subtitle || ws.subtitle}
+                      </div>
                     </div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                      {ws.subtitle}
-                    </div>
-                  </div>
-                  <ArrowUpRight className="h-4 w-4 shrink-0 text-slate-400" />
-                </button>
-              ))}
+                    <ArrowUpRight className="h-4 w-4 shrink-0 text-slate-400" />
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>

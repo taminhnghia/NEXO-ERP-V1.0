@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Award,
   Banknote,
@@ -45,12 +45,14 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
+import type { Language } from '../types';
 import type {
   ErpIndustryPreset,
   ErpModulesConfig,
   ErpSubModuleId,
 } from '../types/erpTypes';
 import { memberAuthFetch } from '../utils/memberAuth';
+import { ERP_MODULE_EN, ErpLangSwitcher, useErpDomTranslator } from '../utils/erpI18n';
 
 export interface ErpLauncherTarget {
   tab:
@@ -605,7 +607,18 @@ interface ErpAppLauncherModalProps {
   onConfigUpdated: (next: ErpModulesConfig) => void;
   canConfigure: boolean;
   initialManageMode?: boolean;
+  lang?: Language;
+  onChangeLang?: (next: Language) => void;
 }
+
+const LAUNCHER_CATEGORY_EN: Record<string, { title: string; shortTitle: string }> = {
+  executive: { title: 'Executive & AI', shortTitle: 'Executive' },
+  commerce: { title: 'Sales, POS & Retail', shortTitle: 'Sales & POS' },
+  supply_chain: { title: 'Supply Chain, WMS & MRP', shortTitle: 'WMS & Supply' },
+  finance: { title: 'Finance, Accounting & Tax', shortTitle: 'Finance & Tax' },
+  people: { title: 'HR, Shifts & Productivity', shortTitle: 'HR & Collab' },
+  workspace: { title: 'CRM, Inbox & Utilities', shortTitle: 'CRM & Tools' },
+};
 
 export const ErpAppLauncherModal: React.FC<ErpAppLauncherModalProps> = ({
   open,
@@ -615,7 +628,14 @@ export const ErpAppLauncherModal: React.FC<ErpAppLauncherModalProps> = ({
   onConfigUpdated,
   canConfigure,
   initialManageMode = false,
+  lang = 'vi',
+  onChangeLang,
 }) => {
+  const isEn = lang === 'en';
+  const tr = (vi: string, en: string) => (isEn ? en : vi);
+  const modalRef = useRef<HTMLDivElement>(null);
+  useErpDomTranslator(modalRef, lang, open);
+
   const [search, setSearch] = useState('');
   const [activeCategory, setActiveCategory] = useState<string>('all');
   const [manageMode, setManageMode] = useState(initialManageMode && canConfigure);
@@ -687,14 +707,14 @@ export const ErpAppLauncherModal: React.FC<ErpAppLauncherModalProps> = ({
       });
       const data = await res.json();
       if (!res.ok) {
-        setFeedback(data.error || 'Không thể lưu cấu hình phân hệ.');
+        setFeedback(data.error || tr('Không thể lưu cấu hình phân hệ.', 'Unable to save module configuration.'));
         return;
       }
       onConfigUpdated(data.config);
       setManageMode(false);
-      setFeedback('Đã lưu cấu hình gói phân hệ ERP.');
+      setFeedback(tr('Đã lưu cấu hình gói phân hệ ERP.', 'Saved ERP App Store configuration.'));
     } catch {
-      setFeedback('Lỗi kết nối khi lưu cấu hình phân hệ.');
+      setFeedback(tr('Lỗi kết nối khi lưu cấu hình phân hệ.', 'Connection error while saving configuration.'));
     } finally {
       setSaving(false);
     }
@@ -716,10 +736,11 @@ export const ErpAppLauncherModal: React.FC<ErpAppLauncherModalProps> = ({
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/55 backdrop-blur-xs p-0 sm:p-4"
       role="dialog"
       aria-modal="true"
-      aria-label="Kho Ứng dụng NEXO ERP"
+      aria-label={tr('Kho Ứng dụng NEXO ERP', 'NEXO ERP App Store')}
       onClick={onClose}
     >
       <div
+        ref={modalRef}
         className="flex max-h-[86dvh] sm:max-h-[80vh] w-full max-w-4xl flex-col overflow-hidden rounded-t-3xl sm:rounded-2xl border-t sm:border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-950 pb-safe sm:pb-0"
         onClick={(e) => e.stopPropagation()}
       >
@@ -737,22 +758,27 @@ export const ErpAppLauncherModal: React.FC<ErpAppLauncherModalProps> = ({
               </div>
               <div className="min-w-0">
                 <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate leading-tight">
-                  Kho Ứng dụng NEXO ERP
+                  {tr('Kho Ứng dụng NEXO ERP', 'NEXO ERP App Store')}
                 </h2>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate font-mono-num tabular-nums">
-                  {totalEnabledApps} ứng dụng đang bật · {LAUNCHER_CATEGORIES.length} nhóm
+                  {isEn
+                    ? `${totalEnabledApps} active apps · ${LAUNCHER_CATEGORIES.length} groups`
+                    : `${totalEnabledApps} ứng dụng đang bật · ${LAUNCHER_CATEGORIES.length} nhóm`}
                 </p>
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={onClose}
-              className="sm:hidden inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800 cursor-pointer"
-              aria-label="Đóng kho ứng dụng"
-            >
-              <X className="h-4.5 w-4.5" />
-            </button>
+            <div className="flex items-center gap-1.5 sm:hidden shrink-0">
+              {onChangeLang && <ErpLangSwitcher lang={lang} onChange={onChangeLang} compact />}
+              <button
+                type="button"
+                onClick={onClose}
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800 cursor-pointer"
+                aria-label={tr('Đóng kho ứng dụng', 'Close App Store')}
+              >
+                <X className="h-4.5 w-4.5" />
+              </button>
+            </div>
           </div>
 
           <div className="flex items-center gap-1.5">
@@ -762,20 +788,30 @@ export const ErpAppLauncherModal: React.FC<ErpAppLauncherModalProps> = ({
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder={manageMode ? 'Tìm phân hệ để cài / tắt...' : 'Tìm nhanh ứng dụng...'}
+                placeholder={
+                  manageMode
+                    ? tr('Tìm phân hệ để cài / tắt...', 'Search modules to install/toggle...')
+                    : tr('Tìm nhanh ứng dụng...', 'Search apps...')
+                }
                 className="h-9 sm:h-8 w-full sm:w-52 rounded-lg border border-slate-200 bg-slate-50 pl-8 pr-7 text-xs text-slate-900 placeholder:text-slate-400 focus:border-indigo-400 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
               />
               {search && (
                 <button
                   type="button"
                   onClick={() => setSearch('')}
-                  aria-label="Xóa tìm kiếm"
+                  aria-label={tr('Xóa tìm kiếm', 'Clear search')}
                   className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
               )}
             </div>
+
+            {onChangeLang && (
+              <div className="hidden sm:flex shrink-0">
+                <ErpLangSwitcher lang={lang} onChange={onChangeLang} />
+              </div>
+            )}
 
             {canConfigure && (
               <button
@@ -788,7 +824,11 @@ export const ErpAppLauncherModal: React.FC<ErpAppLauncherModalProps> = ({
                 }`}
               >
                 <Settings2 className="h-3.5 w-3.5" />
-                <span>{manageMode ? 'Danh mục mở nhanh' : 'Cài đặt ứng dụng'}</span>
+                <span>
+                  {manageMode
+                    ? tr('Danh mục mở nhanh', 'Quick Launcher')
+                    : tr('Cài đặt ứng dụng', 'Manage Apps')}
+                </span>
               </button>
             )}
 
@@ -796,7 +836,7 @@ export const ErpAppLauncherModal: React.FC<ErpAppLauncherModalProps> = ({
               type="button"
               onClick={onClose}
               className="hidden sm:inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-100 hover:text-slate-900 cursor-pointer dark:border-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
-              aria-label="Đóng kho ứng dụng"
+              aria-label={tr('Đóng kho ứng dụng', 'Close App Store')}
             >
               <X className="h-4 w-4" />
             </button>
@@ -815,7 +855,7 @@ export const ErpAppLauncherModal: React.FC<ErpAppLauncherModalProps> = ({
                   : 'text-slate-600 hover:bg-slate-200/70 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white'
               }`}
             >
-              Tất cả ({totalEnabledApps})
+              {tr('Tất cả', 'All')} ({totalEnabledApps})
             </button>
             {LAUNCHER_CATEGORIES.map((cat) => {
               const count = cat.apps.filter(
@@ -823,6 +863,9 @@ export const ErpAppLauncherModal: React.FC<ErpAppLauncherModalProps> = ({
               ).length;
               if (count === 0) return null;
               const active = activeCategory === cat.id;
+              const catShort = isEn
+                ? LAUNCHER_CATEGORY_EN[cat.id]?.shortTitle || cat.shortTitle
+                : cat.shortTitle;
               return (
                 <button
                   key={cat.id}
@@ -834,7 +877,7 @@ export const ErpAppLauncherModal: React.FC<ErpAppLauncherModalProps> = ({
                       : 'text-slate-600 hover:bg-slate-200/70 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white'
                   }`}
                 >
-                  {cat.shortTitle} · <span className="font-mono-num tabular-nums">{count}</span>
+                  {catShort} · <span className="font-mono-num tabular-nums">{count}</span>
                 </button>
               );
             })}
@@ -853,7 +896,7 @@ export const ErpAppLauncherModal: React.FC<ErpAppLauncherModalProps> = ({
             <div className="space-y-4">
               <div>
                 <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                  Chọn nhanh theo mô hình doanh nghiệp
+                  {tr('Chọn nhanh theo mô hình doanh nghiệp', 'Quick Presets by Business Model')}
                 </h3>
                 <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-5">
                   {PRESET_DEFINITIONS.map((preset) => {
@@ -887,10 +930,12 @@ export const ErpAppLauncherModal: React.FC<ErpAppLauncherModalProps> = ({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                      Kho Ứng dụng — Cài đặt &amp; Bật/Tắt từng Phân hệ
+                      {tr('Kho Ứng dụng — Cài đặt & Bật/Tắt từng Phân hệ', 'App Store — Install & Toggle Modules')}
                     </h3>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono-num tabular-nums">
-                      Đang bật {Object.keys(ERP_MODULE_LABELS).length - draftDisabled.length} / {Object.keys(ERP_MODULE_LABELS).length} phân hệ · Lưu bền vững lên máy chủ &amp; áp dụng ngay cho trang chủ
+                      {isEn
+                        ? `${Object.keys(ERP_MODULE_LABELS).length - draftDisabled.length} / ${Object.keys(ERP_MODULE_LABELS).length} modules enabled · Persisted to server & applied to Home`
+                        : `Đang bật ${Object.keys(ERP_MODULE_LABELS).length - draftDisabled.length} / ${Object.keys(ERP_MODULE_LABELS).length} phân hệ · Lưu bền vững lên máy chủ & áp dụng ngay cho trang chủ`}
                     </p>
                   </div>
                   <div className="flex items-center gap-3">
@@ -900,7 +945,7 @@ export const ErpAppLauncherModal: React.FC<ErpAppLauncherModalProps> = ({
                       className="inline-flex items-center gap-1 text-[11px] font-medium text-indigo-600 hover:text-indigo-800 dark:text-indigo-400 cursor-pointer"
                     >
                       <RotateCcw className="h-3 w-3" />
-                      Bật tất cả
+                      {tr('Bật tất cả', 'Enable All')}
                     </button>
                   </div>
                 </div>
@@ -910,12 +955,15 @@ export const ErpAppLauncherModal: React.FC<ErpAppLauncherModalProps> = ({
                     .filter((modId) => {
                       if (!q) return true;
                       const label = ERP_MODULE_LABELS[modId].toLowerCase();
+                      const enMod = ERP_MODULE_EN[modId];
                       const appMeta = LAUNCHER_CATEGORIES.flatMap((c) => c.apps).find(
                         (a) => a.toggleKey === modId
                       );
                       return (
                         label.includes(q) ||
                         modId.toLowerCase().includes(q) ||
+                        Boolean(enMod?.label.toLowerCase().includes(q)) ||
+                        Boolean(enMod?.shortLabel.toLowerCase().includes(q)) ||
                         (appMeta?.hint.toLowerCase().includes(q) ?? false)
                       );
                     })
@@ -925,6 +973,12 @@ export const ErpAppLauncherModal: React.FC<ErpAppLauncherModalProps> = ({
                         (a) => a.toggleKey === modId
                       );
                       const ModIcon = appMeta?.icon || Package;
+                      const modLabel = isEn
+                        ? ERP_MODULE_EN[modId]?.label || ERP_MODULE_LABELS[modId]
+                        : ERP_MODULE_LABELS[modId];
+                      const modHint = isEn
+                        ? ERP_MODULE_EN[modId]?.subtitle || appMeta?.hint
+                        : appMeta?.hint;
                       return (
                         <div
                           key={modId}
@@ -952,11 +1006,11 @@ export const ErpAppLauncherModal: React.FC<ErpAppLauncherModalProps> = ({
                             </div>
                             <div className="min-w-0">
                               <div className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">
-                                {ERP_MODULE_LABELS[modId]}
+                                {modLabel}
                               </div>
-                              {appMeta?.hint && (
+                              {modHint && (
                                 <div className="truncate text-[10px] text-slate-500 dark:text-slate-400">
-                                  {appMeta.hint}
+                                  {modHint}
                                 </div>
                               )}
                             </div>
@@ -974,10 +1028,10 @@ export const ErpAppLauncherModal: React.FC<ErpAppLauncherModalProps> = ({
                             {enabled ? (
                               <>
                                 <Check className="h-3 w-3" />
-                                Đã cài
+                                {tr('Đã cài', 'Installed')}
                               </>
                             ) : (
-                              'Cài đặt'
+                              tr('Cài đặt', 'Install')
                             )}
                           </button>
                         </div>
@@ -988,7 +1042,10 @@ export const ErpAppLauncherModal: React.FC<ErpAppLauncherModalProps> = ({
 
               <div className="flex items-center justify-between gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
                 <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Mọi thay đổi bật/tắt phân hệ sẽ đồng bộ tức thời lên lưới Trang chủ.
+                  {tr(
+                    'Mọi thay đổi bật/tắt phân hệ sẽ đồng bộ tức thời lên lưới Trang chủ.',
+                    'Changes sync immediately to the ERP Home app grid.'
+                  )}
                 </span>
                 <div className="flex items-center gap-2">
                   <button
@@ -996,7 +1053,7 @@ export const ErpAppLauncherModal: React.FC<ErpAppLauncherModalProps> = ({
                     onClick={() => setManageMode(false)}
                     className="h-8.5 rounded-lg border border-slate-200 px-3.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800 cursor-pointer"
                   >
-                    Hủy
+                    {tr('Hủy', 'Cancel')}
                   </button>
                   <button
                     type="button"
@@ -1004,7 +1061,9 @@ export const ErpAppLauncherModal: React.FC<ErpAppLauncherModalProps> = ({
                     onClick={handleSaveConfig}
                     className="h-8.5 rounded-lg bg-indigo-600 px-3.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50 dark:bg-indigo-500 dark:hover:bg-indigo-400 cursor-pointer"
                   >
-                    {saving ? 'Đang lưu...' : 'Lưu cấu hình Kho Ứng dụng'}
+                    {saving
+                      ? tr('Đang lưu...', 'Saving...')
+                      : tr('Lưu cấu hình Kho Ứng dụng', 'Save App Store Config')}
                   </button>
                 </div>
               </div>
@@ -1012,13 +1071,21 @@ export const ErpAppLauncherModal: React.FC<ErpAppLauncherModalProps> = ({
           ) : (
             <div className="space-y-4">
               {visibleCategories.map((cat) => {
+                const catTitle = isEn
+                  ? LAUNCHER_CATEGORY_EN[cat.id]?.title || cat.title
+                  : cat.title;
                 const visibleApps = cat.apps.filter((app) => {
                   if (app.toggleKey && disabledSet.has(app.toggleKey)) return false;
                   if (!q) return true;
+                  const enMod = app.toggleKey ? ERP_MODULE_EN[app.toggleKey] : undefined;
                   return (
                     app.label.toLowerCase().includes(q) ||
                     app.hint.toLowerCase().includes(q) ||
-                    cat.title.toLowerCase().includes(q)
+                    cat.title.toLowerCase().includes(q) ||
+                    catTitle.toLowerCase().includes(q) ||
+                    Boolean(enMod?.shortLabel.toLowerCase().includes(q)) ||
+                    Boolean(enMod?.label.toLowerCase().includes(q)) ||
+                    Boolean(enMod?.subtitle.toLowerCase().includes(q))
                   );
                 });
                 if (visibleApps.length === 0) return null;
@@ -1027,17 +1094,20 @@ export const ErpAppLauncherModal: React.FC<ErpAppLauncherModalProps> = ({
                   <section key={cat.id}>
                     {(activeCategory === 'all' || Boolean(q)) && (
                       <h3 className={`mb-2 text-[11px] font-semibold ${cat.accentClass}`}>
-                        {cat.title}
+                        {catTitle}
                       </h3>
                     )}
                     <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-3 sm:gap-2 lg:grid-cols-4">
                       {visibleApps.map((app) => {
                         const Icon = app.icon;
+                        const enMod = app.toggleKey ? ERP_MODULE_EN[app.toggleKey] : undefined;
+                        const appLabel = isEn && enMod ? enMod.shortLabel : app.label;
+                        const appHint = isEn && enMod ? enMod.subtitle : app.hint;
                         return (
                           <button
                             key={app.id}
                             type="button"
-                            title={`${app.label} — ${app.hint}`}
+                            title={`${appLabel} — ${appHint}`}
                             onClick={() => {
                               onSelectTarget(app.target);
                               onClose();
@@ -1049,10 +1119,10 @@ export const ErpAppLauncherModal: React.FC<ErpAppLauncherModalProps> = ({
                             </div>
                             <div className="min-w-0 w-full sm:flex-1">
                               <div className="truncate text-[11px] sm:text-xs font-semibold text-slate-900 dark:text-slate-100 leading-tight">
-                                {app.label}
+                                {appLabel}
                               </div>
                               <div className="hidden sm:block truncate text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 leading-tight">
-                                {app.hint}
+                                {appHint}
                               </div>
                             </div>
                           </button>
@@ -1066,16 +1136,22 @@ export const ErpAppLauncherModal: React.FC<ErpAppLauncherModalProps> = ({
               {q &&
                 visibleCategories.every(
                   (cat) =>
-                    cat.apps.filter(
-                      (app) =>
-                        !(app.toggleKey && disabledSet.has(app.toggleKey)) &&
-                        (app.label.toLowerCase().includes(q) ||
-                          app.hint.toLowerCase().includes(q) ||
-                          cat.title.toLowerCase().includes(q))
-                    ).length === 0
+                    cat.apps.filter((app) => {
+                      if (app.toggleKey && disabledSet.has(app.toggleKey)) return false;
+                      const enMod = app.toggleKey ? ERP_MODULE_EN[app.toggleKey] : undefined;
+                      return (
+                        app.label.toLowerCase().includes(q) ||
+                        app.hint.toLowerCase().includes(q) ||
+                        cat.title.toLowerCase().includes(q) ||
+                        Boolean(enMod?.shortLabel.toLowerCase().includes(q)) ||
+                        Boolean(enMod?.label.toLowerCase().includes(q))
+                      );
+                    }).length === 0
                 ) && (
                   <div className="py-8 text-center text-xs text-slate-400">
-                    Không tìm thấy ứng dụng phù hợp với &ldquo;{search}&rdquo;.
+                    {isEn
+                      ? `No apps found matching "${search}".`
+                      : `Không tìm thấy ứng dụng phù hợp với "${search}".`}
                   </div>
                 )}
             </div>

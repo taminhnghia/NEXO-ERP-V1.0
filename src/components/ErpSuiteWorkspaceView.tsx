@@ -45,11 +45,19 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
+import type { Language } from '../types';
 import type {
   ErpModulesConfig,
   ErpSubModuleId,
   ErpSuiteState,
 } from '../types/erpTypes';
+import {
+  ERP_GROUP_EN,
+  ERP_MODULE_EN,
+  ErpLangProvider,
+  ErpLangSwitcher,
+  useErpDomTranslator,
+} from '../utils/erpI18n';
 import { memberAuthFetch } from '../utils/memberAuth';
 import { safeReadApiJson } from '../utils/safeApiJson';
 import { fetchErpCloudSnapshot, saveErpCloudSnapshot } from '../services/erpCloudSync';
@@ -554,6 +562,8 @@ const ERP_MODULES: ErpModuleTabDef[] = [
 ];
 
 interface ErpSuiteWorkspaceViewProps {
+  lang?: Language;
+  onChangeLang?: (next: Language) => void;
   activeSubModule: ErpSubModuleId;
   onSelectSubModule: (sub: ErpSubModuleId) => void;
   modulesConfig: ErpModulesConfig;
@@ -572,6 +582,8 @@ interface ErpSuiteWorkspaceViewProps {
 }
 
 export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
+  lang: propLang,
+  onChangeLang,
   activeSubModule,
   onSelectSubModule,
   modulesConfig,
@@ -588,6 +600,23 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
   onMobileInterlinkOpenChange,
   defaultRoleHomeOpen = true,
 }) => {
+  const [fallbackLang, setFallbackLang] = useState<Language>('vi');
+  const effectiveLang: Language = propLang ?? fallbackLang;
+  const isEn = effectiveLang === 'en';
+  const tr = useCallback((vi: string, en: string) => (effectiveLang === 'en' ? en : vi), [effectiveLang]);
+  const handleChangeLang = useCallback(
+    (next: Language) => {
+      if (onChangeLang) {
+        onChangeLang(next);
+      } else {
+        setFallbackLang(next);
+      }
+    },
+    [onChangeLang]
+  );
+  const erpRootRef = useRef<HTMLDivElement | null>(null);
+  useErpDomTranslator(erpRootRef, effectiveLang);
+
   const [roleHomeOpen, setRoleHomeOpen] = useState<boolean>(defaultRoleHomeOpen);
   const [homeViewMode, setHomeViewMode] = useState<'icons' | 'overview'>('icons');
   const [homeSearch, setHomeSearch] = useState('');
@@ -903,27 +932,56 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
     );
   }, [effectiveRbac, isManager]);
 
+  const localizedGroups = useMemo(
+    () =>
+      ERP_GROUPS.map((g) =>
+        isEn
+          ? {
+              ...g,
+              label: ERP_GROUP_EN[g.key]?.label || g.label,
+              shortLabel: ERP_GROUP_EN[g.key]?.shortLabel || g.shortLabel,
+            }
+          : g
+      ),
+    [isEn]
+  );
+
+  const localizedModules = useMemo(
+    () =>
+      ERP_MODULES.map((m) =>
+        isEn && ERP_MODULE_EN[m.id]
+          ? {
+              ...m,
+              label: ERP_MODULE_EN[m.id].label,
+              shortLabel: ERP_MODULE_EN[m.id].shortLabel,
+              subtitle: ERP_MODULE_EN[m.id].subtitle,
+            }
+          : m
+      ),
+    [isEn]
+  );
+
   const visibleModules = useMemo(() => {
-    const enabledList = ERP_MODULES.filter((m) => !disabledSet.has(m.id));
+    const enabledList = localizedModules.filter((m) => !disabledSet.has(m.id));
     if (hasFullAllAccess) {
-      return enabledList.length > 0 ? enabledList : [ERP_MODULES[0]];
+      return enabledList.length > 0 ? enabledList : [localizedModules[0]];
     }
     const filtered = enabledList.filter((m) => {
       if (m.id === 'enterprise_suite' && effectiveRbac.isDemoImpersonating) return true;
       return isModuleAllowedForRbac(effectiveRbac, m.id);
     });
-    return filtered.length > 0 ? filtered : enabledList.length > 0 ? enabledList : [ERP_MODULES[0]];
-  }, [disabledSet, effectiveRbac, hasFullAllAccess]);
+    return filtered.length > 0 ? filtered : enabledList.length > 0 ? enabledList : [localizedModules[0]];
+  }, [disabledSet, effectiveRbac, hasFullAllAccess, localizedModules]);
 
   const effectiveActive: ErpSubModuleId = visibleModules.some((m) => m.id === activeSubModule)
     ? activeSubModule
     : visibleModules[0].id;
 
-  const activeDef = ERP_MODULES.find((m) => m.id === effectiveActive) || ERP_MODULES[0];
+  const activeDef = localizedModules.find((m) => m.id === effectiveActive) || localizedModules[0];
   const ActiveIcon = activeDef.icon;
 
   const activeGroupDef =
-    ERP_GROUPS.find((g) => g.key === activeDef.group) || ERP_GROUPS[0];
+    localizedGroups.find((g) => g.key === activeDef.group) || localizedGroups[0];
 
   const siblingModules = useMemo(
     () => visibleModules.filter((m) => m.group === activeDef.group),
@@ -1209,71 +1267,71 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
       },
       {
         id: 'cash_treasury',
-        label: 'Nộp tiền CH',
+        label: tr('Nộp tiền CH', 'Remittance'),
         count: pendingCounts.cash_treasury || 0,
         tone: 'text-emerald-700 dark:text-emerald-400',
       },
       {
         id: 'chain_ops',
-        label: 'KDS & Điều chuyển',
+        label: tr('KDS & Điều chuyển', 'KDS & Transfers'),
         count: pendingCounts.chain_ops || 0,
         tone: 'text-orange-600 dark:text-orange-400',
       },
       {
         id: 'chain_finance',
-        label: 'Đối soát Sàn/NH',
+        label: tr('Đối soát Sàn/NH', 'Recon'),
         count: pendingCounts.chain_finance || 0,
         tone: 'text-indigo-600 dark:text-indigo-400',
       },
       {
         id: 'store_ops',
-        label: 'Kiểm kê kho',
+        label: tr('Kiểm kê kho', 'Stocktake'),
         count: pendingCounts.store_ops || 0,
         tone: 'text-teal-600 dark:text-teal-400',
       },
       {
         id: 'omnichannel_tax',
-        label: 'Đơn Giao hàng',
+        label: tr('Đơn Giao hàng', 'Deliveries'),
         count: pendingCounts.omnichannel_tax || 0,
         tone: 'text-emerald-600 dark:text-emerald-400',
       },
       {
         id: 'accounting_gl',
-        label: 'Công nợ 131/331',
+        label: tr('Công nợ 131/331', 'AR/AP 131/331'),
         count: pendingCounts.accounting_gl || 0,
         tone: 'text-amber-600 dark:text-amber-400',
       },
       {
         id: 'sales_fmcg',
-        label: 'SO chờ xuất',
+        label: tr('SO chờ xuất', 'Open SO'),
         count: pendingCounts.sales_fmcg || 0,
         tone: 'text-sky-600 dark:text-sky-400',
       },
       {
         id: 'approvals',
-        label: 'Chờ duyệt',
+        label: tr('Chờ duyệt', 'Approvals'),
         count: pendingCounts.approvals || 0,
         tone: 'text-amber-600 dark:text-amber-400',
       },
       {
         id: 'esign',
-        label: 'Chờ ký số',
+        label: tr('Chờ ký số', 'Pending eSign'),
         count: pendingCounts.esign || 0,
         tone: 'text-sky-600 dark:text-sky-400',
       },
       {
         id: 'mrp_qc',
-        label: 'Lệnh SX',
+        label: tr('Lệnh SX', 'Work Orders'),
         count: pendingCounts.mrp_qc || 0,
         tone: 'text-indigo-600 dark:text-indigo-400',
       },
     ];
     return items.filter((item) => !disabledSet.has(item.id));
-  }, [disabledSet, pendingCounts, state]);
+  }, [disabledSet, pendingCounts, state, tr]);
 
   // Grouped directory for Desktop Popover & Mobile Bottom Sheet
   const pickerGroups = useMemo<Array<MobilePickerGroup<ErpSubModuleId>>>(() => {
-    return ERP_GROUPS.map((g) => ({
+    return localizedGroups.map((g) => ({
       key: g.key,
       label: g.label,
       items: visibleModules
@@ -1286,7 +1344,7 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
           icon: m.icon,
         })),
     })).filter((g) => g.items.length > 0);
-  }, [visibleModules, pendingCounts]);
+  }, [localizedGroups, visibleModules, pendingCounts]);
 
   const filteredDesktopGroups = useMemo(() => {
     const q = menuQuery.trim().toLowerCase();
@@ -1305,14 +1363,14 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
   }, [pickerGroups, menuQuery]);
 
   const commandModules = useMemo(() => {
-    const groupMap = new Map(ERP_GROUPS.map((g) => [g.key, g.label]));
+    const groupMap = new Map(localizedGroups.map((g) => [g.key, g.label]));
     return visibleModules.map((m) => ({
       id: m.id,
       label: m.label,
       subtitle: m.subtitle,
       groupLabel: groupMap.get(m.group) || 'ERP NEXO',
     }));
-  }, [visibleModules]);
+  }, [localizedGroups, visibleModules]);
 
   // Global cross-module ERP search
   const searchResults = useMemo(() => {
@@ -1531,8 +1589,13 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
   const activeAccent = TOOLBAR_ACCENT_STYLES[ERP_MODULE_ACCENT[effectiveActive] || 'blue'];
   const activeGroupAccent = TOOLBAR_ACCENT_STYLES[ERP_GROUP_ACCENT[activeDef.group]];
 
+  const activeQuickCreateLabel = isEn
+    ? ERP_MODULE_EN[effectiveActive]?.quickCreateLabel || ERP_QUICK_CREATE_LABEL[effectiveActive]
+    : ERP_QUICK_CREATE_LABEL[effectiveActive];
+
   return (
-    <div className="space-y-3 sm:space-y-4">
+    <ErpLangProvider lang={effectiveLang} onChangeLang={handleChangeLang}>
+    <div ref={erpRootRef} className="space-y-3 sm:space-y-4">
       {/* ===================================================================== */}
       {/* MINIMALIST SINGLE-ROW ODOO HOME TOOLBAR (when on Home Dashboard)      */}
       {/* ===================================================================== */}
@@ -1545,14 +1608,14 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
               type="text"
               value={homeSearch}
               onChange={(e) => setHomeSearch(e.target.value)}
-              placeholder="Tìm ứng dụng nhanh..."
+              placeholder={tr('Tìm ứng dụng nhanh...', 'Quick search apps...')}
               className="h-8.5 w-full rounded-lg border border-slate-200 bg-slate-50/80 pl-8 pr-7 text-xs text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
             />
             {homeSearch && (
               <button
                 type="button"
                 onClick={() => setHomeSearch('')}
-                aria-label="Xóa tìm kiếm"
+                aria-label={tr('Xóa tìm kiếm', 'Clear search')}
                 className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
               >
                 <X className="h-3.5 w-3.5" />
@@ -1560,13 +1623,13 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
             )}
           </div>
 
-          {/* Right Controls: Role Switcher + Directory/Overview Toggle + Refresh */}
+          {/* Right Controls: Role Switcher + Directory/Overview Toggle + VI/EN + Refresh */}
           <div className="flex flex-wrap items-center gap-2">
             {isManager && (
               <div className="flex items-center gap-1.5">
                 <UserCircle2 className="h-4 w-4 text-slate-400 shrink-0 hidden sm:block" />
                 <select
-                  aria-label="Chuyển vai trò nhân sự"
+                  aria-label={tr('Chuyển vai trò nhân sự', 'Switch employee role')}
                   value={effectiveRbac.roleId}
                   onChange={(e) => setActiveDemoRoleId(e.target.value || null)}
                   className="h-8.5 max-w-[205px] rounded-lg border border-slate-200 bg-slate-50/80 px-2.5 text-xs font-medium text-slate-800 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
@@ -1591,7 +1654,7 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
                 }`}
               >
                 <Grid3x3 className="h-3.5 w-3.5" />
-                <span>Thư mục</span>
+                <span>{tr('Thư mục', 'Directory')}</span>
               </button>
               <button
                 type="button"
@@ -1603,16 +1666,18 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
                 }`}
               >
                 <BarChart3 className="h-3.5 w-3.5" />
-                <span>Báo cáo tổng quan</span>
+                <span>{tr('Báo cáo tổng quan', 'Overview')}</span>
               </button>
             </div>
+
+            <ErpLangSwitcher lang={effectiveLang} onChange={handleChangeLang} />
 
             <button
               type="button"
               onClick={() => loadState(false)}
               disabled={loading}
-              title="Làm mới dữ liệu ERP"
-              aria-label="Làm mới dữ liệu ERP"
+              title={tr('Làm mới dữ liệu ERP', 'Refresh ERP data')}
+              aria-label={tr('Làm mới dữ liệu ERP', 'Refresh ERP data')}
               className="inline-flex h-8.5 w-8.5 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 cursor-pointer dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300 dark:hover:bg-slate-800"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
@@ -1644,7 +1709,7 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
             <button
               type="button"
               onClick={() => setRoleHomeOpen((v) => !v)}
-              title="Bàn làm việc NEXO theo Vai trò (Biểu tượng & Showcase từng màn hình)"
+              title={tr('Bàn làm việc NEXO theo Vai trò (Biểu tượng & Showcase từng màn hình)', 'ERP Home Dashboard (App Directory & Overview)')}
               className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                 roleHomeOpen
                   ? 'border-indigo-600 bg-indigo-600 text-white dark:border-indigo-500 dark:bg-indigo-500'
@@ -1652,7 +1717,7 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
               }`}
             >
               <Home className="h-3.5 w-3.5 shrink-0" />
-              <span className="hidden lg:inline">Bàn làm việc</span>
+              <span className="hidden lg:inline">{tr('Bàn làm việc', 'Home')}</span>
             </button>
 
             {/* Current App Dropdown Quick-Switcher */}
@@ -1685,7 +1750,7 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
                         autoFocus
                         value={menuQuery}
                         onChange={(e) => setMenuQuery(e.target.value)}
-                        placeholder="Chuyển nhanh phân hệ ERP..."
+                        placeholder={tr('Chuyển nhanh phân hệ ERP...', 'Quick switch ERP module...')}
                         className="h-8.5 w-full rounded-lg border border-slate-200 bg-slate-50 pl-8 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-indigo-400 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                       />
                     </div>
@@ -1698,7 +1763,7 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
                       className="inline-flex h-8.5 items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50/80 px-2.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 whitespace-nowrap shrink-0 cursor-pointer dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300 dark:hover:bg-indigo-950"
                     >
                       <Grid2x2 className="h-3.5 w-3.5" />
-                      Kho ứng dụng đầy đủ
+                      {tr('Kho ứng dụng đầy đủ', 'Full App Store')}
                     </button>
                   </div>
 
@@ -1804,27 +1869,27 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
             </div>
           </div>
 
-          {/* Right Utilities: Color-differentiated Quick Create + Command + Search + Alerts + Log + Refresh */}
+          {/* Right Utilities: Color-differentiated Quick Create + Command + Search + Alerts + Log + VI/EN + Refresh */}
           <div className="flex flex-wrap items-center gap-1.5">
             {state && (
               <button
                 type="button"
-                title={ERP_QUICK_CREATE_LABEL[effectiveActive]}
+                title={activeQuickCreateLabel}
                 onClick={() => setQuickCreateOpen(true)}
                 className="inline-flex h-8.5 max-w-[195px] items-center gap-1.5 rounded-lg bg-blue-600 px-3 text-xs font-semibold text-white hover:bg-blue-700 whitespace-nowrap shrink-0 transition-colors cursor-pointer dark:bg-blue-500 dark:hover:bg-blue-400"
               >
                 <Plus className="h-3.5 w-3.5 shrink-0" />
-                <span className="truncate">{ERP_QUICK_CREATE_LABEL[effectiveActive]}</span>
+                <span className="truncate">{activeQuickCreateLabel}</span>
               </button>
             )}
             <button
               type="button"
               onClick={() => setCommandOpen(true)}
-              title="Bảng lệnh nhanh toàn hệ thống (Ctrl+K)"
+              title={tr('Bảng lệnh nhanh toàn hệ thống (Ctrl+K)', 'System Command Palette (Ctrl+K)')}
               className="inline-flex h-8.5 items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50/75 px-2.5 text-xs font-medium text-indigo-700 hover:bg-indigo-100/80 whitespace-nowrap shrink-0 cursor-pointer dark:border-indigo-800/80 dark:bg-indigo-950/45 dark:text-indigo-300 dark:hover:bg-indigo-950"
             >
               <Command className="h-3.5 w-3.5 shrink-0" />
-              <span className="hidden xl:inline">Lệnh nhanh</span>
+              <span className="hidden xl:inline">{tr('Lệnh nhanh', 'Commands')}</span>
               <kbd className="rounded border border-indigo-200/80 bg-white/90 px-1 py-0.5 font-mono-num text-[10px] text-indigo-600 dark:border-indigo-800 dark:bg-indigo-950 dark:text-indigo-300">
                 Ctrl+K
               </kbd>
@@ -1835,7 +1900,7 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
                 type="text"
                 value={globalQuery}
                 onChange={(e) => setGlobalQuery(e.target.value)}
-                placeholder="Tìm mã chứng từ..."
+                placeholder={tr('Tìm mã chứng từ...', 'Search doc code...')}
                 className="h-8.5 w-36 xl:w-44 rounded-lg border border-sky-200/80 bg-sky-50/40 pl-8 pr-7 text-xs text-slate-900 placeholder:text-slate-400 focus:border-sky-500 focus:bg-white focus:outline-none dark:border-sky-900/70 dark:bg-slate-950 dark:text-slate-100 dark:focus:border-sky-500"
               />
               {globalQuery && (
@@ -1883,7 +1948,7 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
                 setShowAlerts((v) => !v);
                 setShowActivityLog(false);
               }}
-              title="Trung tâm Cảnh báo Thông minh (Công nợ, HSD, Tồn tối thiểu, Đối soát)"
+              title={tr('Trung tâm Cảnh báo Thông minh (Công nợ, HSD, Tồn tối thiểu, Đối soát)', 'Smart Alerts Center (AR/AP, Expiry, Low Stock, Recon)')}
               className={`inline-flex h-8.5 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                 showAlerts
                   ? 'border-rose-600 bg-rose-600 text-white dark:border-rose-500 dark:bg-rose-500'
@@ -1893,7 +1958,7 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
               }`}
             >
               <Bell className="h-3.5 w-3.5" />
-              <span className="hidden lg:inline">Cảnh báo</span>
+              <span className="hidden lg:inline">{tr('Cảnh báo', 'Alerts')}</span>
               <span className="font-mono-num text-[11px] font-bold tabular-nums">
                 {smartAlerts.length}
               </span>
@@ -1903,7 +1968,7 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
               <button
                 type="button"
                 onClick={() => setDriveBackupOpen(true)}
-                title="Sao lưu dữ liệu ERP & lưu chứng từ lên Google Drive"
+                title={tr('Sao lưu dữ liệu ERP & lưu chứng từ lên Google Drive', 'Backup ERP data & documents to Google Drive')}
                 className="inline-flex h-8.5 items-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50/75 px-2.5 text-xs font-medium text-sky-800 hover:bg-sky-100 whitespace-nowrap shrink-0 transition-colors cursor-pointer dark:border-sky-800/80 dark:bg-sky-950/45 dark:text-sky-300 dark:hover:bg-sky-950"
               >
                 <HardDrive className="h-3.5 w-3.5" />
@@ -1917,7 +1982,7 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
                 setShowActivityLog((v) => !v);
                 setShowAlerts(false);
               }}
-              title="Nhật ký hoạt động liên phân hệ"
+              title={tr('Nhật ký hoạt động liên phân hệ', 'Cross-module Activity Log')}
               className={`inline-flex h-8.5 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                 showActivityLog
                   ? 'border-teal-600 bg-teal-600 text-white dark:border-teal-500 dark:bg-teal-500'
@@ -1925,18 +1990,20 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
               }`}
             >
               <Activity className="h-3.5 w-3.5" />
-              <span className="hidden lg:inline">Nhật ký</span>
+              <span className="hidden lg:inline">{tr('Nhật ký', 'Log')}</span>
               <span className="font-mono-num text-[11px] tabular-nums opacity-85">
                 {activityLogs.length}
               </span>
             </button>
 
+            <ErpLangSwitcher lang={effectiveLang} onChange={handleChangeLang} />
+
             <button
               type="button"
               onClick={() => loadState(false)}
               disabled={loading}
-              title="Làm mới dữ liệu ERP"
-              aria-label="Làm mới dữ liệu ERP"
+              title={tr('Làm mới dữ liệu ERP', 'Refresh ERP data')}
+              aria-label={tr('Làm mới dữ liệu ERP', 'Refresh ERP data')}
               className="inline-flex h-8.5 w-8.5 items-center justify-center rounded-lg border border-emerald-200 bg-emerald-50/70 text-emerald-700 hover:bg-emerald-100 cursor-pointer dark:border-emerald-800/80 dark:bg-emerald-950/45 dark:text-emerald-300 dark:hover:bg-emerald-950"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
@@ -1994,7 +2061,7 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
               className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/90 px-3 text-xs font-semibold text-indigo-700 active:scale-[0.98] transition-transform dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300"
             >
               <Grid2x2 className="h-4 w-4" />
-              <span>Kho ERP</span>
+              <span>{tr('Kho ERP', 'Apps')}</span>
             </button>
             <button
               type="button"
@@ -2006,7 +2073,7 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
               }`}
             >
               <Home className="h-4 w-4" />
-              <span>Vai trò</span>
+              <span>{tr('Vai trò', 'Home')}</span>
             </button>
           </div>
 
@@ -2018,13 +2085,13 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
                 className="inline-flex h-10 items-center gap-1 rounded-xl bg-blue-600 px-3 text-xs font-semibold text-white active:scale-[0.98] transition-transform dark:bg-blue-500"
               >
                 <Plus className="h-4 w-4" />
-                <span>Tạo mới</span>
+                <span>{tr('Tạo mới', 'New')}</span>
               </button>
             )}
             <button
               type="button"
               onClick={() => setShowMobileSearch((v) => !v)}
-              aria-label="Tìm chứng từ ERP"
+              aria-label={tr('Tìm chứng từ ERP', 'Search ERP documents')}
               className={`flex h-10 w-10 items-center justify-center rounded-xl border transition-colors ${
                 showMobileSearch
                   ? 'border-sky-600 bg-sky-600 text-white dark:border-sky-500 dark:bg-sky-500'
@@ -2039,7 +2106,7 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
                 setShowAlerts((v) => !v);
                 setShowActivityLog(false);
               }}
-              aria-label="Trung tâm Cảnh báo"
+              aria-label={tr('Trung tâm Cảnh báo', 'Alerts Center')}
               className={`inline-flex h-10 items-center gap-1 rounded-xl border px-2.5 text-xs font-medium transition-colors ${
                 showAlerts
                   ? 'border-slate-900 bg-slate-900 text-white dark:border-slate-100 dark:bg-slate-100 dark:text-slate-900'
@@ -2059,7 +2126,7 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
                 setShowActivityLog((v) => !v);
                 setShowAlerts(false);
               }}
-              aria-label="Nhật ký hoạt động"
+              aria-label={tr('Nhật ký hoạt động', 'Activity Log')}
               className={`inline-flex h-10 items-center gap-1 rounded-xl border px-2.5 text-xs font-medium transition-colors ${
                 showActivityLog
                   ? 'border-slate-900 bg-slate-900 text-white dark:border-slate-100 dark:bg-slate-100 dark:text-slate-900'
@@ -2069,11 +2136,12 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
               <Activity className="h-4 w-4" />
               <span className="font-mono-num text-[11px] tabular-nums">{activityLogs.length}</span>
             </button>
+            <ErpLangSwitcher lang={effectiveLang} onChange={handleChangeLang} compact />
             {state && (
               <button
                 type="button"
                 onClick={() => setDriveBackupOpen(true)}
-                aria-label="Sao lưu Google Drive"
+                aria-label={tr('Sao lưu Google Drive', 'Google Drive Backup')}
                 className="flex h-10 w-10 items-center justify-center rounded-xl border border-sky-200/90 bg-sky-50/75 text-sky-700 dark:border-sky-900 dark:bg-sky-950/45 dark:text-sky-300"
               >
                 <HardDrive className="h-4 w-4" />
@@ -2083,7 +2151,7 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
               type="button"
               onClick={() => loadState(false)}
               disabled={loading}
-              aria-label="Làm mới dữ liệu"
+              aria-label={tr('Làm mới dữ liệu', 'Refresh data')}
               className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200/90 bg-white text-slate-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
             >
               <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
@@ -2147,13 +2215,13 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
         {/* Single-Row Native Mobile Module Selector (Opens Bottom Sheet) */}
         <MobileModulePicker
           activeId={effectiveActive}
-          activeLabel={roleHomeOpen ? `Bàn làm việc · ${effectiveRbac.roleName}` : activeDef.label}
+          activeLabel={roleHomeOpen ? `${tr('Bàn làm việc', 'Workspace')} · ${effectiveRbac.roleName}` : activeDef.label}
           activeGroupLabel={`ERP NEXO · ${activeGroupDef.shortLabel}`}
           activeIcon={ActiveIcon}
           groups={pickerGroups}
           onSelect={handleOpenErpModule}
-          title="Chuyển phân hệ ERP NEXO"
-          triggerHint="Phân hệ"
+          title={tr('Chuyển phân hệ ERP NEXO', 'Switch ERP NEXO Module')}
+          triggerHint={tr('Phân hệ', 'Module')}
         />
 
         {/* Single-Line Horizontal Pending Queue Strip (replaces 6 stacked KPI boxes) */}
@@ -2189,9 +2257,10 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
 
       {/* Internal ERP Navigation Bar & Cross-Module Workflow Interlink Strip */}
       <ErpInternalNavStrip
+        lang={effectiveLang}
         activeModule={activeDef}
         activeGroup={activeGroupDef}
-        groups={ERP_GROUPS}
+        groups={localizedGroups}
         visibleModules={visibleModules}
         pendingCounts={pendingCounts}
         recentModules={recentModules}
@@ -2466,6 +2535,7 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
 
           {roleHomeOpen ? (
             <ErpRoleHomeDashboard
+              lang={effectiveLang}
               rbac={effectiveRbac}
               state={state}
               allModuleIds={allEnabledModuleIds}
@@ -2679,6 +2749,7 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
 
           {/* Contextual Cross-Module ERP & Workspace Interlink Footer */}
           <ErpInterlinkFooterPanel
+            lang={effectiveLang}
             activeModule={activeDef}
             visibleModules={visibleModules}
             pendingCounts={pendingCounts}
@@ -2744,10 +2815,11 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
       />
 
       <ErpMobileInterlinkSheet
+        lang={effectiveLang}
         open={isInterlinkSheetOpen}
         onClose={() => setInterlinkSheetOpen(false)}
         activeModule={activeDef}
-        groups={ERP_GROUPS}
+        groups={localizedGroups}
         visibleModules={visibleModules}
         pendingCounts={pendingCounts}
         recentModules={recentModules}
@@ -2755,6 +2827,7 @@ export const ErpSuiteWorkspaceView: React.FC<ErpSuiteWorkspaceViewProps> = ({
         onNavigateWorkspace={onNavigateWorkspaceTab}
       />
     </div>
+    </ErpLangProvider>
   );
 };
 
